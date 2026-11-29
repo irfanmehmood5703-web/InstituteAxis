@@ -1937,6 +1937,9 @@ def configure_operations(app, db, Student, Employee):
                and all(not filters[k] or filters[k]==raw.get(e.id,{}).get(k) for k in ('campus','department','designation_group'))
                and (not filters['search'] or filters['search'].casefold() in ' '.join((e.name,e.employee_no or '',e.role or '')).casefold())]
         options={k:sorted({raw.get(e.id,{}).get(k) for e in active if raw.get(e.id,{}).get(k)}) for k in ('campus','department','designation_group')}
+        # Include the institute's configured and built-in HRM catalog, even for empty departments.
+        for k in ('department','designation_group'):
+            options[k]=hrm_catalog_values(k, set(options[k]) | {value for value, _ in choices(k)})
         generated={r.employee_id:r for r in rows}
         filtered_ids={e.id for e in staff}
         if any(filters.values()):rows=[r for r in rows if r.employee_id in filtered_ids]
