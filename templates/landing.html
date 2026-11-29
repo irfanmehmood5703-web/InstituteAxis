@@ -1,1 +1,76 @@
-{% extends 'public_base.html' %}{% block content %}<section class="landing-hero"><div><p class="eyebrow">Complete Education Management System</p><h1>More time for<br><span>what matters.</span></h1><p class="hero-copy">Bring admissions, student records, fees, examinations and your team into one organised school workspace.</p><div class="heading-actions"><a class="button" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in to your school →</a>{% if config.PUBLIC_DEMO_ENABLED %}<form method="post" action="{{url_for('identity.demo')}}"><input type="hidden" name="_csrf" value="{{record_csrf}}"><button class="button secondary">Explore the test demo</button></form>{% endif %}</div><p class="muted">Existing clients sign in with an Institute Code, then their school account.</p></div><aside class="school-day"><p class="eyebrow">InstituteAxis workspace</p><h2>A school day, connected.</h2><div><span>01</span><p><strong>Welcome every learner</strong><small>Admissions, families and student documents</small></p></div><div><span>02</span><p><strong>Understand their progress</strong><small>Attendance, marks and term performance</small></p></div><div><span>03</span><p><strong>Support your team</strong><small>Employee records, salary plans and reports</small></p></div><p class="demo-notice">Pre-test release · Use fictional records in the public demo. Mobile apps and message delivery are still being built.</p></aside></section><section class="landing-features" aria-label="Workspace areas"><article><h2>Admissions & fees</h2><p>Student records, fee plans, payments and editable cards and certificates.</p></article><article><h2>Exam & attendance</h2><p>Daily attendance, date sheets, award lists and progress reports.</p></article><article><h2>People & payroll</h2><p>Employee records, approved salary plans and saved salary reports.</p></article></section>{% endblock %}
+{% extends 'public_base.html' %}
+
+{% block public_head %}
+<link rel="stylesheet" href="{{ asset_url('landing.css') }}">
+{% endblock %}
+{% block public_body_class %} landing-page{% endblock %}
+
+{% block public_header %}
+<header class="landing-header">
+  <div class="landing-shell landing-nav">
+    <a class="landing-brand" href="{{ url_for('home') }}">
+      <img src="{{ asset_url('instituteaxis-mark.svg') }}" alt="" width="34" height="34">
+      <span>Institute<strong>Axis</strong></span>
+    </a>
+    <nav class="landing-nav-links" aria-label="Main navigation">
+      <a class="landing-feature-link" href="#school-workspace">Features</a>
+      <a href="{{ start_url ~ '?next=owner' if start_url else url_for('vendor.login') }}">Software owner</a>
+      <a class="landing-action landing-action-compact" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in <span aria-hidden="true">→</span></a>
+    </nav>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<section class="landing-intro" aria-labelledby="landing-title">
+  <div class="landing-shell landing-intro-grid">
+    <div class="landing-intro-copy">
+      <p class="landing-tagline">Complete Education Management System</p>
+      <h1 id="landing-title">More time for<br><em>what matters.</em></h1>
+      <p class="landing-description">Manage admissions, fees, attendance, exams and payroll in one organised school workspace.</p>
+      <div class="landing-actions">
+        <a class="landing-action" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in to your school <span aria-hidden="true">→</span></a>
+        {% if config.PUBLIC_DEMO_ENABLED %}
+        <form method="post" action="{{ url_for('identity.demo') }}">
+          <input type="hidden" name="_csrf" value="{{ record_csrf }}">
+          <button class="landing-action landing-action-outline" type="submit">Explore the test demo</button>
+        </form>
+        {% endif %}
+      </div>
+      <p class="landing-sign-in-note">Have your Institute Code ready when you sign in.</p>
+    </div>
+    <figure class="landing-visual landing-photo">
+      <img src="{{ asset_url('instituteaxis-landing.webp') }}" alt="A school administrator working at her desk" width="1200" height="800" fetchpriority="high">
+    </figure>
+  </div>
+</section>
+<section class="landing-shell landing-workspace" id="school-workspace" aria-labelledby="workspace-title">
+  <h2 id="workspace-title">Run your school from one workspace.</h2>
+  <div class="landing-card-grid">
+    <article class="landing-card">
+      <span class="landing-card-icon" aria-hidden="true"></span>
+      <h3>Admissions &amp; fees</h3>
+      <p>Manage student records, fee plans, challans, receipts and certificates.</p>
+    </article>
+    <article class="landing-card">
+      <span class="landing-card-icon landing-card-icon-attendance" aria-hidden="true"></span>
+      <h3>Exams &amp; attendance</h3>
+      <p>Record daily attendance and prepare date sheets, marks and progress reports.</p>
+    </article>
+    <article class="landing-card">
+      <span class="landing-card-icon landing-card-icon-payroll" aria-hidden="true"></span>
+      <h3>Staff &amp; payroll</h3>
+      <p>Manage employee records, salary plans and attendance deductions.</p>
+    </article>
+  </div>
+  {% if config.PUBLIC_DEMO_ENABLED %}
+  <p class="landing-demo-note">Use fictional records in the public demo.</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block public_footer %}
+<footer class="landing-footer">
+  <div class="landing-shell">InstituteAxis · Complete Education Management System</div>
+</footer>
+{% endblock %}
