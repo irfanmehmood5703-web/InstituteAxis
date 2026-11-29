@@ -664,7 +664,22 @@ def configure_operations(app, db, Student, Employee):
                     reminder_previews.append(dict(student=student,message=msg))
                 if not reminder_previews:raise ValueError('Selected students no longer have outstanding fees.')
         archived_rows=Workflow.query.filter_by(kind='queries',status='Voided').order_by(Workflow.id.desc()).all() if kind=='queries' else []
-        return render('register.html',title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        advance_recovery={}
+        if kind=='advances':
+            paid_recovery=defaultdict(int)
+            reserved_recovery=defaultdict(int)
+            for salary in Salary.query.all():
+                for advance_id,amount in salary.detail.get('advances',{}).items():
+                    (paid_recovery if salary.paid_date else reserved_recovery)[str(advance_id)]+=amount
+            for row in rows:
+                total=money(row.data['amount'])
+                paid=paid_recovery[str(row.id)]
+                reserved=reserved_recovery[str(row.id)]
+                balance=max(0,total-paid)
+                unallocated=max(0,balance-reserved)
+                installment=money(row.data['return_amount'])
+                advance_recovery[row.id]=dict(total=total,paid=paid,reserved=reserved,balance=balance,unallocated=unallocated,installments=(balance+installment-1)//installment if installment else 0,status=row.status if row.status!='Approved' else 'Fully Recovered' if not balance else 'Awaiting Payment' if not unallocated else 'In Progress')
+        return render('register.html',advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():
