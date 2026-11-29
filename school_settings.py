@@ -1013,11 +1013,15 @@ def configure_school_settings(app,db,Student,Employee):
             base=monthly_totals.basis(month,detail.get('joining_date'),today,work,daily.get(employee.id,[]))
             record=saved.get(employee.id)
             counts={status:max(base['counts'].get(status,0),record.data.get('counts',{}).get(status,0) if record else 0) for status in monthly_totals.STATUSES}
+            stale=False
+            if record:
+                try:monthly_totals.payroll_totals(record,base)
+                except ValueError:stale=True
             locked=bool((locks.get('monthly') and month<=locks['monthly']) or (base['first'] and locks.get('daily') and str(base['first'])<=locks['daily']))
             rows.append(dict(employee=employee,detail=detail,base=base,record=record,counts=counts,
                 lectures=max(base['lectures'],record.data.get('lectures',0) if record else 0),
                 notes=record.data.get('notes','') if record else '',
-                stale=bool(record and record.data.get('revision')!=base['revision']),
+                stale=stale,
                 token=monthly_totals.token(record,base),editable=base['valid'] and not locked,locked=locked))
         if request.method=='POST':
             picked=request.form.getlist('employee_ids')
