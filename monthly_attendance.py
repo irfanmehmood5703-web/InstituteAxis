@@ -1,8 +1,8 @@
 """Monthly staff totals supplement dated attendance without inventing dates.
 
 A saved total is inclusive of the dated records, not an extra number. A change
-to the underlying attendance, joining date or working calendar requires review
-before payroll uses the month again.
+to the underlying attendance, joining date or working calendar is revalidated
+against saved inclusive totals before payroll uses the month again.
 """
 import hashlib
 import json
@@ -73,9 +73,10 @@ def validate_totals(counts, lectures, base):
 
 
 def payroll_totals(saved, base):
-    if saved.data.get('revision') != base['revision']:
-        raise ValueError('Monthly attendance needs review because dated records, joining date or working calendar changed. Open Monthly Attendance and save the reviewed totals.')
     counts = saved.data['counts']
     lectures = saved.data['lectures']
-    validate_totals(counts, lectures, base)
+    try:
+        validate_totals(counts, lectures, base)
+    except ValueError as exc:
+        raise ValueError('Monthly attendance needs review: '+str(exc)) from exc
     return Counter({**base['counts'], **counts}), lectures
