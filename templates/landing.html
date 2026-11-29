@@ -27,9 +27,9 @@
     <div class="landing-intro-copy">
       <p class="landing-tagline">Complete Education Management System</p>
       <h1 id="landing-title">More time for<br><em>what matters.</em></h1>
-      <p class="landing-description">Manage admissions, fees, attendance, exams and payroll in one organised school workspace.</p>
+      <p class="landing-description">Manage admissions, fees, attendance, exams and payroll in one organised institute workspace.</p>
       <div class="landing-actions">
-        <a class="landing-action" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in to your school <span aria-hidden="true">→</span></a>
+        <a class="landing-action" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in to your institute <span aria-hidden="true">→</span></a>
         {% if config.PUBLIC_DEMO_ENABLED %}
         <form method="post" action="{{ url_for('identity.demo') }}">
           <input type="hidden" name="_csrf" value="{{ record_csrf }}">
@@ -40,12 +40,12 @@
       <p class="landing-sign-in-note">Have your Institute Code ready when you sign in.</p>
     </div>
     <figure class="landing-visual landing-photo">
-      <img src="{{ asset_url('instituteaxis-landing.webp') }}" alt="A school administrator working at her desk" width="1200" height="800" fetchpriority="high">
+      <img src="{{ asset_url('instituteaxis-landing.webp') }}" alt="An education administrator working at her desk" width="1200" height="800" fetchpriority="high">
     </figure>
   </div>
 </section>
 <section class="landing-shell landing-workspace" id="school-workspace" aria-labelledby="workspace-title">
-  <h2 id="workspace-title">Run your school from one workspace.</h2>
+  <h2 id="workspace-title">Run your institute from one workspace.</h2>
   <div class="landing-card-grid">
     <article class="landing-card">
       <span class="landing-card-icon" aria-hidden="true"></span>
@@ -70,21 +70,21 @@
 <section class="landing-roles" aria-labelledby="landing-roles-title">
   <div class="landing-shell landing-roles-grid">
     <div class="landing-roles-copy">
-      <h2 id="landing-roles-title">Keep your school connected.</h2>
-      <p>Parents, teachers and school leaders each have access to the information and tools they need.</p>
+      <h2 id="landing-roles-title">Keep your institute connected.</h2>
+      <p>Parents, teachers and institute leaders each have access to the information and tools they need.</p>
     </div>
     <div class="landing-role-list">
       <details name="landing-roles" open>
         <summary>Parent portal</summary>
-        <p>View your child's attendance, class diary, school notices and published results.</p>
+        <p>View your child's attendance, class diary, institute notices and published results.</p>
       </details>
       <details name="landing-roles">
         <summary>Teacher workspace</summary>
         <p>See assigned classes and timetables, mark attendance, and enter diary updates and exam marks.</p>
       </details>
       <details name="landing-roles">
-        <summary>School administration</summary>
-        <p>Manage campus access, review fee collection and approve salary plans from the school workspace.</p>
+        <summary>Institute administration</summary>
+        <p>Manage campus access, review fee collection and approve salary plans from the institute workspace.</p>
       </details>
     </div>
   </div>
