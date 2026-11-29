@@ -559,8 +559,8 @@ def configure_operations(app, db, Student, Employee):
                         flash('This increment was already saved. No duplicate was created.','success')
                         return redirect(url_for('ops.register',kind=kind))
                 if kind=='security':
-                    existing=Workflow.query.filter_by(kind='security').filter(Workflow.status!='Voided').with_for_update().all()
-                    balance=sum((1 if x.data['type']=='Deposit' else -1)*money(x.data['amount']) for x in existing if str(x.data['employee_id'])==data['employee_id'])
+                    Employee.query.filter_by(id=int(data['employee_id'])).with_for_update().one()
+                    balance=security_balance(data['employee_id'])
                     if data['type']=='Full Return':
                         data['amount']=f'{balance/100:.2f}'
                     amount=money(data['amount'])
@@ -678,6 +678,12 @@ def configure_operations(app, db, Student, Employee):
                 eid=str(row.data['employee_id'])
                 item=security_balances.setdefault(eid,dict(deposit=0,returned=0))
                 item['deposit' if row.data['type']=='Deposit' else 'returned']+=money(row.data['amount'])
+            for salary in Salary.query.filter(Salary.paid_date.isnot(None)).all():
+                deposit,returned=salary_security(salary)
+                if not (deposit or returned):continue
+                item=security_balances.setdefault(str(salary.employee_id),dict(deposit=0,returned=0))
+                item['deposit']+=deposit
+                item['returned']+=returned
             for item in security_balances.values():
                 item['balance']=item['deposit']-item['returned']
                 item['status']='Review Required' if item['balance']<0 else 'Fully Returned' if item['balance']==0 else 'Partially Returned' if item['returned'] else 'Held'
@@ -1878,6 +1884,15 @@ def configure_operations(app, db, Student, Employee):
             snapshot=dict(id=saved_month.id,counts=dict(counts),lectures=lectures,revision=saved_month.data['revision'])
         return dict(counts=counts,lectures=lectures,source=label,monthly=snapshot,valid=base['valid'])
 
+    def salary_security(salary):
+        detail=salary.detail or {}
+        plan=detail.get('plan',{})
+        return (int(plan.get('security_payment',0)),int(plan.get('security_return',0)) if not plan.get('lecture_wise') or plan.get('include_plan_earnings') else 0)
+
+    def security_balance(eid):
+        manual=sum((1 if x.data['type']=='Deposit' else -1)*money(x.data['amount']) for x in Workflow.query.filter_by(kind='security').filter(Workflow.status!='Voided').all() if str(x.data['employee_id'])==str(eid))
+        return manual+sum(d-r for d,r in (salary_security(s) for s in Salary.query.filter_by(employee_id=int(eid)).all() if s.paid_date))
+
     def calculate_salary(p,m,today,attendance_based=True,source=None):
         eid=int(p.data['employee_id'])
         policy=source['policy'] if source else school_attendance_policy()
@@ -2065,14 +2080,22 @@ def configure_operations(app, db, Student, Employee):
             elif action in ('pay','send','unpay','delete'):
                 ids=selected();rows=Salary.query.filter(Salary.id.in_(ids)).with_for_update().all()
                 if not rows: raise ValueError('Select salary rows.')
+                for eid in sorted({s.employee_id for s in rows}):
+                    Employee.query.filter_by(id=eid).with_for_update().one()
                 for s in rows:
+                    deposit,returned=salary_security(s)
+                    delta=deposit-returned
+                    if action in ('pay','send') and not s.paid_date and security_balance(s.employee_id)+delta<0:
+                        raise ValueError('Salary security return exceeds outstanding security balance.')
+                    if action=='unpay' and s.paid_date and security_balance(s.employee_id)-delta<0:
+                        raise ValueError('Cannot reverse salary: its security deposit has already been returned.')
                     lecture_status='Approved'
                     if action in ('pay','send'):
                         if not request.form.get('credit') or not request.form.get('debit'): raise ValueError('Credit and debit accounts are required.')
                         s.paid=s.net;s.paid_date=day(request.form.get('paid_date'));s.credit=request.form['credit'][:120];s.debit=request.form['debit'][:120];lecture_status='Paid'
                     elif action=='unpay': s.paid=0;s.paid_date=None
                     elif action=='delete':
-                        if s.paid: raise ValueError('Unpay salary before deletion.')
+                        if s.paid_date or s.paid: raise ValueError('Unpay salary before deletion.')
                         if request.form.get('confirm')!='yes': raise ValueError('Confirm deletion of selected unpaid salaries.')
                         db.session.delete(s)
                     for id in s.detail.get('lectures',[]):
