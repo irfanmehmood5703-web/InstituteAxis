@@ -1869,7 +1869,7 @@ def configure_operations(app, db, Student, Employee):
         for rule in data['rules']:deduction(rule,0,data['basic'],1)  # Validate any legacy rule interpretation before payroll.
         if data.get('annual_increment'): raise ValueError('Annual increment posting needs a verified reference rule. No payroll was saved.')
         increment_rows=[row for row in (source['increments'][eid] if source else Workflow.query.filter_by(kind='increments',status='Approved').order_by(Workflow.id).all())
-                        if int(row.data['employee_id'])==eid and row.data['effective']<=m] if pays_basic and data.get('apply_manual_increments') else []
+                        if int(row.data['employee_id'])==eid and row.data['effective']<=m] if pays_basic else []
         increment_details=[dict(id=row.id,amount=money(row.data['amount']),effective=row.data['effective'],reason=row.data.get('reason','')) for row in increment_rows]
         monthly_basic=data['basic']+sum(row['amount'] for row in increment_details)
         pay_basis=source['pay_basis'] if source else app.extensions['payroll_calendar_helpers']['pay_basis'](m) if working_calendar else 'calendar_days'
