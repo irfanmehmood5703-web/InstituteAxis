@@ -255,34 +255,56 @@ document.addEventListener('DOMContentLoaded', () => {
       'IT': {'Technical Staff': ['IT Officer','Computer Operator']},
       'Front Desk': {'Office Staff': ['Receptionist','Admission Officer']}
     };
-    const builtInGroups = new Set(Object.values(hierarchy).flatMap(groups => Object.keys(groups)));
-    const builtInRoles = new Set(Object.values(hierarchy).flatMap(groups => Object.values(groups).flat()));
-    function filterHierarchy() {
-      const groups = hierarchy[department?.value];
-      if (!groupSelect || !designation) return;
-      [...groupSelect.options].forEach(option => {
-        if (!option.value) return;
-        const allowed = !groups || !builtInGroups.has(option.value) || Object.hasOwn(groups,option.value);
-        option.hidden = !allowed; option.disabled = !allowed;
-      });
-      if (groupSelect.selectedOptions[0]?.disabled) groupSelect.value = '';
-      const allowedRoles = groups?.[groupSelect.value];
-      [...designation.options].forEach(option => {
-        if (!option.value) return;
-        const allowed = !groups || !builtInRoles.has(option.value) || !!allowedRoles?.includes(option.value);
-        option.hidden = !allowed; option.disabled = !allowed;
-      });
-      if (designation.selectedOptions[0]?.disabled) designation.value = '';
+    const groupDepartments = new Map();
+    const roleGroups = new Map();
+    for (const [dep, groups] of Object.entries(hierarchy)) {
+      for (const [group, roles] of Object.entries(groups)) {
+        groupDepartments.set(group, dep);
+        for (const role of roles) roleGroups.set(role, group);
+      }
     }
-    department?.addEventListener('change',filterHierarchy);
-    groupSelect?.addEventListener('change',filterHierarchy);
-    employeeForm.addEventListener('catalog-option-added',filterHierarchy);
-    filterHierarchy();
+    let links = {};
+    function choose(select, value) {
+      if (select && [...select.options].some(o => o.value === value)) select.value = value;
+    }
+    function refresh() {
+      if (!groupSelect || !designation) return;
+      for (const option of designation.options) {
+        const group = links[option.value] || roleGroups.get(option.value);
+        // Keep all roles selectable so choosing one can populate its hierarchy.
+        option.hidden = false; option.disabled = false;
+      }
+      for (const option of groupSelect.options) {
+        option.hidden = false; option.disabled = false;
+      }
+    }
+    function fromGroup() {
+      const dep = groupDepartments.get(groupSelect.value);
+      if (dep) choose(department, dep);
+      const expected = links[designation.value] || roleGroups.get(designation.value);
+      if (expected && expected !== groupSelect.value) designation.value = '';
+      refresh();
+    }
+    department?.addEventListener('change', () => {
+      const groups = hierarchy[department.value];
+      if (groups) choose(groupSelect, Object.keys(groups)[0]);
+      const expected = links[designation.value] || roleGroups.get(designation.value);
+      if (expected && expected !== groupSelect.value) designation.value = '';
+      refresh();
+    });
+    groupSelect?.addEventListener('change', fromGroup);
+    designation?.addEventListener('change', () => {
+      const group = links[designation.value] || roleGroups.get(designation.value);
+      if (group) {
+        choose(groupSelect, group);
+        const dep = groupDepartments.get(group);
+        if (dep) choose(department, dep);
+      }
+      refresh();
+    });
+    employeeForm.addEventListener('catalog-option-added', refresh);
+    fetch('/workspace/core/hrm/designation-options').then(r=>r.ok?r.json():Promise.reject()).then(data=>{links=data;refresh()}).catch(()=>{});
+    refresh();
   }
-  const role=document.getElementById('role'),group=document.getElementById('designation_group');
-  if(role&&group)fetch('/workspace/core/hrm/designation-options').then(r=>r.ok?r.json():Promise.reject()).then(links=>{
-    const update=()=>[...role.options].forEach(o=>{const valid=!links[o.value]||links[o.value]===group.value;o.hidden=!valid;o.disabled=!valid;if(!valid&&o.selected)role.value=''});
-    group.addEventListener('change',update);update();
-  }).catch(()=>{});
   filterSubjects();
 });
