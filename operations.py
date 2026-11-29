@@ -539,7 +539,7 @@ def configure_operations(app, db, Student, Employee):
                     if len(value)>5000: raise ValueError(label+' is too long.')
                     if value and typ=='date': day(value)
                     if value and typ=='month': month(value)
-                    if typ=='money': money(value)
+                    if typ=='money' and not (kind=='security' and key=='amount' and not value): money(value)
                     if typ=='integer' and value and (not value.isdigit() or int(value)>100000): raise ValueError(label+' must be a non-negative integer.')
                     if typ in ('employee','teacher','student') and value and value not in dict(choices(typ)): raise ValueError('Choose a valid '+label+'.')
                     if '|' in typ and value not in typ.split('|'): raise ValueError('Invalid '+label+'.')
@@ -558,6 +558,14 @@ def configure_operations(app, db, Student, Employee):
                         if db.session.get(Workflow,previous.workflow_id).data!=data:raise ValueError('This increment submission was already used with different details. Reload the form.')
                         flash('This increment was already saved. No duplicate was created.','success')
                         return redirect(url_for('ops.register',kind=kind))
+                if kind=='security':
+                    existing=Workflow.query.filter_by(kind='security').filter(Workflow.status!='Voided').with_for_update().all()
+                    balance=sum((1 if x.data['type']=='Deposit' else -1)*money(x.data['amount']) for x in existing if str(x.data['employee_id'])==data['employee_id'])
+                    if data['type']=='Full Return':
+                        data['amount']=f'{balance/100:.2f}'
+                    amount=money(data['amount'])
+                    if amount<=0:raise ValueError('Enter a positive amount or choose an employee with outstanding security.')
+                    if data['type']!='Deposit' and amount>balance:raise ValueError('Return exceeds outstanding security balance.')
                 state='Pending' if kind in ('increments','advances','leave-approvals') else 'Active'
                 if kind=='lecture-register':
                     state='Approved' if data.get('approve') else 'Pending'
@@ -664,6 +672,15 @@ def configure_operations(app, db, Student, Employee):
                     reminder_previews.append(dict(student=student,message=msg))
                 if not reminder_previews:raise ValueError('Selected students no longer have outstanding fees.')
         archived_rows=Workflow.query.filter_by(kind='queries',status='Voided').order_by(Workflow.id.desc()).all() if kind=='queries' else []
+        security_balances={}
+        if kind=='security':
+            for row in rows:
+                eid=str(row.data['employee_id'])
+                item=security_balances.setdefault(eid,dict(deposit=0,returned=0))
+                item['deposit' if row.data['type']=='Deposit' else 'returned']+=money(row.data['amount'])
+            for item in security_balances.values():
+                item['balance']=item['deposit']-item['returned']
+                item['status']='Review Required' if item['balance']<0 else 'Fully Returned' if item['balance']==0 else 'Partially Returned' if item['returned'] else 'Held'
         advance_recovery={}
         if kind=='advances':
             paid_recovery=defaultdict(int)
@@ -679,7 +696,7 @@ def configure_operations(app, db, Student, Employee):
                 unallocated=max(0,balance-reserved)
                 installment=money(row.data['return_amount'])
                 advance_recovery[row.id]=dict(total=total,paid=paid,reserved=reserved,balance=balance,unallocated=unallocated,installments=(balance+installment-1)//installment if installment else 0,status=row.status if row.status!='Approved' else 'Fully Recovered' if not balance else 'Awaiting Payment' if not unallocated else 'In Progress')
-        return render('register.html',advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        return render('register.html',security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():
