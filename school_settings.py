@@ -283,6 +283,21 @@ def configure_school_settings(app,db,Student,Employee):
         links=items('designation')
         assigned=next((r for r in links if r.name==data.get('role')),None)
         if assigned and assigned.data.get('group')!=data.get('designation_group'):raise ValueError('Choose the designation group linked to this designation.')
+        if old and all(data.get(k)==old.get(k) for k in ('role','department','designation_group')):return
+        hierarchy={
+            'Teaching':('Academics',('Teacher','Senior Teacher','Coordinator')),
+            'Management':('Administration',('Principal','Vice Principal','Administrator')),
+            'Finance Staff':('Accounts & Finance',('Accountant','Cashier','Fee Clerk')),
+            'Support Staff':('Cleaning & Maintenance',('Cleaner','Sweeper','Maintenance Worker')),
+            'Security Staff':('Security',('Security Guard','Gatekeeper')),
+            'Transport Staff':('Transport',('Driver','Transport Incharge')),
+            'Technical Staff':('IT',('IT Officer','Computer Operator')),
+            'Office Staff':('Front Desk',('Receptionist','Admission Officer')),
+        }
+        expected=assigned.data.get('group') if assigned else next((g for g,(_,roles) in hierarchy.items() if data.get('role') in roles),None)
+        if expected and data.get('designation_group')!=expected:raise ValueError('Choose the designation group linked to this designation.')
+        group=data.get('designation_group')
+        if group in hierarchy and data.get('department')!=hierarchy[group][0]:raise ValueError('Choose the department linked to this designation group.')
     def attendance_guard(kind,day,monthly=False):
         if kind!='staff':return
         locks=config('hrm:attendance-lock');key='monthly' if monthly else 'daily'
