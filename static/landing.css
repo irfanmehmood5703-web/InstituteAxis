@@ -2,8 +2,18 @@
   --landing-ink: #102f25;
   --landing-mint: #c3f0ba;
   --landing-paper: #f6f8f2;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--landing-paper);
   color: var(--landing-ink);
+}
+
+.landing-page .public-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .landing-shell {
@@ -283,6 +293,93 @@
   font-size: 13px;
 }
 
+.landing-roles {
+  display: grid;
+  flex: 1 0 auto;
+  align-content: center;
+  padding-block: clamp(48px, 6vw, 80px);
+  border-top: 1px solid #dce8df;
+  background: #ebf3eb;
+}
+
+.landing-roles-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(28px, 6vw, 90px);
+}
+
+.landing-roles-copy h2 {
+  max-width: 15ch;
+  margin-bottom: 14px;
+  font-size: clamp(32px, 4vw, 56px);
+  line-height: 1.05;
+  letter-spacing: -.05em;
+}
+
+.landing-roles-copy p {
+  max-width: 37ch;
+  margin: 0;
+  color: #4b6659;
+  font-size: 16px;
+}
+
+.landing-role-list {
+  min-height: 245px;
+  border: 1px solid #d5e3d9;
+  border-radius: 16px;
+  background: #fff;
+  padding-inline: 22px;
+}
+
+.landing-role-list details + details {
+  border-top: 1px solid #dce8df;
+}
+
+.landing-role-list summary {
+  display: flex;
+  min-height: 57px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 12px;
+  color: var(--landing-ink);
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 750;
+  list-style: none;
+}
+
+.landing-role-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.landing-role-list summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-right: 3px;
+  border-right: 2px solid #237250;
+  border-bottom: 2px solid #237250;
+  transform: rotate(45deg);
+}
+
+.landing-role-list details[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.landing-role-list summary:hover {
+  color: #216d4e;
+}
+
+.landing-role-list details p {
+  max-width: 56ch;
+  margin: 0;
+  padding-bottom: 19px;
+  color: #4b6659;
+}
+
 .landing-footer {
   border-top: 1px solid #dbe6dd;
   padding-block: 22px;
@@ -326,6 +423,7 @@
   .landing-intro-grid { grid-template-columns: 1fr; padding-block: 45px; }
   .landing-card-grid { grid-template-columns: 1fr; }
   .landing-workspace { padding-block: 35px; }
+  .landing-roles-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
