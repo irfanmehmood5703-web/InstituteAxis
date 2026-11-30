@@ -4,6 +4,7 @@
 {{m.heading(title,'Set salary-paid days separately from attendance working dates.')}}
 <div class="heading-actions"><a class="button secondary" href="{{url_for('ops.payroll',month=month)}}">Salary workspace</a></div>
 <form method="get" class="form-card">{{m.input('month','Calendar month','month',month,true)}}<button>Load month</button></form>
+<form method="post" class="form-card">{{m.csrf()}}<input type="hidden" name="month" value="{{month}}"><input type="hidden" name="action" value="save_default"><h2>Institute Sunday pay policy</h2><label>Default for all months<select name="default_sunday_policy"><option value="paid" {{'selected' if default_sunday_policy=='paid' else ''}}>Paid Sunday (default)</option><option value="unpaid" {{'selected' if default_sunday_policy=='unpaid' else ''}}>Unpaid Sunday</option></select></label><p>Save once. All months using the institute policy update automatically, including existing calendars. Generated salaries remain unchanged. Working-dates-only salary basis already excludes non-working dates.</p><button>Save institute policy</button></form>
 <form method="post" class="form-card">
   {{m.csrf()}}
   <input type="hidden" name="month" value="{{month}}">
@@ -19,7 +20,7 @@
     <div class="form-card"><strong id="salary-paid-count" data-fixed-salary-days="{{fixed_salary_days}}">{{fixed_salary_days if pay_basis=='calendar_days' else selected|length}}</strong><p>Salary rate divisor (days)</p></div>
     <div class="form-card"><strong id="attendance-working-count">{{selected|length}}</strong><p>Attendance working days selected</p></div>
   </div>
-  <h2>Sunday pay policy</h2><label>Sunday pay<select name="sunday_policy"><option value="paid" {{'selected' if sunday_policy=='paid' else ''}}>Paid Sunday (default)</option><option value="unpaid" {{'selected' if sunday_policy=='unpaid' else ''}}>Unpaid Sunday</option></select></label><p>Saved choice applies to this month and newly created calendars. Unpaid non-working Sundays deduct one fixed daily basic rate each. Existing calendars and generated salaries remain unchanged.</p>
+  <h2>Monthly Sunday exception</h2><label>Sunday pay<select name="sunday_override"><option value="inherit" {{'selected' if sunday_override=='inherit' else ''}}>Use institute policy (automatic)</option><option value="paid" {{'selected' if sunday_override=='paid' else ''}}>Paid Sunday — this month only</option><option value="unpaid" {{'selected' if sunday_override=='unpaid' else ''}}>Unpaid Sunday — this month only</option></select></label><p>Effective policy: {{'Paid Sunday' if sunday_policy=='paid' else 'Unpaid Sunday'}}. Save this calendar only to change dates or set a monthly exception. Unpaid Sundays use the fixed 30-day rate.</p>
   <h2>Working dates (attendance only)</h2>
   <p>A new month is preselected Monday through Saturday, with paid Sundays off. Review the working dates and uncheck any other school holidays before saving. This does not remove their pay when all calendar days are selected.</p>
   <div class="check-grid">{% for name in weekdays %}<label class="check"><input type="checkbox" data-working-weekday value="{{loop.index0}}" {{'checked' if loop.index0 in selected_weekdays else ''}}>{{name}}</label>{% endfor %}</div>

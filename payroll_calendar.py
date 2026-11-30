@@ -70,9 +70,18 @@ def configure_payroll_calendar(app,db):
         # Existing calendars retain their original calculation until explicitly changed.
         return saved.data['basis'] if saved else 'working_days'
 
-    def sunday_policy(month):
-        saved=basis_setting(month)
+    def default_sunday_policy():
+        model=app.extensions['school_settings_models']['setting']
+        saved=db.session.get(model,'hrm:calendar-default')
         return saved.data.get('sunday_policy','paid') if saved else 'paid'
+
+    def sunday_override(month):
+        saved=basis_setting(month)
+        return saved.data.get('sunday_override','inherit') if saved else 'inherit'
+
+    def sunday_policy(month):
+        override=sunday_override(month)
+        return default_sunday_policy() if override=='inherit' else override
 
     def ensure_calendar(month):
         saved=db.session.get(PayrollCalendar,month)
@@ -85,7 +94,7 @@ def configure_payroll_calendar(app,db):
         policy=default.data.get('sunday_policy','paid') if default else 'paid'
         saved=PayrollCalendar(month=month,working_dates=[d.isoformat() for d in month_dates(month) if d.weekday()!=6])
         db.session.add(saved)
-        if not basis_setting(month):db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':'calendar_days','sunday_policy':policy}))
+        if not basis_setting(month):db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':'calendar_days','sunday_override':'inherit'}))
         db.session.flush()
         return saved
 
@@ -101,6 +110,17 @@ def configure_payroll_calendar(app,db):
                 token=request.form.get('_csrf','')
                 if not token or not hmac.compare_digest(token,session.get('record_csrf','')):abort(400,'Reload the calendar form.')
                 app.extensions['admission_capacity']['lock']()
+                if request.form.get('action')=='save_default':
+                    sunday=request.form.get('default_sunday_policy')
+                    if sunday not in ('paid','unpaid'):raise ValueError('Choose a valid Sunday policy.')
+                    model=app.extensions['school_settings_models']['setting']
+                    default=db.session.get(model,'hrm:calendar-default')
+                    if default:default.data={'sunday_policy':sunday}
+                    else:db.session.add(model(key='hrm:calendar-default',data={'sunday_policy':sunday}))
+                    audit=app.extensions['ops_models']['audit']
+                    db.session.add(audit(action='Save institute Sunday policy',data={'sunday_policy':sunday}))
+                    db.session.commit();flash('Institute Sunday policy saved. All inherited salary previews update automatically; generated salaries are unchanged.','success')
+                    return redirect(url_for('payroll_calendar.edit',month=month))
                 saved=db.session.get(PayrollCalendar,month,populate_existing=True)
                 selected=request.form.getlist('working_dates')
                 if len(selected)!=len(set(selected)) or not selected or not set(selected)<={d.isoformat() for d in days}:
@@ -116,18 +136,14 @@ def configure_payroll_calendar(app,db):
                         saved.version+=1
                     saved.working_dates=sorted(selected)
                 else:db.session.add(PayrollCalendar(month=month,working_dates=sorted(selected)))
-                sunday=request.form.get('sunday_policy','paid')
-                if sunday not in ('paid','unpaid'):raise ValueError('Choose a valid Sunday policy.')
+                sunday=request.form.get('sunday_override','inherit')
+                if sunday not in ('inherit','paid','unpaid'):raise ValueError('Choose a valid Sunday policy.')
                 if sunday=='unpaid' and basis!='calendar_days':raise ValueError('Unpaid Sunday requires the fixed 30-day salary basis.')
-                if saved and sunday!=sunday_policy(month):saved.version+=1
-                model=app.extensions['school_settings_models']['setting']
-                default=db.session.get(model,'hrm:calendar-default')
-                if default:default.data={'sunday_policy':sunday}
-                else:db.session.add(model(key='hrm:calendar-default',data={'sunday_policy':sunday}))
-                if setting:setting.data={'basis':basis,'sunday_policy':sunday}
+                if saved and sunday!=sunday_override(month):saved.version+=1
+                if setting:setting.data={'basis':basis,'sunday_override':sunday}
                 else:
                     model=app.extensions['school_settings_models']['setting']
-                    db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':basis,'sunday_policy':sunday}))
+                    db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':basis,'sunday_override':sunday}))
                 audit=app.extensions['ops_models']['audit']
                 db.session.add(audit(action='Save payroll working calendar',data={'month':month,'working_dates':sorted(selected),'pay_basis':basis}))
                 db.session.commit();flash('Working calendar and salary pay basis saved. Existing salary snapshots are unchanged.','success')
@@ -141,7 +157,7 @@ def configure_payroll_calendar(app,db):
                                selected=saved.working_dates if saved else [d.isoformat() for d in days if d.weekday()!=6],
                                saved_count=len(saved.working_dates) if saved else 0,version=saved.version if saved else 0,
                                weekdays=list(calendar.day_name),pay_basis=pay_basis(month) if saved else 'calendar_days',
-                               fixed_salary_days=FIXED_SALARY_DAYS,sunday_policy=sunday_policy(month),
+                               fixed_salary_days=FIXED_SALARY_DAYS,sunday_policy=sunday_policy(month),default_sunday_policy=default_sunday_policy(),sunday_override=sunday_override(month),
                                selected_weekdays=[n for n in range(7) if all(d.isoformat() in saved.working_dates for d in days if d.weekday()==n)] if saved else range(6))
 
     app.register_blueprint(bp)
