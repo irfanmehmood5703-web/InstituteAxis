@@ -1,5 +1,17 @@
 {% extends 'base.html' %}
 {% import 'ops_macros.html' as m with context %}
+{% block page_styles %}
+{{ super() }}
+<style>
+.page-content .flash {padding:14px 16px;border:1px solid #93c5fd;border-left:5px solid #2563eb;border-radius:8px;background:#eff6ff;color:#1e3a8a;font-weight:700;line-height:1.5}
+.page-content .flash.success {background:#dcfce7;color:#14532d;border-color:#86efac;border-left-color:#15803d}
+.page-content .flash.warning {background:#fff7ed;color:#9a3412;border-color:#fdba74;border-left-color:#ea580c}
+.page-content .flash.error,.page-content .flash.danger {background:#fef2f2;color:#991b1b;border-color:#fca5a5;border-left-color:#dc2626}
+.sunday-policy-status {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 14px;margin:10px 0;border:1px solid #93c5fd;border-left:5px solid #2563eb;border-radius:8px;background:#eff6ff;color:#1e3a8a}
+.sunday-policy-status.policy-unpaid {background:#fff7ed;color:#9a3412;border-color:#fdba74;border-left-color:#ea580c}
+.sunday-policy-status span {font-size:.9em;font-weight:600}
+</style>
+{% endblock %}
 {% block content %}
 {{m.heading(title,'Set salary-paid days separately from attendance working dates.')}}
 <div class="heading-actions"><a class="button secondary" href="{{url_for('ops.payroll',month=month)}}">Salary workspace</a></div>
@@ -20,7 +32,7 @@
     <div class="form-card"><strong id="salary-paid-count" data-fixed-salary-days="{{fixed_salary_days}}">{{fixed_salary_days if pay_basis=='calendar_days' else selected|length}}</strong><p>Salary rate divisor (days)</p></div>
     <div class="form-card"><strong id="attendance-working-count">{{selected|length}}</strong><p>Attendance working days selected</p></div>
   </div>
-  <h2>Monthly Sunday exception</h2><label>Sunday pay<select name="sunday_override"><option value="inherit" {{'selected' if sunday_override=='inherit' else ''}}>Use institute policy (automatic)</option><option value="paid" {{'selected' if sunday_override=='paid' else ''}}>Paid Sunday — this month only</option><option value="unpaid" {{'selected' if sunday_override=='unpaid' else ''}}>Unpaid Sunday — this month only</option></select></label><p>Effective policy: {{'Paid Sunday' if sunday_policy=='paid' else 'Unpaid Sunday'}}. Save this calendar only to change dates or set a monthly exception. Unpaid Sundays use the fixed 30-day rate.</p>
+  <h2>Monthly Sunday exception</h2><label>Sunday pay<select name="sunday_override"><option value="inherit" {{'selected' if sunday_override=='inherit' else ''}}>Use institute policy (automatic)</option><option value="paid" {{'selected' if sunday_override=='paid' else ''}}>Paid Sunday — this month only</option><option value="unpaid" {{'selected' if sunday_override=='unpaid' else ''}}>Unpaid Sunday — this month only</option></select></label><div class="sunday-policy-status {{'policy-paid' if sunday_policy=='paid' else 'policy-unpaid'}}" role="status"><strong>Effective policy: {{'Paid Sunday' if sunday_policy=='paid' else 'Unpaid Sunday'}}</strong><span>{{'Automatic institute policy' if sunday_override=='inherit' else 'Monthly exception'}}</span></div><p>Save this calendar only to change dates or set a monthly exception. Unpaid Sundays use the fixed 30-day rate.</p>
   <h2>Working dates (attendance only)</h2>
   <p>A new month is preselected Monday through Saturday, with paid Sundays off. Review the working dates and uncheck any other school holidays before saving. This does not remove their pay when all calendar days are selected.</p>
   <div class="check-grid">{% for name in weekdays %}<label class="check"><input type="checkbox" data-working-weekday value="{{loop.index0}}" {{'checked' if loop.index0 in selected_weekdays else ''}}>{{name}}</label>{% endfor %}</div>
