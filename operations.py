@@ -530,6 +530,9 @@ def configure_operations(app, db, Student, Employee):
                 for x in rows:
                     if x.status=='Paid': raise ValueError('Paid records cannot be changed.')
                     x.status={'approve':'Approved','reject':'Rejected','delete':'Voided'}[action]
+                if kind=='leave-approvals' and action=='approve':
+                    db.session.flush()
+                    sync_approved_staff_leave(min(day(x.data['from_date']) for x in rows),max(day(x.data['to_date']) for x in rows))
                 audit(action,kind=kind,ids=[x.id for x in rows]); commit()
             else:
                 data={}
@@ -1114,6 +1117,40 @@ def configure_operations(app, db, Student, Employee):
         codes={'Present':'P','Absent':'A','Late':'L','Leave':'LV','Short Leave':'SL','Off Day':'OD','Death Leave':'DL','Paper Leave':'PL'}
         return render('student_attendance_grid.html',title='Student Attendance',kind='student',mode=mode,start=start,end=end,rows=rows,codes=codes,summary=Counter(r['status'] or 'Unmarked' for r in rows),saved_count=saved_count,scope_filters=scope_filters,roster_count=len(pupils))
     
+    def sync_approved_staff_leave(start, end):
+        # Only fill elapsed, unmarked working dates. Never rewrite a salary snapshot.
+        end=min(end,school_today())
+        if end<start:return 0
+        app.extensions['admission_capacity']['lock']()
+        cutoff=app.extensions['school_settings_helpers']['config']('hrm:attendance-lock').get('daily','')
+        existing={(r.person_id,r.day) for r in Daily.query.filter(Daily.kind=='staff',Daily.day>=start,Daily.day<=end).all()}
+        generated={(r.employee_id,r.month) for r in Salary.query.filter(Salary.month>=start.strftime('%Y-%m'),Salary.month<=end.strftime('%Y-%m')).all()}
+        calendars={}
+        count=0
+        for leave in Workflow.query.filter_by(kind='leave-approvals',status='Approved').order_by(Workflow.id).all():
+            data=leave.data
+            eid=int(data['employee_id'])
+            employee=db.session.get(Employee,eid)
+            if not employee:continue
+            joining=details(employee,'employee').get('joining_date')
+            if not joining:continue
+            first=max(start,day(data['from_date']),day(joining))
+            last=min(end,day(data['to_date']))
+            status={'Short Leave':'Short Leave','Half Day Leave':'Short Leave','Death Leave':'Death Leave','Paper Leave':'Paper Leave','Unpaid Leave':'Absent'}.get(data['type'],'Leave')
+            for offset in range(max(0,(last-first).days+1)):
+                d=first+timedelta(days=offset);m=d.strftime('%Y-%m')
+                if (eid,d) in existing or (eid,m) in generated or (cutoff and str(d)<=cutoff):continue
+                if m not in calendars:calendars[m]=db.session.get(app.extensions['payroll_calendar_model'],m)
+                cal=calendars[m]
+                if not cal or str(d) not in cal.working_dates:continue
+                if not app.extensions['attendance_control_helpers']['allowed']('staff',status,None):continue
+                db.session.add(Daily(kind='staff',person_id=eid,day=d,status=status,lectures=0,time_in='',time_out=''))
+                existing.add((eid,d));count+=1
+        if count:
+            audit('Sync approved staff leave',count=count,start=str(start),end=str(end))
+            db.session.flush()
+        return count
+
     def staff_attendance_grid():
         d=day(request.values.get('day',school_today().isoformat()))
         mode=request.values.get('mode','')  # Older direct links still show the combined roster.
@@ -1123,6 +1160,7 @@ def configure_operations(app, db, Student, Employee):
         objs=people('employee',active=mode!='update',filter_keys=filter_keys)
         search=request.values.get('search','').strip().casefold()
         if search:objs=[p for p in objs if search in ' '.join((str(p.id),p.employee_no or '',p.name or '',p.role or '')).casefold()]
+        if sync_approved_staff_leave(d,d):commit()
         existing={r.person_id:r for r in Daily.query.filter_by(kind='staff',day=d).all()}
         saved_count=sum(p.id in existing for p in objs);roster_count=len(objs)
         if mode=='take':objs=[p for p in objs if p.id not in existing]
@@ -1858,6 +1896,7 @@ def configure_operations(app, db, Student, Employee):
     def payroll_inputs(m,staff):
         ids=[e.id for e in staff]
         start=day(m+'-01');end=day(m+'-'+str(calendar.monthrange(start.year,start.month)[1]))
+        if sync_approved_staff_leave(start,end):commit()
         calendar_row=db.session.get(app.extensions['payroll_calendar_model'],m)
         source=dict(policy=school_attendance_policy(),calendar=calendar_row,pay_basis=app.extensions['payroll_calendar_helpers']['pay_basis'](m) if calendar_row else 'calendar_days',
                     staff={e.id:e for e in staff},details=app.extensions['record_helpers']['raw_many']('employee',staff),
