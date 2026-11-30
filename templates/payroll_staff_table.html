@@ -37,7 +37,7 @@
     <table class="payroll-preview-table">
       <thead><tr><th scope="col" class="salary-select"><input type="checkbox" data-select-all aria-label="Select available rows"></th><th scope="col" class="salary-employee">Employee / Teacher</th>
         {% for status in attendance_statuses %}<th scope="col" data-pay-status="{{status}}">{{status}}<small>{{'Days / deduction' if status in ['Absent','Late','Leave','Short Leave','Death Leave','Paper Leave'] else 'Days'}}</small></th>{% endfor %}
-        <th scope="col">Basic</th><th scope="col">Gross earnings</th><th scope="col">Attendance deduction</th><th scope="col">Total deductions</th><th scope="col">Net salary</th><th scope="col">Status / attendance source</th><th scope="col" style="min-width:150px">Attendance Bonus</th>
+        <th scope="col">Basic</th><th scope="col">Gross earnings</th><th scope="col">Attendance deduction</th><th scope="col">Total deductions</th><th scope="col">Net salary</th><th scope="col">Status / attendance source</th><th scope="col" style="min-width:150px">Attendance Bonus</th><th scope="col" style="min-width:150px">Sunday Deduction</th>
       </tr></thead>
       <tbody>{% for row in preview %}{% set e=row.employee %}{% set r=row.result %}{% set s=row.generated %}
         <tr data-payroll-row>
@@ -59,8 +59,10 @@
           {% if row.attendance_source %}<small>{{row.attendance_source}}</small>{% endif %}{% if row.attendance_error and row.attendance_error!=row.error %}<small>{{row.attendance_error}}</small>{% endif %}</td>
           {% set bonus=(s.detail.get('all_present_bonus') if s else r.detail.get('all_present_bonus') if r else none) %}
           <td>{% if bonus %}<strong>Rs {{bonus.amount|cash}}</strong><small>{{'Eligible' if bonus.qualified else 'Not eligible'}}</small>{% if not bonus.qualified %}<small>{% if bonus.disqualified_dates %}Non-qualifying attendance{% elif bonus.missing_dates %}Incomplete dated attendance{% else %}Eligibility conditions not met{% endif %}</small>{% endif %}{% elif s or r %}<small>{{'Not recorded' if s else 'Not applicable'}}</small>{% else %}—{% endif %}</td>
+          {% set detail=s.detail if s else r.detail if r else {} %}
+          <td>{% if 'sunday_deduction' in detail %}<strong>Rs {{detail.sunday_deduction|cash}}</strong><small>{{detail.sunday_dates|length}} unpaid Sundays</small>{% elif s %}<small>Not recorded</small>{% else %}—{% endif %}</td>
         </tr>
-      {% else %}<tr><td colspan="17" class="empty-state">No employees match these filters.</td></tr>{% endfor %}</tbody>
+      {% else %}<tr><td colspan="18" class="empty-state">No employees match these filters.</td></tr>{% endfor %}</tbody>
     </table>
   </div>
   <div class="heading-actions">
