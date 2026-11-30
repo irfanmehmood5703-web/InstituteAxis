@@ -1145,6 +1145,9 @@ def configure_operations(app, db, Student, Employee):
                 if not cal or str(d) not in cal.working_dates:continue
                 if not app.extensions['attendance_control_helpers']['allowed']('staff',status,None):continue
                 db.session.add(Daily(kind='staff',person_id=eid,day=d,status=status,lectures=0,time_in='',time_out=''))
+                saved=monthly_totals.summaries(Workflow,m,[eid]).get(eid)
+                if saved:
+                    saved.data={**saved.data,'leave_reconciliation_required':True}
                 existing.add((eid,d));count+=1
         if count:
             audit('Sync approved staff leave',count=count,start=str(start),end=str(end))

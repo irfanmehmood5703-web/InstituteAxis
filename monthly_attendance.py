@@ -73,6 +73,8 @@ def validate_totals(counts, lectures, base):
 
 
 def payroll_totals(saved, base):
+    if saved.data.get('leave_reconciliation_required'):
+        raise ValueError('Monthly attendance needs review: approved leave added a dated record after totals were saved. Confirm inclusive monthly totals and save again before payroll.')
     counts = saved.data['counts']
     lectures = saved.data['lectures']
     try:
