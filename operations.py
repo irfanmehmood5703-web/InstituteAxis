@@ -1799,7 +1799,7 @@ def configure_operations(app, db, Student, Employee):
     def school_attendance_policy():
         model=app.extensions['school_settings_models']['setting']
         row=db.session.get(model,payroll_policy_key)
-        return dict(version=row.version,rules=row.data['rules']) if row else None
+        return dict(version=row.version,rules=row.data['rules'],bonus_scope=row.data.get('bonus_scope','individual')) if row else None
 
     @bp.route('/payroll-policy',methods=['GET','POST'])
     def payroll_policy():
@@ -1821,7 +1821,9 @@ def configure_operations(app, db, Student, Employee):
                     raise ValueError('Complete all six attendance deduction rules.')
             rules=[parse_rule(request.form,i,status,money) for i,status in enumerate(deduction_types)]
             before=dict(row.data) if row else None
-            data=dict(rules=rules)
+            bonus_scope=request.form.get('bonus_scope', (before or {}).get('bonus_scope','individual'))
+            if bonus_scope not in ('individual','all','teaching'):raise ValueError('Choose a valid attendance bonus scope.')
+            data=dict(rules=rules,bonus_scope=bonus_scope)
             if row:row.data=data
             else:db.session.add(model(key=payroll_policy_key,data=data))
             audit('Assign school-wide payroll deduction policy',before=before,after=data,scope='all staff')
@@ -1943,7 +1945,11 @@ def configure_operations(app, db, Student, Employee):
         attendance_based=bool(policy) or attendance_based
         staff=source['staff'].get(eid) if source else db.session.get(Employee,eid)
         if not staff:raise ValueError('Employee is unavailable.')
-        joining=(source['details'].get(eid,{}) if source else details(staff,'employee')).get('joining_date')
+        staff_details=source['details'].get(eid,{}) if source else details(staff,'employee')
+        joining=staff_details.get('joining_date')
+        scope=policy.get('bonus_scope','individual') if policy else 'individual'
+        shared_bonus=scope=='all' or (scope=='teaching' and str(staff_details.get('designation_group','')).strip().casefold()=='teaching')
+        data['all_present_bonus']=bool(data.get('all_present_bonus') or shared_bonus)
         if not joining: raise ValueError('Complete the employee joining date before generating salary: '+staff.name)
         joined=day(joining);month_start=day(m+'-01');month_end=day(m+'-'+str(calendar.monthrange(int(m[:4]),int(m[5:]))[1]))
         if joined>month_end: raise ValueError('Salary month is before the employee joining date: '+staff.name)

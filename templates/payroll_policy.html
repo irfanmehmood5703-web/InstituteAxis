@@ -32,6 +32,7 @@
       {% endfor %}</tbody>
     </table></div>
     <p class="muted">Example: Absent allowed 0 at 100% deducts one daily basic rate per absence. Leave allowed 2 at 100% pays the first two leave days; deductions start with the third. Late can use a separate percentage or a fixed amount. These are examples, not automatically assigned defaults.</p>
+    <h2>Full Month Attendance Bonus</h2><label>Bonus assignment<select name="bonus_scope">{% for key,label in [('individual','Individual salary plans only'),('all','All staff'),('teaching','Teaching designation group')] %}<option value="{{key}}" {{'selected' if (policy.bonus_scope if policy else 'individual')==key else ''}}>{{label}}</option>{% endfor %}</select></label><p>One daily salary rate for qualifying complete attendance. Existing individual bonuses remain enabled; the bonus is never paid twice.</p>
     <div class="form-actions"><button type="submit" name="action" value="assign">Save &amp; apply to all staff</button></div>
   </form>
 </section>
