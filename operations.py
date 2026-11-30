@@ -729,12 +729,13 @@ def configure_operations(app, db, Student, Employee):
                 used=0;unknown=0
                 for date in dates:
                     m=date.strftime('%Y-%m')
-                    if m not in calendars:calendars[m]=db.session.get(app.extensions['payroll_calendar_model'],m)
+                    if m not in calendars:calendars[m]=app.extensions['payroll_calendar_helpers']['ensure'](m)
                     cal=calendars[m]
                     if not cal:unknown+=1
                     elif str(date) in cal.working_dates:used+=1
                 allowed=int(d['allowed'])
                 leave_balances[row.id]=dict(allowed=allowed,used=used,remaining=max(0,allowed-used),excess=max(0,used-allowed),unknown=unknown)
+            commit()
         return render('register.html',leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
@@ -1170,7 +1171,7 @@ def configure_operations(app, db, Student, Employee):
             for offset in range(max(0,(last-first).days+1)):
                 d=first+timedelta(days=offset);m=d.strftime('%Y-%m')
                 if (eid,d) in existing or (eid,m) in generated or (cutoff and str(d)<=cutoff):continue
-                if m not in calendars:calendars[m]=db.session.get(app.extensions['payroll_calendar_model'],m)
+                if m not in calendars:calendars[m]=app.extensions['payroll_calendar_helpers']['ensure'](m)
                 cal=calendars[m]
                 if not cal or str(d) not in cal.working_dates:continue
                 if not app.extensions['attendance_control_helpers']['allowed']('staff',status,None):continue
@@ -1931,8 +1932,9 @@ def configure_operations(app, db, Student, Employee):
     def payroll_inputs(m,staff):
         ids=[e.id for e in staff]
         start=day(m+'-01');end=day(m+'-'+str(calendar.monthrange(start.year,start.month)[1]))
-        if sync_approved_staff_leave(start,end):commit()
-        calendar_row=db.session.get(app.extensions['payroll_calendar_model'],m)
+        calendar_row=app.extensions['payroll_calendar_helpers']['ensure'](m)
+        sync_approved_staff_leave(start,end)
+        commit()
         source=dict(policy=school_attendance_policy(),calendar=calendar_row,pay_basis=app.extensions['payroll_calendar_helpers']['pay_basis'](m) if calendar_row else 'calendar_days',
                     staff={e.id:e for e in staff},details=app.extensions['record_helpers']['raw_many']('employee',staff),
                     monthly=monthly_totals.summaries(Workflow,m,ids),daily=defaultdict(list),history=defaultdict(list),
@@ -2008,6 +2010,11 @@ def configure_operations(app, db, Student, Employee):
         counts=attendance_summary['counts'];lecture_total=attendance_summary['lectures'];monthly_snapshot=attendance_summary['monthly']
         attendance_source=attendance_summary['source'];deductions=0;breakdown=[]
         days=salary_rate_days(pay_basis,working_calendar.working_dates if working_calendar else None)
+        sunday_dates=[];sunday_deduction=0
+        if pays_basic and pay_basis=='calendar_days' and app.extensions['payroll_calendar_helpers']['sunday_policy'](m)=='unpaid':
+            sunday_dates=[d for d in paid_dates if day(d).weekday()==6 and day(d)>=joined and d not in working_calendar.working_dates]
+            sunday_deduction=(monthly_basic*len(sunday_dates)+15)//30
+            deductions+=sunday_deduction
         if attendance_based:
             for rule in data['rules']:
                 calculated=deduction(rule,counts[rule['status']],monthly_basic,days)
@@ -2037,7 +2044,7 @@ def configure_operations(app, db, Student, Employee):
         advance_deduction=sum(advance_map.values())
         deductions+=data['security_payment']+advance_deduction
         if deductions>earnings: raise ValueError('Deductions exceed earnings; review the salary plan.')
-        snapshot=dict(all_present_bonus=bonus,joining_date=joining,lecture_details=lecture_details,plan=data,attendance=breakdown,lectures=[r.id for r in lecture_rows] if data.get('lecture_wise') else [],lecture_pay=lecture_pay,advances=advance_map,basic=base,
+        snapshot=dict(sunday_deduction=sunday_deduction,sunday_dates=sunday_dates,all_present_bonus=bonus,joining_date=joining,lecture_details=lecture_details,plan=data,attendance=breakdown,lectures=[r.id for r in lecture_rows] if data.get('lecture_wise') else [],lecture_pay=lecture_pay,advances=advance_map,basic=base,
                       attendance_policy=dict(scope='school',version=policy['version']) if policy else None,
                       attendance_counts=dict(counts),attendance_source=attendance_source,
                       base_plan_basic=data['basic'],monthly_basic=monthly_basic,pay_basis=pay_basis,salary_divisor_days=days,manual_increments=increment_details,proration=proration,monthly_attendance=monthly_snapshot,

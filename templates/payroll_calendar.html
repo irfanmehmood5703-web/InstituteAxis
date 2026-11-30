@@ -19,6 +19,7 @@
     <div class="form-card"><strong id="salary-paid-count" data-fixed-salary-days="{{fixed_salary_days}}">{{fixed_salary_days if pay_basis=='calendar_days' else selected|length}}</strong><p>Salary rate divisor (days)</p></div>
     <div class="form-card"><strong id="attendance-working-count">{{selected|length}}</strong><p>Attendance working days selected</p></div>
   </div>
+  <h2>Sunday pay policy</h2><label>Sunday pay<select name="sunday_policy"><option value="paid" {{'selected' if sunday_policy=='paid' else ''}}>Paid Sunday (default)</option><option value="unpaid" {{'selected' if sunday_policy=='unpaid' else ''}}>Unpaid Sunday</option></select></label><p>Saved choice applies to this month and newly created calendars. Unpaid non-working Sundays deduct one fixed daily basic rate each. Existing calendars and generated salaries remain unchanged.</p>
   <h2>Working dates (attendance only)</h2>
   <p>A new month is preselected Monday through Saturday, with paid Sundays off. Review the working dates and uncheck any other school holidays before saving. This does not remove their pay when all calendar days are selected.</p>
   <div class="check-grid">{% for name in weekdays %}<label class="check"><input type="checkbox" data-working-weekday value="{{loop.index0}}" {{'checked' if loop.index0 in selected_weekdays else ''}}>{{name}}</label>{% endfor %}</div>

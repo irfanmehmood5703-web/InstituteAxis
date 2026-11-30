@@ -70,7 +70,26 @@ def configure_payroll_calendar(app,db):
         # Existing calendars retain their original calculation until explicitly changed.
         return saved.data['basis'] if saved else 'working_days'
 
-    app.extensions['payroll_calendar_helpers']=dict(pay_basis=pay_basis)
+    def sunday_policy(month):
+        saved=basis_setting(month)
+        return saved.data.get('sunday_policy','paid') if saved else 'paid'
+
+    def ensure_calendar(month):
+        saved=db.session.get(PayrollCalendar,month)
+        if saved:return saved
+        app.extensions['admission_capacity']['lock']()
+        saved=db.session.get(PayrollCalendar,month,populate_existing=True)
+        if saved:return saved
+        model=app.extensions['school_settings_models']['setting']
+        default=db.session.get(model,'hrm:calendar-default')
+        policy=default.data.get('sunday_policy','paid') if default else 'paid'
+        saved=PayrollCalendar(month=month,working_dates=[d.isoformat() for d in month_dates(month) if d.weekday()!=6])
+        db.session.add(saved)
+        if not basis_setting(month):db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':'calendar_days','sunday_policy':policy}))
+        db.session.flush()
+        return saved
+
+    app.extensions['payroll_calendar_helpers']=dict(pay_basis=pay_basis,ensure=ensure_calendar,sunday_policy=sunday_policy)
 
     @bp.route('',methods=['GET','POST'])
     def edit():
@@ -97,10 +116,18 @@ def configure_payroll_calendar(app,db):
                         saved.version+=1
                     saved.working_dates=sorted(selected)
                 else:db.session.add(PayrollCalendar(month=month,working_dates=sorted(selected)))
-                if setting:setting.data={'basis':basis}
+                sunday=request.form.get('sunday_policy','paid')
+                if sunday not in ('paid','unpaid'):raise ValueError('Choose a valid Sunday policy.')
+                if sunday=='unpaid' and basis!='calendar_days':raise ValueError('Unpaid Sunday requires the fixed 30-day salary basis.')
+                if saved and sunday!=sunday_policy(month):saved.version+=1
+                model=app.extensions['school_settings_models']['setting']
+                default=db.session.get(model,'hrm:calendar-default')
+                if default:default.data={'sunday_policy':sunday}
+                else:db.session.add(model(key='hrm:calendar-default',data={'sunday_policy':sunday}))
+                if setting:setting.data={'basis':basis,'sunday_policy':sunday}
                 else:
                     model=app.extensions['school_settings_models']['setting']
-                    db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':basis}))
+                    db.session.add(model(key='hrm:payroll-pay-basis:'+month,data={'basis':basis,'sunday_policy':sunday}))
                 audit=app.extensions['ops_models']['audit']
                 db.session.add(audit(action='Save payroll working calendar',data={'month':month,'working_dates':sorted(selected),'pay_basis':basis}))
                 db.session.commit();flash('Working calendar and salary pay basis saved. Existing salary snapshots are unchanged.','success')
@@ -108,12 +135,13 @@ def configure_payroll_calendar(app,db):
         except (ValueError,IntegrityError,StaleDataError) as exc:
             db.session.rollback()
             return render_template('operation_error.html',title='Check working calendar',error=str(exc) if isinstance(exc,ValueError) else 'Calendar changed. Reload and try again.'),422
-        saved=db.session.get(PayrollCalendar,month)
+        saved=ensure_calendar(month)
+        db.session.commit()
         return render_template('payroll_calendar.html',title='Payroll Working Calendar',month=month,days=days,
                                selected=saved.working_dates if saved else [d.isoformat() for d in days if d.weekday()!=6],
                                saved_count=len(saved.working_dates) if saved else 0,version=saved.version if saved else 0,
                                weekdays=list(calendar.day_name),pay_basis=pay_basis(month) if saved else 'calendar_days',
-                               fixed_salary_days=FIXED_SALARY_DAYS,
+                               fixed_salary_days=FIXED_SALARY_DAYS,sunday_policy=sunday_policy(month),
                                selected_weekdays=[n for n in range(7) if all(d.isoformat() in saved.working_dates for d in days if d.weekday()==n)] if saved else range(6))
 
     app.register_blueprint(bp)
