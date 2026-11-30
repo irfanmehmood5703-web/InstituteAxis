@@ -705,7 +705,31 @@ def configure_operations(app, db, Student, Employee):
                 unallocated=max(0,balance-reserved)
                 installment=money(row.data['return_amount'])
                 advance_recovery[row.id]=dict(total=total,paid=paid,reserved=reserved,balance=balance,unallocated=unallocated,installments=(balance+installment-1)//installment if installment else 0,status=row.status if row.status!='Approved' else 'Fully Recovered' if not balance else 'Awaiting Payment' if not unallocated else 'In Progress')
-        return render('register.html',security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        leave_balances={}
+        if kind=='leave-allotments':
+            approved=Workflow.query.filter_by(kind='leave-approvals',status='Approved').all()
+            calendars={}
+            for row in rows:
+                d=row.data
+                first,last=day(d['from_date']),day(d['to_date'])
+                dates=set()
+                for leave in approved:
+                    v=leave.data
+                    if str(v.get('employee_id'))!=str(d['employee_id']) or v.get('type')!=d['type']:continue
+                    start=max(first,day(v['from_date']))
+                    end=min(last,day(v['to_date']))
+                    for offset in range(max(0,(end-start).days+1)):
+                        dates.add(start+timedelta(days=offset))
+                used=0;unknown=0
+                for date in dates:
+                    m=date.strftime('%Y-%m')
+                    if m not in calendars:calendars[m]=db.session.get(app.extensions['payroll_calendar_model'],m)
+                    cal=calendars[m]
+                    if not cal:unknown+=1
+                    elif str(date) in cal.working_dates:used+=1
+                allowed=int(d['allowed'])
+                leave_balances[row.id]=dict(allowed=allowed,used=used,remaining=max(0,allowed-used),excess=max(0,used-allowed),unknown=unknown)
+        return render('register.html',leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():
