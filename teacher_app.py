@@ -96,7 +96,7 @@ def configure_teacher_app(app,db,Student,Employee):
             for prefix in prefixes:
                 if key.startswith(prefix) and key[len(prefix):] not in {str(n) for n in ids}:abort(403,'A student outside this class was submitted.')
     def audit(action,c=None,**values):db.session.add(Audit(action=action,data=dict(staff_id=g.staff_principal.id,employee_id=g.teacher_employee.id,campus=c.data['campus'] if c else '',**values)))
-    def render(view,**values):return render_template('teacher_app.html',view=view,title={'home':'Teacher Home','classes':'My Classes','timetable':'Class Timetable','attendance':'Class Attendance','diary':'Class Diary','materials':'Study Material','marks':'Exam Marks','class_exams':'Award Lists','class_marks':'Class Award List','create_exam':'Create Award List','meetings':'PTM Meetings','profile':'My Profile','error':'Check this form','self':'My Records','staff_attendance':'My Attendance','tool':'Teacher workspace','fee_access_denied':'Fee Defaulters'}.get(view,view.title()),**values)
+    def render(view,**values):return render_template('teacher_app.html',view=view,title={'home':'Teacher Home','notice_board':'Notice Board','classes':'My Classes','timetable':'Class Timetable','attendance':'Class Attendance','diary':'Class Diary','materials':'Study Material','marks':'Exam Marks','class_exams':'Award Lists','class_marks':'Class Award List','create_exam':'Create Award List','meetings':'PTM Meetings','profile':'My Profile','error':'Check this form','self':'My Records','staff_attendance':'My Attendance','tool':'Teacher workspace','fee_access_denied':'Fee Defaulters'}.get(view,view.title()),**values)
     @bp.context_processor
     def context():
         return dict(teacher=g.teacher_employee,teacher_account=g.staff_principal,teacher_today=school_today(),teacher_classes=cohorts(),teacher_periods=app.extensions['automatic_report_helpers']['teacher_periods'](cohorts()) if request.endpoint in ('teacher_app.home','teacher_app.reminders') else [],teacher_can=lambda code,campus:campus in grants(code),teacher_fee_visible=bool(cohorts('fees.view')),teacher_token=secrets.token_urlsafe(32),teacher_study=STUDY,timedelta=timedelta,teacher_own=own_access,teacher_money=lambda n:'Rs '+f'{n/100:,.2f}')
@@ -115,8 +115,20 @@ def configure_teacher_app(app,db,Student,Employee):
         return render('home',cards=details,assigned_class_count=len(assigned_sections),full_class_count=len(full_classes),subject_assignment_count=len(subject_assignments))
     def period_notice(row,day):
         return dict(key='period:'+row['campus']+':'+row['class_name']+':'+row['section']+':'+row['subject']+':'+row['time'],revision=str(day),title='Upcoming period',detail=row['subject']+' · '+row['class_name']+' / '+row['section']+' · '+row['time_label'])
+    def employee_notices():
+        today=school_today().isoformat()
+        return [row for row in W.query.filter_by(kind='notices',status='Active').order_by(W.id.desc()).all()
+                if str(row.data.get('employee_id') or '') in ('',str(g.teacher_employee.id))
+                and row.data.get('date','9999-12-31')<=today]
+
+    @bp.get('/notice-board')
+    def notice_board():
+        return render('notice_board',rows=employee_notices())
+
     def teacher_notification_events(current_attendance_only=False):
         events=list(app.extensions['notice_events']())
+        for row in employee_notices():
+            events.append(dict(key='staff-notice:'+str(row.id),revision=digest(row.data),title=row.data.get('title','Staff notice'),detail=row.data.get('message','')))
         for row in app.extensions['automatic_report_helpers']['teacher_periods'](cohorts()):
             if row['due']:
                 events.append(period_notice(row,school_today()))
