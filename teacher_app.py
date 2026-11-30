@@ -509,7 +509,7 @@ def configure_teacher_app(app,db,Student,Employee):
                 data['date']=str(parse_day(request.form.get('date')))
             else:
                 start=parse_day(request.form.get('from_date'));end=parse_day(request.form.get('to_date'));typ=request.form.get('type','')
-                if typ not in ('Leave','Short Leave','Death Leave','Paper Leave') or end<start or (end-start).days>365:raise ValueError('Choose a configured leave type and an ordered date range of at most 366 days.')
+                if typ not in ('Leave','Short Leave','Death Leave','Paper Leave','Sick Leave','Medical Leave','Half Day Leave','Emergency Leave','Annual Leave','Maternity Leave','Paternity Leave','Marriage Leave','Hajj / Umrah Leave','Unpaid Leave','Other Leave') or end<start or (end-start).days>365:raise ValueError('Choose a configured leave type and an ordered date range of at most 366 days.')
                 data.update(type=typ,from_date=str(start),to_date=str(end))
             # The linked employee and Pending status are derived server-side.
             row=W(kind=wk,data=data,status='Pending');db.session.add(row);audit('Teacher requested '+kind,request_kind=wk);db.session.commit();flash('Request sent to the school for approval.','success');return redirect(url_for('teacher_app.own_requests',kind=kind))
