@@ -549,6 +549,12 @@ def configure_operations(app, db, Student, Employee):
                     if typ in ('campus','class_name','section','subject') and value and value not in dict(choices(typ)):raise ValueError('Choose a configured '+label+'.')
                     data[key]=bool(value) if typ=='checkbox' else value
                 if data.get('from_date') and data.get('to_date') and data['from_date']>data['to_date']: raise ValueError('End date must follow start date.')
+                if kind=='leave-allotments':
+                    Employee.query.filter_by(id=int(data['employee_id'])).with_for_update().one()
+                    for existing in Workflow.query.filter_by(kind=kind,status='Active').all():
+                        v=existing.data
+                        if str(v.get('employee_id'))==str(data['employee_id']) and v.get('type')==data['type'] and v['from_date']<=data['to_date'] and v['to_date']>=data['from_date']:
+                            raise ValueError('An active allotment already overlaps this employee, leave type and period.')
                 if kind=='fee-plans' and not 1<=int(data['due_day'])<=28: raise ValueError('Due day must be between 1 and 28 for this pre-test build.')
                 if kind=='auto-reminders' and not 1<=int(data['day'])<=31:raise ValueError('Reminder day must be 1–31.')
                 if kind=='advances' and (money(data['amount'])==0 or money(data['return_amount'])==0 or money(data['return_amount'])>money(data['amount'])): raise ValueError('Monthly return must be positive and no greater than the advance.')
