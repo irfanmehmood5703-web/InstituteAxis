@@ -145,6 +145,20 @@ def configure_staff_access(app,db,Student,Employee):
             app.extensions['admission_capacity']['lock']()
     @bp.errorhandler(ValueError)
     def invalid(error):db.session.rollback();return render_template('operation_error.html',title='Check staff access',error=str(error)),422
+    def account_coverage(employees):
+        # Only the institute owner receives the expanded HRM roster here.
+        # The existing delegated staff directory keeps its existing scope.
+        if not session.get('owner_id') or session.get('demo') or getattr(g,'staff_principal',None):return None
+        linked={r.employee_id:r for r in Staff.query.all()}
+        detail=app.extensions['operation_helpers']['details']
+        rows=[]
+        for e in sorted(employees.values(),key=lambda e:(e.name.casefold(),e.id)):
+            if e.status!='Active':continue
+            account=linked.get(e.id);d=detail(e,'employee') or {}
+            rows.append(dict(employee=e,account=account,campus=d.get('campus',''),designation=d.get('designation',''),state='missing' if not account else 'active' if account.active else 'inactive'))
+        counts={s:sum(r['state']==s for r in rows) for s in ('missing','active','inactive')}
+        return dict(rows=rows,counts=counts,total=len(rows))
+
     @bp.get('')
     def index():
         q=request.args.get('q','').strip().casefold();status=request.args.get('status','');role=request.args.get('role','')
@@ -164,7 +178,7 @@ def configure_staff_access(app,db,Student,Employee):
             from report_exports import report_xlsx
             labels=dict(username='Username',email='Login email',employee='Employee',status='Status',role='Role');values=[dict(username=r.username,email=r.email or '',employee=employees[r.employee_id].name if r.employee_id in employees else 'Unavailable',status='Active' if r.active else 'Inactive',role=role_titles().get(r.data.get('role'),'User')) for r in rows]
             return report_xlsx([labels[c] for c in cols],[[r[c] for c in cols] for r in values],'staff-directory')
-        return render_template('staff_directory.html',title='Users & Privileges',rows=rows[(page-1)*size:page*size],employees=employees,roles=role_titles(),total=total,pages=pages,page=page,size=size,cols=cols)
+        return render_template('staff_directory.html',title='Users & Privileges',coverage=account_coverage(employees),rows=rows[(page-1)*size:page*size],employees=employees,roles=role_titles(),total=total,pages=pages,page=page,size=size,cols=cols)
     @bp.route('/new',methods=['GET','POST'])
     @bp.route('/<int:sid>',methods=['GET','POST'])
     def editor(sid=None):
@@ -199,6 +213,7 @@ def configure_staff_access(app,db,Student,Employee):
                     data.update(role=role,designation=request.form.get('designation','')[:160],contact=request.form.get('contact','')[:40],apps=[a for a in ('owner','teacher','parent','sms') if request.form.get('app_'+a)=='1'],account_owner=request.form.get('account_owner')=='1')
                     active=request.form.get('active')=='1'
                     if not row:
+                        if Staff.query.filter_by(employee_id=employee.id).first():raise ValueError('This employee already has a staff login. Open the existing user to manage it.')
                         password=request.form.get('password','')
                         if not 10<=len(password)<=128:raise ValueError('Use a password of 10–128 characters.')
                         row=Staff(employee_id=employee.id,username=username,email=email or None,password_hash=generate_password_hash(password),active=active,data={});db.session.add(row)
@@ -210,7 +225,14 @@ def configure_staff_access(app,db,Student,Employee):
             else:raise ValueError('Choose a supported staff-account action.')
             db.session.flush();db.session.add(Audit(action=('Create staff account' if not sid else 'Change staff '+('privileges' if action=='permissions' else action)),data=dict(staff_id=row.id,before=before if action!='password' else {},after=staff_snapshot(row) if action!='password' else {})));commit();flash('Account saved. Changed access invalidates prior staff sessions.','success');return redirect(url_for('staff_access.editor',sid=row.id))
         activity=Audit.query.filter(Audit.data['staff_id'].as_integer()==row.id).order_by(Audit.created,Audit.id).all() if row else []
-        return render_template('staff_editor.html',activity=activity,title='Manage Staff User' if row else 'Create Staff User',row=row,employees=Employee.query.filter_by(status='Active').order_by(Employee.name).all(),campuses=campuses(),accounts=accounts(),roles=role_titles(),permissions=PERMISSIONS,modules=MODULES)
+        employee_choices=Employee.query.filter_by(status='Active').order_by(Employee.name).all()
+        coverage=account_coverage({e.id:e for e in employee_choices})
+        chosen=request.args.get('employee_id',type=int)
+        if not row and coverage:
+            pending={r['employee'].id for r in coverage['rows'] if r['state']=='missing'}
+            employee_choices=[e for e in employee_choices if e.id in pending]
+            if chosen not in pending:chosen=None
+        return render_template('staff_editor.html',coverage=coverage,chosen_employee=chosen,activity=activity,title='Manage Staff User' if row else 'Create Staff User',row=row,employees=employee_choices,campuses=campuses(),accounts=accounts(),roles=role_titles(),permissions=PERMISSIONS,modules=MODULES)
     @bp.route('/roles',methods=['GET','POST'])
     def roles():
         row=db.session.get(Config,'staff-role-titles')
