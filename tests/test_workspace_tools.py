@@ -189,11 +189,18 @@ class WorkspaceToolsTests(unittest.TestCase):
             after=send.call_count
             self.assertEqual(webhook('fee-today',question).status_code,200)
             self.assertEqual(send.call_count,after)
+            self.assertEqual(webhook('fee-today-en','How much fee was collected today?').status_code,200)
+            english=latest_answer()
+            self.assertIn('Received: PKR 1,250.50',english)
+            self.assertEqual(english.split('Detailed report: ')[-1],body.split('تفصیلی رپورٹ: ')[-1])
             self.assertEqual(webhook('fee-yesterday','fees received yesterday').status_code,200)
             self.assertIn('750.00',latest_answer())
             self.assertEqual(webhook('admissions-today','آج کوئی داخلہ ہوا؟').status_code,200)
             self.assertIn('کل داخلے: 1',latest_answer())
             self.assertEqual(webhook('report-link','Individual Attendance Report').status_code,200)
+            self.assertIn('/owner-app/whatsapp-report/individual-attendance',latest_answer())
+            self.assertEqual(webhook('report-link-ur','انفرادی حاضری رپورٹ بھیج دیں').status_code,200)
+            self.assertIn('انفرادی حاضری رپورٹ',latest_answer())
             self.assertIn('/owner-app/whatsapp-report/individual-attendance',latest_answer())
             href=body.split('https://schoolflow-phase1.onrender.com')[-1]
             self.assertTrue(self.c.get(href).location.startswith('/workspace/reports/fees/daily-fees?'))

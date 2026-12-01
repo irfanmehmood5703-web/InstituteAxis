@@ -10,6 +10,7 @@ from module_catalog import TITLES
 from owner_app import EXTRA_REPORTS
 from school_clock import school_today
 from widget_catalog import WIDGETS
+from whatsapp_report_names import URDU_REPORT_TITLES
 
 
 REPORTS = {key: title for key, _, title, *_ in (*WIDGETS, *EXTRA_REPORTS)}
@@ -32,18 +33,18 @@ WEB_REPORTS.update({
     'ledger-inquiry': 'GL Inquiry',
 })
 SUMMARIES = {
-    'fee-received': ('وصول شدہ فیس', 'daily-fees'),
-    'admissions-count': ('نئے داخلے', 'new-admissions'),
-    'student-attendance': ('طلبہ کی حاضری', 'attendance-summary'),
-    'staff-attendance': ('ملازمین کی حاضری', 'staff-attendance-report'),
-    'income-expense': ('آمدنی اور اخراجات', 'finance-daily-profit'),
-    'salary-due': ('تنخواہوں کا خلاصہ', 'salary-report'),
-    'fee-due': ('فیس اور بقایا جات', 'monthly-defaulters'),
-    'fee-forecast': ('اگلے مہینے کی فیس کا اندازہ', 'monthly-defaulters'),
+    'fee-received': ('وصول شدہ فیس', 'Fee collection', 'daily-fees'),
+    'admissions-count': ('نئے داخلے', 'New admissions', 'new-admissions'),
+    'student-attendance': ('طلبہ کی حاضری', 'Student attendance', 'attendance-summary'),
+    'staff-attendance': ('ملازمین کی حاضری', 'Staff attendance', 'staff-attendance-report'),
+    'income-expense': ('آمدنی اور اخراجات', 'Income and expenses', 'finance-daily-profit'),
+    'salary-due': ('تنخواہوں کا خلاصہ', 'Payroll summary', 'salary-report'),
+    'fee-due': ('فیس اور بقایا جات', 'Fee dues', 'monthly-defaulters'),
+    'fee-forecast': ('اگلے مہینے کی فیس کا اندازہ', 'Next month’s fee forecast', 'monthly-defaulters'),
 }
 ALIASES = {
-    'fee-received': ('fee collection','fees received','fee received','fee collected','fees collected','fee receipts','fees came in','fee came in','fees today','fee today',
-                     'کتنی فیس','فیس کتنی','فیس آئی','فیس وصول','fees aayi','fees ayi','fee ai','fee aayi','fee kitni','कितनी फीस','फीस कितनी'),
+    'fee-received': ('fee collection','fees received','fee received','fee collected','fees collected','fee receipts','fee was collected','fees were collected','fee did we collect','fees did we collect','fees came in','fee came in','fees today','fee today',
+                     'کتنی فیس','فیس کتنی','فیس آئی','فیس وصول','فیس کی وصولی','وصول شدہ فیس','fees aayi','fees ayi','fee ai','fee aayi','fee kitni','कितनी फीस','फीस कितनी'),
     'admissions-count': ('new admissions','admissions today','admission today','today admissions','کتنے داخلے','نئے داخلے','داخلے ہوئے',
                          'داخلہ ہوا','kitne admissions','koi admission','कितने एडमिशन','कोई एडमिशन'),
     'student-attendance': ('student attendance','طلبہ کی حاضری','بچوں کی حاضری','student hazri','छात्र उपस्थिति'),
@@ -75,14 +76,15 @@ def select_report(question):
             phrase = normalized(label)
             if ' '+phrase+' ' in terms:
                 candidates.append((len(phrase), 1, key, True))
-    for key, title in {**REPORTS, **WEB_REPORTS}.items():
-        phrase = normalized(title)
-        if len(phrase) > 3 and ' '+phrase+' ' in terms:
-            candidates.append((len(phrase), 0, key, False))
+    for catalogue in (REPORTS, WEB_REPORTS, URDU_REPORT_TITLES):
+        for key, title in catalogue.items():
+            phrase = normalized(title)
+            if len(phrase) > 3 and ' '+phrase+' ' in terms:
+                candidates.append((len(phrase), 0, key, False))
     if candidates:
         _, _, key, summary = max(candidates)
         if summary and any(' '+w+' ' in terms for w in DETAIL_WORDS):
-            return SUMMARIES[key][1], False
+            return SUMMARIES[key][2], False
         return key, summary
     if any(' '+w+' ' in terms for w in ('report','reports','رپورٹ','رپورٹس','रिपोर्ट')):
         return 'catalogue', False
@@ -124,7 +126,7 @@ def report_target(app, key, period):
     if key in WEB_REPORTS:
         path=app.extensions['workspace_menu_url'](key)
         if period:
-            path+=('\\&' if '?' in path else '?')+urlencode({'from':period[0],'to':period[1]})
+            path+=('&' if '?' in path else '?')+urlencode({'from':period[0],'to':period[1]})
         return path
     if key in REPORTS:
         return url_for('owner_app.report',key=key,**({'month':period[1].strftime('%Y-%m')} if period else {}))
@@ -134,35 +136,53 @@ def report_target(app, key, period):
 def answer(app, school_id, question, chosen, day):
     key, summary = chosen
     period = dates(question, day)
+    urdu = prefers_urdu(question)
     if not summary:
         if key=='catalogue':
-            return 'رپورٹ کا نام لکھ کر بھیجیں، مثلاً آج کتنی فیس آئی یا ملازمین کی حاضری۔ دستیاب رپورٹیں یہاں دیکھیں۔\n'+report_link(key)
-        title=WEB_REPORTS.get(key,REPORTS.get(key,key))
-        return title+'\nتفصیلی رپورٹ اپنے اکاؤنٹ میں دیکھیں۔\n'+report_link(key,period)
-    title, target = SUMMARIES[key]
+            hint = ('رپورٹ کا نام لکھ کر بھیجیں، مثلاً آج کتنی فیس آئی یا ملازمین کی حاضری۔ دستیاب رپورٹیں یہاں دیکھیں۔'
+                    if urdu else 'Send a report name or ask a question, such as how much fee was collected today. Browse reports here.')
+            return hint+'\n'+report_link(key)
+        english_title = WEB_REPORTS.get(key, REPORTS.get(key, key))
+        title = URDU_REPORT_TITLES.get(key, english_title) if urdu else english_title
+        hint = 'تفصیلی رپورٹ اپنے اکاؤنٹ میں دیکھیں۔' if urdu else 'Sign in to view the detailed report.'
+        return title+'\n'+hint+'\n'+report_link(key,period)
+    urdu_title, english_title, target = SUMMARIES[key]
+    title = urdu_title if urdu else english_title
     if not period:
-        return 'مطلوبہ مدت منتخب کرنے کے لیے رپورٹ کھولیں۔\n'+report_link(target)
+        hint = 'مطلوبہ مدت منتخب کرنے کے لیے رپورٹ کھولیں۔' if urdu else 'Open the report to select a date range.'
+        return hint+'\n'+report_link(target)
     start,end = period
     if key in ('salary-due','fee-forecast') and start.strftime('%Y-%m')!=end.strftime('%Y-%m'):
-        return title+'\nمطلوبہ مہینہ رپورٹ میں منتخب کریں۔\n'+report_link(target)
+        hint = 'مطلوبہ مہینہ رپورٹ میں منتخب کریں۔' if urdu else 'Select the report month after signing in.'
+        return title+'\n'+hint+'\n'+report_link(target)
     engine = app.extensions['identity_helpers']['engine'](school_id)
     if engine is None:
         raise RuntimeError('Institute report engine is unavailable.')
     # Isolate the control transaction from the tenant ORM identity map.
     with app.app_context(), app.test_request_context('/internal/whatsapp-report'):
         g.institute_engine = engine
+        helpers = app.extensions['automatic_report_helpers']
         if key=='admissions-count':
-            count=app.extensions['automatic_report_helpers']['admission_count'](start,end)
-            result='کل داخلے: '+str(count)
+            count = helpers['admission_count'](start,end)
+            result = ('کل داخلے: ' if urdu else 'Total admissions: ')+str(count)
         elif key=='fee-received':
-            amount,discount,count=app.extensions['automatic_report_helpers']['fee_totals'](start,end)
-            result=f'وصولی: {pkr(amount)}\nرعایت: {pkr(discount)}\nرسیدیں: {count}'
+            amount,discount,count = helpers['fee_totals'](start,end)
+            if urdu:
+                result = f'وصولی: {pkr(amount,urdu)}\nرعایت: {pkr(discount,urdu)}\nرسیدیں: {count}'
+            else:
+                result = f'Received: {pkr(amount,urdu)}\nDiscounts: {pkr(discount,urdu)}\nReceipts: {count}'
         else:
-            result=app.extensions['automatic_report_helpers']['summary'](key,start,end)
-    label=end.strftime('%Y-%m') if key=='salary-due' else str(start) if start==end else f'{start} تا {end}'
-    return f'{title} — {label}\nتمام کیمپس\n{result}\n\nتفصیلی رپورٹ: {report_link(target,period)}'
+            result = helpers['summary'](key,start,end)
+    label = end.strftime('%Y-%m') if key=='salary-due' else str(start) if start==end else f'{start} {"تا" if urdu else "to"} {end}'
+    campuses, detail = ('تمام کیمپس', 'تفصیلی رپورٹ') if urdu else ('All campuses', 'Detailed report')
+    return f'{title} — {label}\n{campuses}\n{result}\n\n{detail}: {report_link(target,period)}'
 
 
-def pkr(paisa):
+def prefers_urdu(question):
+    return bool(re.search(r'[\u0600-\u06ff\u0750-\u077f\u0900-\u097f]', question))
+
+
+def pkr(paisa, urdu):
     rupees, remainder = divmod(abs(paisa),100)
-    return f'{"-" if paisa<0 else ""}{rupees:,}.{remainder:02d} روپے'
+    amount = f'{"-" if paisa<0 else ""}{rupees:,}.{remainder:02d}'
+    return amount+' روپے' if urdu else 'PKR '+amount

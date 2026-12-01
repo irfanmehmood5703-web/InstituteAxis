@@ -60,3 +60,19 @@
   justify-self: start;
   max-width: 100%;
 }
+
+
+.support-report-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.support-report-examples li {
+  padding: 6px 10px;
+  border: 1px solid #dce6df;
+  border-radius: 8px;
+  background: #f2f7f3;
+}

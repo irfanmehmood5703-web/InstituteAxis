@@ -23,7 +23,11 @@
     <p>Connected to WhatsApp number ending in {{ whatsapp.phone_suffix }}.</p>
     <p>Request institute reports from this number. Summary totals arrive in WhatsApp. Detailed reports open after owner sign-in.</p>
     {% if whatsapp.reports_enabled %}
-    <p>WhatsApp reports are enabled. Send <strong>reports</strong> to get started.</p>
+    <p>Ask in English or Urdu. Send <strong>reports</strong> or <strong lang="ur" dir="rtl">رپورٹس</strong> for the report list.</p>
+    <ul class="support-report-examples">
+      <li lang="en">How much fee was collected today?</li>
+      <li lang="ur" dir="rtl">آج کتنی فیس آئی ہے؟</li>
+    </ul>
     <button class="secondary" name="action" value="reports-disable">Turn off WhatsApp reports</button>
     {% else %}
     <button class="secondary" name="action" value="reports-enable">Enable WhatsApp reports</button>

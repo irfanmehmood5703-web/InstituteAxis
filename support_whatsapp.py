@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, session, url_for
 
 from school_clock import SCHOOL_TIMEZONE
-from whatsapp_reports import answer, select_report
+from whatsapp_reports import answer, prefers_urdu, select_report
 
 
 PHONE = re.compile(r'[1-9][0-9]{7,14}')
@@ -197,9 +197,12 @@ def configure_support_whatsapp(app, db):
             return None
         enabled = report_enabled(row)
         day = datetime.fromtimestamp(received, SCHOOL_TIMEZONE).date()
-        message = answer(app, school.id, body, choice, day) if enabled else (
-            'واٹس ایپ پر رپورٹ وصول کرنے کے لیے اپنے مالک اکاؤنٹ میں مدد والا صفحہ کھولیں اور وہاں واٹس ایپ رپورٹیں فعال کریں۔'
-        )
+        if enabled:
+            message = answer(app, school.id, body, choice, day)
+        elif prefers_urdu(body):
+            message = 'واٹس ایپ پر رپورٹ وصول کرنے کے لیے اپنے مالک اکاؤنٹ میں مدد والا صفحہ کھولیں اور وہاں واٹس ایپ رپورٹیں فعال کریں۔'
+        else:
+            message = 'To receive reports on this number, sign in to the owner account and enable WhatsApp reports in Support.'
         db.session.add(ReportRequest(nonce=nonce, owner_id=row.owner_id, created=now))
         return row.phone, message, row.connection, enabled
 
