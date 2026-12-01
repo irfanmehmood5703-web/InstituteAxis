@@ -281,6 +281,7 @@ def configure_operations(app, db, Student, Employee):
         if key=='salary-plans': return url_for('ops.plans')
         if key=='payroll-policy': return url_for('ops.payroll_policy')
         if key=='update-salary': return url_for('ops.plans',view='update')
+        if key=='lecture-timetable': return url_for('automatic_reports.index',view='timetable')
         if key=='lecture-delivery': return url_for('hrm_reports.lecture_delivery')
         if key in ('salary-report','lecture-report'): return url_for('hrm_reports.report',view=key)
         if key in ('generate-salary','pay-salary'): return url_for('ops.payroll',view=key)
