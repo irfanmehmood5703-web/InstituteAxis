@@ -2595,4 +2595,4 @@ def configure_operations(app, db, Student, Employee):
         return jsonify(dashboard_data())
 
     app.register_blueprint(bp)
-    app.extensions['operation_helpers']=dict(details=details,dashboard=dashboard_data)
+    app.extensions['operation_helpers']=dict(details=details,dashboard=dashboard_data,lecture_amount=lecture_amount)
