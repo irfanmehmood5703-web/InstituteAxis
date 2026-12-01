@@ -2287,6 +2287,7 @@ def configure_operations(app, db, Student, Employee):
                 if not rows: raise ValueError('Select salary rows.')
                 for eid in sorted({s.employee_id for s in rows}):
                     Employee.query.filter_by(id=eid).with_for_update().one()
+                newly_paid=[];already_paid=0;reversed_count=0
                 for s in rows:
                     deposit,returned=salary_security(s)
                     delta=deposit-returned
@@ -2296,8 +2297,13 @@ def configure_operations(app, db, Student, Employee):
                         raise ValueError('Cannot reverse salary: its security deposit has already been returned.')
                     lecture_status='Approved'
                     if action in ('pay','send'):
-                        post_salary_cash(s);lecture_status='Paid'
-                    elif action=='unpay': reverse_salary_cash(s)
+                        if s.paid_date:already_paid+=1
+                        else:
+                            post_salary_cash(s);newly_paid.append(s)
+                        lecture_status='Paid'
+                    elif action=='unpay':
+                        if s.paid_date:reversed_count+=1
+                        reverse_salary_cash(s)
                     elif action=='delete':
                         if s.paid_date or s.paid: raise ValueError('Unpay salary before deletion.')
                         if request.form.get('confirm')!='yes': raise ValueError('Confirm deletion of selected unpaid salaries.')
@@ -2305,8 +2311,15 @@ def configure_operations(app, db, Student, Employee):
                     for id in s.detail.get('lectures',[]):
                         r=db.session.get(Workflow,id)
                         if r: r.status=lecture_status
-                if action=='send': queue('Salary paid',[s.employee_id for s in rows],audience='teacher',event='salary-paid',context={'salary_ids':[s.id for s in rows]})
+                if action=='send' and newly_paid: queue('Salary paid',[s.employee_id for s in newly_paid],audience='teacher',event='salary-paid',context={'salary_ids':[s.id for s in newly_paid]})
+                amount_paid=sum(s.net for s in newly_paid)
                 audit('Salary '+action,ids=ids);commit()
+                if action in ('pay','send'):
+                    if newly_paid:
+                        flash(f'Payment recorded successfully: {len(newly_paid)} salary record(s), PKR {amount_paid/100:,.2f}. Net cash expense posted to Finance where applicable.' + (f' {already_paid} already-paid record(s) skipped.' if already_paid else '') + (' Notification request queued.' if action=='send' else ''),'success')
+                    else:flash('Selected salaries were already paid. No duplicate payment or expense was created.','info')
+                elif action=='unpay':flash(f'{reversed_count} salary payment(s) reversed. Linked cash expense entries reversed where applicable.','success' if reversed_count else 'info')
+                elif action=='delete':flash(f'{len(ids)} selected unpaid salary record(s) deleted.','success')
             elif action in ('slip','signature','report','bank'):
                 rows=Salary.query.filter(Salary.id.in_(selected())).all()
                 if not rows: raise ValueError('Select salaries to print.')
