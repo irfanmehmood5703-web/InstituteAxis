@@ -730,6 +730,9 @@ def configure_operations(app, db, Student, Employee):
             for row in rows:
                 d=row.data
                 first,last=day(d['from_date']),day(d['to_date'])
+                employee=db.session.get(Employee,int(d['employee_id']))
+                joining=details(employee,'employee').get('joining_date') if employee else None
+                if joining:first=max(first,day(joining))
                 dates=set()
                 for leave in approved:
                     v=leave.data
@@ -2035,13 +2038,14 @@ def configure_operations(app, db, Student, Employee):
         leave_adjustments=[]
         if attendance_based:
             remaining_counts=Counter(counts)
-            if working_calendar:
+            if not working_calendar and pays_basic and any(str(r.data.get('employee_id'))==str(eid) and r.data.get('pay_policy') in ('Paid','Unpaid','Half paid') and r.data['from_date']<=str(month_end) and r.data['to_date']>=str(month_start) for r in Workflow.query.filter_by(kind='leave-allotments',status='Active').all()):raise ValueError('Set the working calendar before applying personal leave pay policies.')
+            if working_calendar and pays_basic:
                 allotments=[r for r in Workflow.query.filter_by(kind='leave-allotments',status='Active').all() if str(r.data.get('employee_id'))==str(eid) and r.data.get('pay_policy') in ('Paid','Unpaid','Half paid') and r.data['from_date']<=str(month_end) and r.data['to_date']>=str(month_start)]
                 approvals=[r for r in Workflow.query.filter_by(kind='leave-approvals',status='Approved').all() if str(r.data.get('employee_id'))==str(eid)]
                 marked={r.day:r.status for r in attendance}
                 claimed=set()
                 calendars={m:working_calendar}
-                for allotment in allotments:
+                for allotment in sorted(allotments,key=lambda r:r.id):
                     v=allotment.data
                     dates=set()
                     for leave in approvals:
@@ -2053,7 +2057,7 @@ def configure_operations(app, db, Student, Employee):
                             d=first+timedelta(days=offset)
                             key=d.strftime('%Y-%m')
                             if key not in calendars:calendars[key]=app.extensions['payroll_calendar_helpers']['ensure'](key)
-                            if not calendars[key]:raise ValueError('Review the leave allowance working calendar.')
+                            if not calendars[key] or not calendars[key].working_dates:raise ValueError('Review the leave allowance working calendar.')
                             if str(d) in calendars[key].working_dates:dates.add(d)
                     status={'Short Leave':'Short Leave','Half Day Leave':'Short Leave','Death Leave':'Death Leave','Paper Leave':'Paper Leave','Unpaid Leave':'Absent'}.get(v['type'],'Leave')
                     for d in sorted(dates)[:int(v['allowed'])]:
@@ -2063,17 +2067,27 @@ def configure_operations(app, db, Student, Employee):
                         claimed.add(d)
                         remaining_counts[status]-=1
                         leave_adjustments.append(dict(allotment_id=allotment.id,date=str(d),status=status,policy=v['pay_policy']))
-            for rule in data['rules']:
-                status=rule['status']
-                calculated=deduction(rule,remaining_counts[status],monthly_basic,days)
+            # Apply each personal leave adjustment once, even if a legacy plan
+            # has no general attendance rule for this status.
+            applied=set()
+            def apply_leave_policy(calculated,status):
                 explicit=[x for x in leave_adjustments if x['status']==status]
-                if explicit:
+                if explicit and status not in applied:
                     if not days:raise ValueError('Review salary rate days for leave pay.')
                     units=sum(2 if x['policy']=='Unpaid' else 1 if x['policy']=='Half paid' else 0 for x in explicit)
                     amount=int((Decimal(monthly_basic)*units/(2*days)).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
                     calculated['amount']+=amount
                     calculated['count']=counts[status]
                     calculated['leave_policy_amount']=amount
+                    calculated['leave_policy_days']=len(explicit)
+                    applied.add(status)
+                return calculated
+            for rule in data['rules']:
+                status=rule['status']
+                calculated=apply_leave_policy(deduction(rule,remaining_counts[status],monthly_basic,days),status)
+                deductions+=calculated['amount'];breakdown.append(calculated)
+            for status in sorted({x['status'] for x in leave_adjustments}-applied):
+                calculated=apply_leave_policy(dict(status=status,count=counts[status],allowed=0,extra=0,events=0,jump_mode='per_event',group_size=0,cap_mode='none',before_cap=0,amount=0),status)
                 deductions+=calculated['amount'];breakdown.append(calculated)
         lecture_rows=[r for r in (source['lectures'][eid] if source else Workflow.query.filter_by(kind='lecture-register',status='Approved').order_by(Workflow.id).all()) if int(r.data['employee_id'])==eid and r.data['date'][:7]==m]
         if data.get('lecture_wise') and any(day(r.data['date'])<joined for r in lecture_rows): raise ValueError('Approved lectures precede the employee joining date. Correct the lecture register before generating salary.')
