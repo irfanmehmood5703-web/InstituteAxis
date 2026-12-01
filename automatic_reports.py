@@ -337,7 +337,7 @@ def configure_automatic_reports(app,db,Student,Employee):
             db.session.add(ops['audit'](action='Edit teacher timetable',data={'scope':'day' if single else 'weekly','before':before,'after':after}))
             db.session.commit()
             flash('Timetable updated successfully. The Teacher App will show the new schedule.','success')
-            return redirect(url_for('automatic_reports.index',_anchor='saved-timetable'))
+            return redirect(url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable'))
         clock=data.get('time','')
         hour,minute=map(int,clock.split(':')) if mode=='lecture' and isinstance(clock,str) and re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',clock) else (8,0)
         return render_template('timetable_edit.html',title='Edit timetable',teacher=employee.name,assignment=a,subject=subject or ('Full Class' if mode=='full-class' else 'Class period'),full=mode=='full-class',single=single,days=old_days,weekdays=WEEKDAYS,revision=revision,hour=hour%12 or 12,minute=minute,meridiem='AM' if hour<12 else 'PM',lead=data.get('lead',5),time_label='All day' if mode=='full-class' else clock_label(clock))
@@ -437,7 +437,7 @@ def configure_automatic_reports(app,db,Student,Employee):
                     db.session.add(W(kind='automatic-period-reminder',status='Active',data=dict(mode='full-class',assignment_id=aid,assignment=dict(assignment.data),weekday=day,time='',lead=0)))
                 if new_days:db.session.add(ops['audit'](action='Create full class schedule',data={'assignment_id':aid,'weekdays':new_days}))
                 flash(f'{len(new_days)} full-class day(s) saved. {len(existing)} already scheduled; no duplicates created.','success')
-                db.session.commit();return redirect(url_for('automatic_reports.index'))
+                db.session.commit();return redirect(url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable'))
             # New weekly submissions select multiple days. Retain the original
             # single-day field for existing clients and their conflict behaviour.
             supplied=request.form.getlist('weekdays');legacy=not supplied and 'weekday' in request.form
@@ -514,7 +514,7 @@ def configure_automatic_reports(app,db,Student,Employee):
             row=W.query.filter_by(kind='automatic-period-reminder',status='Active',id=request.form.get('id',type=int)).first_or_404()
             row.status='Voided';db.session.add(ops['audit'](action='Remove full class schedule' if row.data.get('mode')=='full-class' else 'Remove period reminder',data={'id':row.id}))
         else:abort(422)
-        db.session.commit();return redirect(url_for('automatic_reports.index'))
+        db.session.commit();return redirect(url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable'))
     @bp.route('',methods=['GET','POST'])
     def index():
         if not owner():abort(403)
@@ -536,7 +536,8 @@ def configure_automatic_reports(app,db,Student,Employee):
             return redirect(url_for('automatic_reports.index'))
         row,rules=settings();active_assignments=assignments()
         employees={str(e.id):e.name for e in Employee.query.filter_by(status='Active').all()}
-        return render_template('automatic_reports.html',title='Automatic Reports & Notifications',catalog=REPORTS,rules=rules,version=row.version if row else 0,events=events(),history=W.query.filter_by(kind='automatic-report-snapshot',status='Active').order_by(W.id.desc()).limit(30).all(),worker=bool(app.config.get('FINE_WORKER_ENABLED')),period_groups=timetable_groups(period_rows(),employees),assignments=active_assignments,lecture_catalog=lecture_catalog(active_assignments),assignment_subjects={a.id:period_subjects(a.data) for a in active_assignments if not a.data.get('subject')},employees=employees,weekdays=WEEKDAYS,wa_options=wa_options(),wa_enabled=wa_config()[1].get('enabled',False),wa_version=wa_config()[0].version if wa_config()[0] else 0)
+        timetable_only=request.args.get('view')=='timetable'
+        return render_template('automatic_reports.html',title='Lecture Timetable' if timetable_only else 'Automatic Reports & Notifications',timetable_only=timetable_only,catalog=REPORTS,rules=rules,version=row.version if row else 0,events=events(),history=W.query.filter_by(kind='automatic-report-snapshot',status='Active').order_by(W.id.desc()).limit(30).all(),worker=bool(app.config.get('FINE_WORKER_ENABLED')),period_groups=timetable_groups(period_rows(),employees),assignments=active_assignments,lecture_catalog=lecture_catalog(active_assignments),assignment_subjects={a.id:period_subjects(a.data) for a in active_assignments if not a.data.get('subject')},employees=employees,weekdays=WEEKDAYS,wa_options=wa_options(),wa_enabled=wa_config()[1].get('enabled',False),wa_version=wa_config()[0].version if wa_config()[0] else 0)
     @bp.after_request
     def private(response):
         response.headers['Cache-Control']='no-store';return response
