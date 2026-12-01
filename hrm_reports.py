@@ -1,7 +1,8 @@
 """Saved salary and lecture-pay reports. Reports never recalculate posted payroll."""
-import csv,io,re
+import csv,io,re,hmac
 from datetime import date
-from flask import Blueprint,abort,render_template,request
+from flask import Blueprint,abort,render_template,request,g,session,flash,redirect,url_for
+from school_clock import school_today
 
 
 def configure_hrm_reports(app,db,Employee):
@@ -22,10 +23,36 @@ def configure_hrm_reports(app,db,Employee):
         response=app.response_class('\ufeff'+stream.getvalue(),mimetype='text/csv')
         response.headers['Content-Disposition']=f'attachment; filename="instituteaxis-{name}.csv"'
         return response
+    def delivery_owner():
+        return bool(session.get('owner_id') and not session.get('demo') and not getattr(g,'staff_principal',None))
+
+    def delivery_policy():
+        row=models['workflow'].query.filter_by(kind='lecture-delivery-policy',status='Active').order_by(models['workflow'].id.desc()).first()
+        return row.data if row else dict(minutes=45,approval='manual')
+
+    @bp.post('/lecture-delivery-policy')
+    def save_delivery_policy():
+        if not delivery_owner():abort(403)
+        token=session.get('record_csrf','')
+        if not token or not hmac.compare_digest(token,request.form.get('_csrf','')):abort(400)
+        app.extensions['admission_capacity']['lock']()
+        minutes=request.form.get('minutes',type=int)
+        approval=request.form.get('approval','')
+        if minutes is None or not 5<=minutes<=180 or approval not in ('manual','automatic'):abort(422,'Choose 5–180 minutes and a valid approval mode.')
+        if approval=='automatic' and request.form.get('accept_risk')!='yes':abort(422,'Acknowledge that schedule and attendance do not prove teaching.')
+        W=models['workflow']
+        for row in W.query.filter_by(kind='lecture-delivery-policy',status='Active').all():row.status='Inactive'
+        data=dict(minutes=minutes,approval=approval)
+        db.session.add(W(kind='lecture-delivery-policy',status='Active',data=data))
+        db.session.add(models['audit'](action='Update lecture delivery policy',data=dict(owner_id=session['owner_id'],**data)))
+        db.session.commit()
+        flash('Lecture delivery policy saved. Applies to new confirmations only.','success')
+        return redirect(url_for('hrm_reports.lecture_delivery'))
+
     @bp.get('/lecture-delivery')
     def lecture_delivery():
         try:
-            start=date.fromisoformat(request.args.get('from',date.today().replace(day=1).isoformat()));end=date.fromisoformat(request.args.get('to',date.today().isoformat()))
+            start=date.fromisoformat(request.args.get('from',school_today().replace(day=1).isoformat()));end=date.fromisoformat(request.args.get('to',school_today().isoformat()))
         except ValueError:abort(422,'Choose valid lecture dates.')
         if start>end or (end-start).days>366:abort(422,'Choose an ordered lecture range of up to 367 days.')
         state=request.args.get('status','')
@@ -34,12 +61,12 @@ def configure_hrm_reports(app,db,Employee):
         eid=request.args.get('employee_id','');campus=request.args.get('campus','')
         if eid and (not eid.isdigit() or int(eid) not in employees):abort(422,'Choose an employee from this scope.')
         W=models['workflow'];rows=W.query.filter(W.kind=='lecture-register',W.status!='Voided',W.data['date'].as_string()>=start.isoformat(),W.data['date'].as_string()<=end.isoformat()).order_by(W.id.desc()).all()
-        rows=[r for r in rows if int(r.data['employee_id']) in employees and (not eid or r.data['employee_id']==eid) and (not campus or details(employees[int(r.data['employee_id'])],'employee').get('campus','')==campus) and (not state or r.status==state) and all(not request.args.get(k) or r.data.get(k,'')==request.args[k] for k in ('class_name','section','subject'))]
+        rows=[r for r in rows if int(r.data['employee_id']) in employees and (not eid or str(r.data['employee_id'])==eid) and (not campus or (r.data.get('campus') or details(employees[int(r.data['employee_id'])],'employee').get('campus',''))==campus) and (not state or r.status==state) and all(not request.args.get(k) or r.data.get(k,'')==request.args[k] for k in ('class_name','section','subject'))]
         captured={line['id']:salary.id for salary in Salary.query.all() for line in salary.detail.get('lecture_details',[])}
         totals={s:sum(int(r.data['lectures']) for r in rows if r.status==s) for s in ('Pending','Approved','Rejected')}
         if request.args.get('export')=='csv':
             return csv_response(['ID','Date','Employee','Campus','Class','Section','Subject','Lectures','Minutes','Status','Captured salary'],[[r.id,r.data['date'],employees[int(r.data['employee_id'])].name,details(employees[int(r.data['employee_id'])],'employee').get('campus',''),*[r.data.get(k,'') for k in ('class_name','section','subject','lectures','minutes')],r.status,captured.get(r.id,'')] for r in rows],'lecture-delivery')
-        return render_template('lecture_delivery.html',title='Lecture Delivery',rows=rows,employees=employees,details=details,start=start,end=end,campuses=sorted({details(e,'employee').get('campus','') for e in employees.values()}-{''}),totals=totals,captured=captured,employee_options=[(e.id,e.name) for e in employees.values()])
+        return render_template('lecture_delivery.html',title='Lecture Delivery',policy=delivery_policy(),policy_owner=delivery_owner(),rows=rows,employees=employees,details=details,start=start,end=end,campuses=sorted({details(e,'employee').get('campus','') for e in employees.values()}-{''}),totals=totals,captured=captured,employee_options=[(e.id,e.name) for e in employees.values()])
 
     @bp.get('/<view>')
     def report(view):
