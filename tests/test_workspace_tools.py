@@ -1,5 +1,5 @@
 """Private schools, real human support, authorised notices and bounded assistant."""
-import io,json,re,secrets,time,unittest
+import hashlib,hmac,io,json,re,secrets,time,unittest,wave
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
@@ -89,6 +89,88 @@ class WorkspaceToolsTests(unittest.TestCase):
         page=self.c.get(path);self.assertIn(b'Human Support',page.data);version=db.session.get(S['ticket'],tid).version;last=S['reply'].query.order_by(S['reply'].id.desc()).first().id
         self.assertEqual(self.post(path+'/read',dict(last=last)).status_code,204);self.assertEqual(db.session.get(S['ticket'],tid).version,version)
         self.assertEqual(self.post(path+'/reply',dict(token=secrets.token_urlsafe(32),version=str(version),body='Thanks',status='Resolved')).status_code,302)
+    def test_whatsapp_ticket_guide_human_reply_and_unlink(self):
+        config={
+            'SUPPORT_WHATSAPP_APP_SECRET':'mock-webhook-secret',
+            'SUPPORT_WHATSAPP_VERIFY_TOKEN':'mock-verification',
+            'SUPPORT_WHATSAPP_NUMBER':'15550001000',
+            'SUPPORT_WHATSAPP_PHONE_NUMBER_ID':'123456',
+            'SUPPORT_WHATSAPP_ACCESS_TOKEN':'mock-access-token',
+            'SUPPORT_WHATSAPP_GRAPH_VERSION':'v25.0',
+        }
+        endpoint='/webhooks/support/whatsapp'
+        client=app.test_client()
+        phone='15550001001'
+        def webhook(ident,body,sender=phone,number='123456',signed=True):
+            msg=dict(id=ident,type='text',text={'body':body},timestamp=str(int(time.time())))
+            msg['from']=sender
+            value=dict(metadata=dict(phone_number_id=number),messages=[msg])
+            payload=dict(object='whatsapp_business_account',entry=[dict(changes=[dict(field='messages',value=value)])])
+            raw=json.dumps(payload).encode()
+            signature='sha256='+hmac.new(config['SUPPORT_WHATSAPP_APP_SECRET'].encode(),raw,hashlib.sha256).hexdigest()
+            return client.post(endpoint,data=raw,headers={'X-Hub-Signature-256':signature if signed else 'forged'})
+        S=app.extensions['support_models']
+        self.assertEqual(client.get(endpoint).status_code,404)
+        with patch.dict(app.config,config),patch('support_whatsapp.urlopen') as send:
+            verify={'hub.mode':'subscribe','hub.verify_token':'mock-verification','hub.challenge':'12345'}
+            self.assertEqual(client.get(endpoint,query_string=verify).data,b'12345')
+            issued=self.post('/workspace/support/whatsapp-link',{'action':'link'})
+            code=re.search(rb'LINK [A-Za-z0-9_-]{24}',issued.data)[0].decode()
+            self.assertEqual(webhook('bad',code,signed=False).status_code,403)
+            self.assertEqual(webhook('wrong-id',code,number='654321').status_code,200)
+            self.assertEqual(webhook('before-link','Payroll Deduction Policy').status_code,200)
+            self.assertEqual(S['ticket'].query.count(),0)
+            self.assertEqual(webhook('link',code).status_code,200)
+            self.assertEqual(webhook('reuse',code,sender='15550001002').status_code,200)
+            self.assertEqual(webhook('wrong-owner','Payroll Deduction Policy',sender='15550001002').status_code,200)
+            self.assertEqual(webhook('inbound','Payroll Deduction Policy').status_code,200)
+            self.assertEqual(webhook('inbound','Payroll Deduction Policy').status_code,200)
+            row=S['ticket'].query.one()
+            tid=row.id
+            self.assertEqual(S['reply'].query.count(),2)
+            path='/workspace/support/'+tid
+            self.assertIn(b'InstituteAxis Guide',self.c.get(path).data)
+            events=self.c.get('/workspace/notifications').json['events']
+            self.assertTrue(any(e['url']==path and e['title']=='WhatsApp question answered' for e in events))
+            owner_page=self.c.get('/owner-app/open/support',query_string={'ticket':tid})
+            self.assertIn(path.encode(),owner_page.data)
+            self.assertEqual(client.get(path).status_code,302)
+            self.assertEqual(send.call_count,1)
+            self.assertIn(b'Talk to support',self.c.get(path).data)
+            row=db.session.get(S['ticket'],tid)
+            self.assertEqual(self.post(path+'/resolution',dict(version=str(row.version),resolution='request-help')).status_code,302)
+            row=db.session.get(S['ticket'],tid)
+            self.assertEqual(row.status,'Open')
+            payload=json.loads(send.call_args.args[0].data)
+            self.assertEqual(payload['to'],phone)
+            self.assertNotIn('Payroll Deduction Policy',payload['text']['body'])
+            vendor=self.vendor()
+            row=db.session.get(S['ticket'],tid)
+            reply=dict(token=secrets.token_urlsafe(32),version=str(row.version),body='Human answer',status='Waiting for School')
+            self.assertEqual(self.post('/vendor/support/'+tid+'/reply',reply,vendor).status_code,302)
+            self.assertEqual(self.post('/vendor/support/'+tid+'/reply',reply,vendor).status_code,302)
+            self.assertEqual(send.call_count,2)
+            events=self.c.get('/workspace/notifications').json['events']
+            self.assertTrue(any(e['url']==path and e['title']=='Software owner replied' for e in events))
+            for action,state in [('resolved','Resolved'),('reopen','Open')]:
+                row=db.session.get(S['ticket'],tid)
+                self.assertEqual(self.post(path+'/resolution',dict(version=str(row.version),resolution=action)).status_code,302)
+                self.assertEqual(db.session.get(S['ticket'],tid).status,state)
+            self.assertEqual(self.post('/workspace/support/whatsapp-link',{'action':'disconnect'}).status_code,302)
+            self.assertEqual(webhook('after-unlink','Another question').status_code,200)
+            self.assertEqual(S['reply'].query.count(),3)
+
+    def test_support_voice_only_message(self):
+        recording=io.BytesIO()
+        with wave.open(recording,'wb') as wav:
+            wav.setparams((1,2,8000,0,'NONE','not compressed'))
+            wav.writeframes(b'\0'*16000)
+        recording.seek(0)
+        path=self.ticket(body='',voice=(recording,'voice.wav'))
+        page=self.c.get(path)
+        self.assertIn(b'Voice note attached.',page.data)
+        self.assertIn(b'Download voice.wav',page.data)
+
     def test_support_school_actor_isolation_and_vendor_expiry(self):
         path=self.ticket();self.grant();teacher=self.login('teacher1');self.assertEqual(teacher.get(path).status_code,404)
         self.H['provision']('MSG-TWO','Second fictional','owner@example.invalid',self.password);other=self.login(code='MSG-TWO');self.assertEqual(other.get(path).status_code,404)

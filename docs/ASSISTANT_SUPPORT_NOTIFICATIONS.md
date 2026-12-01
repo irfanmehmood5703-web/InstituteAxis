@@ -49,3 +49,26 @@ The user explicitly approved storing the AI gateway key on the existing Institut
 Render acknowledged the environment update and automatically deployed commit `06f07b19cfe80b51e2b6e51b8b13a4afee15ccc6` as `dep-dbs5d1bl550s73fg8bp0`, which became live at 12:42:01 UTC. The post-deploy `/healthz` check returned HTTP 200.
 
 The credential was verified through the gateway model catalogue: 65 models, zero enabled, with `paid_plan_required` and recovery URL `https://console.neon.tech/app/org-flat-cell-41119063/billing`. Credential configuration is complete; AI replies remain inactive pending prepaid credits and central model activation. No model inference, credit purchase or plan upgrade was performed.
+
+## WhatsApp support for institute owners
+
+The Support inbox can link an institute owner's WhatsApp number by a one-use
+code. The webhook accepts signed Cloud API text messages from that linked
+number. An existing open WhatsApp ticket receives follow-ups. A new question
+with a matching Guide topic gets a Guide answer, with an option to request
+human support. Questions without a match open directly for the support team.
+Replies appear in the web and Owner App notification feeds. WhatsApp receives
+a generic reply-ready notice only within the 24-hour service window. The
+question, answer and ticket details stay in the institute's authenticated
+Support inbox.
+
+To enable the platform's Cloud API integration, set these Render environment
+variables on the existing web service: `SUPPORT_WHATSAPP_APP_SECRET`,
+`SUPPORT_WHATSAPP_VERIFY_TOKEN`, `SUPPORT_WHATSAPP_PHONE_NUMBER_ID`,
+`SUPPORT_WHATSAPP_NUMBER` (international digits only),
+`SUPPORT_WHATSAPP_ACCESS_TOKEN`, and `SUPPORT_WHATSAPP_GRAPH_VERSION`. Keep
+secret values out of Git and chat. Subscribe the configured Meta Business
+number to message webhooks at `/webhooks/support/whatsapp` on the live host.
+This is independent of the customer WA Link sender settings. With the
+configuration unset, ordinary web and app support remain available and the
+Cloud API webhook returns 404.

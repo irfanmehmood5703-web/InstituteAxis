@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="form-card">
+  <h1>Connect WhatsApp to Support</h1>
+  <p>Send this message from the WhatsApp number you want to link. The code expires in 10 minutes.</p>
+  <p><strong>{{ link_code }}</strong></p>
+  <p>After linking, support questions you send from this number appear in your InstituteAxis Support inbox. WhatsApp may let you know when a reply is ready.</p>
+  <a class="button" href="{{ whatsapp_url }}" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
+  <a class="button secondary" href="{{ url_for('support.inbox') }}">Back to Support</a>
+</section>
+{% endblock %}

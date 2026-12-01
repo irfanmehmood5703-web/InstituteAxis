@@ -210,6 +210,8 @@ from messaging import configure_messaging
 configure_messaging(app,db,Student,Employee)
 from support_desk import configure_support
 configure_support(app,db)
+from support_whatsapp import configure_support_whatsapp
+configure_support_whatsapp(app,db)
 from assistant_service import configure_assistant
 configure_assistant(app,db,Student,Employee)
 from automatic_reports import configure_automatic_reports

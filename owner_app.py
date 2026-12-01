@@ -1,5 +1,5 @@
 """Owner mobile workspace: summaries first, scoped to the signed-in institute."""
-import calendar,hmac,secrets,time,hashlib,json
+import calendar,hmac,secrets,time,hashlib,json,re
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta,timezone
 from flask import Blueprint,abort,flash,g,redirect,render_template,request,session,url_for
@@ -282,7 +282,10 @@ def configure_owner_app(app,db,Student,Employee):
         events=[dict(e) for e in app.extensions['notice_events']()]
         for event in events:
             tool=next((tool for prefix,tool in [('message:','messages'),('support:','support'),('payment:','payments')] if event['key'].startswith(prefix)),None)
-            if tool:event['url']=link('owner_app.open_tool',key=tool)
+            if tool=='support':
+                event['url']=link('owner_app.open_tool',key=tool,ticket=event['key'].split(':',1)[1])
+            elif tool:
+                event['url']=link('owner_app.open_tool',key=tool)
         for row in approvals():
             if row['id'].startswith('student-leave:') and row['state']=='Pending':
                 events.insert(0,dict(key=row['id'],revision='pending',title='Student leave request',detail=row['label']+' · Awaiting approval',url=row['url']))
@@ -372,7 +375,13 @@ def configure_owner_app(app,db,Student,Employee):
     @bp.get('/open/<key>')
     def open_tool(key):
         if key not in TOOLS:abort(404)
-        title,path=TOOLS[key];separator='&' if '?' in path else '?'
+        title,path=TOOLS[key]
+        ticket=request.args.get('ticket')
+        if key=='support' and ticket:
+            if not re.fullmatch(r'[A-Za-z0-9_-]{43}',ticket):
+                abort(404)
+            path=url_for('support.thread',tid=ticket)
+        separator='&' if '?' in path else '?'
         target=path+separator+'owner_embed=1&from='+g.owner_start.isoformat()+'&to='+g.owner_end.isoformat()+'&month='+g.owner_month+('&campus='+quote(g.owner_campus,safe='') if g.owner_campus else '')
         return render('tool',tool_title=title,tool_url=target)
     app.extensions['owner_app_helpers']=dict(home=lambda:url_for('owner_app.home'),summaries=summaries)

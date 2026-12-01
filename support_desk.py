@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from messaging_files import uploads
 from workspace_actor import actor,scopes,csrf
+from support_whatsapp import GUIDE_ACTOR
 
 STATUSES=('Open','In Progress','Waiting for School','Resolved')
 CATEGORIES=('Technical','Account & Access','Fees & Reports','Feature Request','Other')
@@ -76,7 +77,13 @@ def configure_support(app,db):
         return query
     def get(tid):return query().filter_by(id=tid).first_or_404()
     def route(name,**kw):return url_for(('vendor_support.' if vendor_mode() else 'support.')+name,**kw)
-    def file_inputs():return uploads(dict(files=True,voice=False,photos=True,pdf=True,audio=False,max_mb=5,voice_seconds=120))
+    def file_inputs():return uploads(dict(files=True,voice=True,photos=True,pdf=True,audio=True,max_mb=5,voice_seconds=120))
+    def message_inputs():
+        body=request.form.get('body','').strip()
+        media=file_inputs()
+        if len(body)>10000 or (not body and not any(f['mime'].startswith('audio/') for f in media)):
+            raise ValueError('Write a message of up to 10,000 characters or attach a voice note.')
+        return body or 'Voice note attached.',media
     def fingerprint(body,files,**fields):return hashlib.sha256(json.dumps(dict(body=body,files=[dict(name=f['name'],sha=hashlib.sha256(f['content']).hexdigest()) for f in files],**fields),sort_keys=True).encode()).hexdigest()
     def nonce():
         raw=request.form.get('token','')
@@ -110,21 +117,24 @@ def configure_support(app,db):
         for f in File.query.filter(File.reply_id.in_(list(files))).all() if files else []:files[f.reply_id].append(f)
         permitted=scopes(app,'support.create') if not vendor_mode() else None
         campuses=sorted(permitted if permitted is not None else app.extensions['staff_access_helpers']['campuses']()) if not vendor_mode() else []
-        return render_template('support.html',title='Support inbox' if vendor_mode() else 'Support',vendor_mode=vendor_mode(),current=current,rows=rows,replies=replies,files=files,token=secrets.token_urlsafe(32),statuses=STATUSES,categories=CATEGORIES,support_url=route,actor=g.support_actor,campuses=campuses,can_write=(vendor_mode() or permitted is None or bool(permitted)) and not g.support_actor.get('demo'),last=max([r.id for r in replies]+[0]))
+        return render_template('support.html',title='Support inbox' if vendor_mode() else 'Support',vendor_mode=vendor_mode(),current=current,rows=rows,replies=replies,files=files,token=secrets.token_urlsafe(32),statuses=STATUSES,categories=CATEGORIES,support_url=route,actor=g.support_actor,campuses=campuses,offer_human=bool(current and current.status=='Waiting for School' and replies and replies[-1].sender==GUIDE_ACTOR),whatsapp=None if vendor_mode() else app.extensions['support_whatsapp']['state'](g.support_actor),can_write=(vendor_mode() or permitted is None or bool(permitted)) and not g.support_actor.get('demo'),last=max([r.id for r in replies]+[0]))
     @bp.get('')
     @vendor.get('')
     def inbox():return render()
     @bp.get('/<tid>')
     @vendor.get('/<tid>')
     def thread(tid):return render(get(tid))
+    @bp.post('/whatsapp-link')
+    def whatsapp_link():
+        return app.extensions['support_whatsapp']['action'](g.support_actor)
     @bp.post('/new')
     def new():
-        a=g.support_actor;key=nonce();subject=request.form.get('subject','').strip();body=request.form.get('body','').strip();category=request.form.get('category','Technical');priority=request.form.get('priority','Normal');campus=request.form.get('campus','')
-        if not 1<=len(subject)<=180 or not 1<=len(body)<=10000 or category not in CATEGORIES or priority not in ('Normal','High','Urgent'):raise ValueError('Enter a subject, details, category and priority within the shown limits.')
+        a=g.support_actor;key=nonce();subject=request.form.get('subject','').strip();category=request.form.get('category','Technical');priority=request.form.get('priority','Normal');campus=request.form.get('campus','')
+        if not 1<=len(subject)<=180 or category not in CATEGORIES or priority not in ('Normal','High','Urgent'):raise ValueError('Enter a subject, details, category and priority within the shown limits.')
         permitted=scopes(app,'support.create')
         if permitted is not None and (campus not in permitted or campus not in (scopes(app,'support.view') or set())):abort(403)
         if campus and campus not in app.extensions['staff_access_helpers']['campuses']():raise ValueError('Choose a configured campus.')
-        media=file_inputs();digest=fingerprint(body,media,subject=subject,category=category,priority=priority,campus=campus)
+        body,media=message_inputs();digest=fingerprint(body,media,subject=subject,category=category,priority=priority,campus=campus)
         prior=Ticket.query.filter_by(nonce=key).first()
         if prior:
             if prior.fingerprint!=digest:raise ValueError('This submission was already used with different details.')
@@ -137,10 +147,10 @@ def configure_support(app,db):
     @bp.post('/<tid>/reply')
     @vendor.post('/<tid>/reply')
     def reply(tid):
-        row=get(tid);key=nonce();body=request.form.get('body','').strip();state=request.form.get('status',row.status)
-        if not 1<=len(body)<=10000 or state not in STATUSES:raise ValueError('Write a reply of up to 10,000 characters and choose a valid status.')
+        row=get(tid);key=nonce();state=request.form.get('status',row.status)
+        if state not in STATUSES:raise ValueError('Choose a valid status.')
         if not vendor_mode() and state not in ('Open','Resolved',row.status):abort(403)
-        media=file_inputs();digest=fingerprint(body,media,ticket=tid,status=state)
+        body,media=message_inputs();digest=fingerprint(body,media,ticket=tid,status=state)
         prior=Reply.query.filter_by(nonce=key).first()
         if prior:
             if prior.ticket_id!=row.id or prior.fingerprint!=digest:raise ValueError('This reply token was already used with different details.')
@@ -150,7 +160,33 @@ def configure_support(app,db):
         if Reply.query.filter_by(ticket_id=tid,sender=a['key']).filter(Reply.created>time.time()-3600).count()>=50:abort(429)
         row.status=state;row.updated=time.time();r=Reply(ticket_id=row.id,sender=a['key'],label=a['label'],human=vendor_mode(),body=body,nonce=key,fingerprint=digest);db.session.add(r);db.session.flush()
         for f in media:db.session.add(File(reply_id=r.id,name=f['name'],mime=f['mime'],content=f['content']))
-        audit('support-owner-reply' if vendor_mode() else 'support-school-reply',row);db.session.commit();return redirect(route('thread',tid=row.id))
+        audit('support-owner-reply' if vendor_mode() else 'support-school-reply',row);db.session.commit()
+        if vendor_mode():
+            app.extensions['support_whatsapp']['notify'](tid)
+        return redirect(route('thread',tid=tid))
+    @bp.post('/<tid>/resolution')
+    def resolution(tid):
+        row=get(tid)
+        resolution=request.form.get('resolution')
+        if resolution not in ('resolved','reopen','request-help'):
+            abort(422)
+        desired='Resolved' if resolution=='resolved' else 'Open'
+        if row.status==desired:
+            return redirect(route('thread',tid=tid))
+        if request.form.get('version')!=str(row.version):
+            raise ValueError('This ticket changed. Reload before changing its status.')
+        if resolution=='request-help':
+            latest=Reply.query.filter_by(ticket_id=tid).order_by(Reply.id.desc()).first()
+            if row.status!='Waiting for School' or not latest or latest.sender!=GUIDE_ACTOR:
+                abort(409)
+        elif resolution=='reopen' and row.status!='Resolved':
+            abort(409)
+        row.status=desired
+        row.updated=time.time()
+        actions={'resolved':'support-school-resolved','reopen':'support-school-reopened','request-help':'support-human-requested'}
+        audit(actions[resolution],row)
+        db.session.commit()
+        return redirect(route('thread',tid=tid))
     @bp.post('/<tid>/read')
     @vendor.post('/<tid>/read')
     def read(tid):

@@ -114,6 +114,11 @@ def configure_assistant(app,db,Student,Employee):
         if not guides:return 'Is maslay ka module ya option ka naam likhein. Main InstituteAxis ki mojooda guides mein madad kar sakta hoon. / Please name the InstituteAxis option you need help with, or open Support.'
         a=guides[0]
         return a['title']+'\n\n'+'\n'.join(str(i+1)+'. '+step for i,step in enumerate(a['steps']))+ ('\n\n'+a['note'] if a['note'] else '')
+    def support_answer(question):
+        guides=retrieve(question)
+        if not guides or len(words(question) & words(guides[0]['title']+' '+guides[0]['slug']))<2:
+            return ''
+        return guide_answer(guides)
     def live(action):
         module={'students':'admissions.view','attendance':'attendance.view','fees':'fees.view','employees':'hrm.view'}.get(action)
         if not module:raise ValueError('Choose a supported read-only action.')
@@ -166,4 +171,4 @@ def configure_assistant(app,db,Student,Employee):
         if request.method=='POST':abort(403,'InstituteAxis uses built-in Guide mode only. External model activation is disabled.')
         return render_template('assistant_settings.html',title='AI Assistant')
     app.register_blueprint(bp);app.register_blueprint(vendor)
-    app.extensions['assistant_helpers']=dict(guides=allowed_guides,retrieve=retrieve,live=live)
+    app.extensions['assistant_helpers']=dict(guides=allowed_guides,retrieve=retrieve,live=live,support_answer=support_answer)

@@ -1,7 +1,8 @@
 """Recent personal notices derived from authorised saved events, never sample data."""
 import time,json
 from flask import Blueprint,abort,g,jsonify,request,url_for,render_template
-from sqlalchemy import func,or_
+from sqlalchemy import case,func,or_
+from support_whatsapp import GUIDE_ACTOR
 from workspace_actor import actor,scopes,csrf
 
 def configure_notices(app,db,Student):
@@ -33,9 +34,11 @@ def configure_notices(app,db,Student):
             for cid,subject,count,last in q.group_by(C.id,C.subject).order_by(func.max(Msg.id).desc()).limit(15).all():result.append(dict(key='message:'+cid,revision=str(last),title='Unread conversation',detail=subject+' · '+str(count)+' unread',url=url_for('messages.thread',cid=cid)))
         S=app.extensions['support_models'];T=S['ticket'];R=S['reply'];permitted=scopes(app,'support.view')
         if not a['demo'] and (permitted is None or permitted):
-            q=db.session.query(T.id,T.subject,func.max(R.id)).join(R,R.ticket_id==T.id).filter(T.school_id==a['school_id'],T.actor==a['key'],R.human==True,R.id>T.school_seen)
+            q=db.session.query(T.id,T.subject,func.max(R.id),func.max(case((R.human==True,R.id),else_=0))).join(R,R.ticket_id==T.id).filter(T.school_id==a['school_id'],T.actor==a['key'],or_(R.human==True,R.sender==GUIDE_ACTOR),R.id>T.school_seen)
             if permitted is not None:q=q.filter(T.campus.in_(permitted))
-            for tid,subject,last in q.group_by(T.id,T.subject).order_by(func.max(R.id).desc()).limit(10).all():result.append(dict(key='support:'+tid,revision=str(last),title='Software owner replied',detail=subject,url=url_for('support.thread',tid=tid)))
+            for tid,subject,last,human in q.group_by(T.id,T.subject).order_by(func.max(R.id).desc()).limit(10).all():
+                title='Software owner replied' if last==human else 'WhatsApp question answered'
+                result.append(dict(key='support:'+tid,revision=str(last),title=title,detail=subject,url=url_for('support.thread',tid=tid)))
         read=scopes(app,'admissions.view');approve=scopes(app,'admissions.approve')
         allowed=None if read is None else read&(approve or set())
         if allowed is None or allowed:
