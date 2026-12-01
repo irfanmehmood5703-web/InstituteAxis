@@ -535,6 +535,12 @@ def configure_operations(app, db, Student, Employee):
                     db.session.flush()
                     sync_approved_staff_leave(min(day(x.data['from_date']) for x in rows),max(day(x.data['to_date']) for x in rows))
                 audit(action,kind=kind,ids=[x.id for x in rows]); commit()
+                noun={'lecture-register':'lecture record','increments':'increment record','advances':'advance record','leave-approvals':'leave record'}[kind]
+                verb={'approve':'approved','reject':'rejected','delete':'voided'}[action]
+                flash(f'{len(rows)} {noun}'+('s' if len(rows)!=1 else '')+f' {verb} successfully.','success')
+                if kind=='lecture-register' and request.form.get('return_to')=='lecture-delivery':
+                    filters={k:request.form.get('delivery_'+k,'') for k in ('from','to','employee_id','campus','class_name','section','subject','status')}
+                    return redirect(url_for('hrm_reports.lecture_delivery',**{k:v for k,v in filters.items() if v}))
             else:
                 data={}
                 for key,label,typ,required in schema:
