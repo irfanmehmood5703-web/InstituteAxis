@@ -75,7 +75,19 @@ def configure_identity(app, db):
     dummy_hash = generate_password_hash(secrets.token_urlsafe(32))
     app.extensions['identity_models'] = dict(institute=Institute, owner=Owner, attempt=Attempt)
     app.config.setdefault('IDENTITY_ENFORCE_IN_TESTS', False)
-    app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False)
+    # Mobile app sessions have a fixed 30-day lifetime; browser access retains
+    # the existing eight-hour server-side limit and account-version checks.
+    app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_REFRESH_EACH_REQUEST=False)
+
+    def mobile_session_seconds(kind, school_id):
+        bound=app.extensions.get('mobile_client_helpers',{}).get('binding',lambda:None)()
+        school=db.session.get(Institute,school_id) if bound and bound.get('kind')==kind else None
+        return 30*86400 if school and school.active and bound.get('code')==school.code and bound.get('scope')==school.storage_key else 8*3600
+
+    def session_seconds(kind, school_id):
+        return mobile_session_seconds(kind,school_id) if session.get('mobile_login')==kind else 8*3600
+
+    app.extensions['mobile_session_seconds']=mobile_session_seconds
 
     def control_engine():
         return db.engines[bind_key]
@@ -225,7 +237,7 @@ def configure_identity(app, db):
             return
         if session.get('staff_id'):
             school=db.session.get(Institute,session.get('institute_id'))
-            if school and school.active and time.time()-session.get('signed_in_at',0)<=8*3600:
+            if school and school.active and time.time()-session.get('signed_in_at',0)<=session_seconds('teacher',school.id):
                 g.institute_engine=tenant_engine(school.id);db.session.remove()
                 helper=app.extensions.get('staff_access_helpers',{})
                 staff=helper.get('resolve',lambda *args:None)(session['staff_id'],session.get('staff_version'))
@@ -240,7 +252,7 @@ def configure_identity(app, db):
         school = db.session.get(Institute, owner.institute_id) if owner else None
         if (not owner or not owner.active or not school or not school.active
                 or session.get('owner_version') != owner.version
-                or time.time() - session.get('signed_in_at', 0) > 8 * 3600
+                or time.time() - session.get('signed_in_at', 0) > session_seconds('owner',school.id)
                 or session.get('institute_id') != school.id):
             session.clear()
             if request.endpoint=='owner_app.whatsapp_report':
@@ -310,6 +322,7 @@ def configure_identity(app, db):
                 session.update(owner_id=owner.id, owner_version=owner.version, institute_id=school.id,
                                signed_in_at=time.time(), record_csrf=secrets.token_urlsafe(32))
                 bound=app.extensions.get('mobile_client_helpers',{}).get('binding',lambda:None)()
+                if bound and bound.get('kind')=='owner':session['mobile_login']='owner'
                 if report:
                     return redirect(url_for('owner_app.whatsapp_report',**report))
                 return redirect(url_for('owner_app.home') if bound and bound.get('kind')=='owner' else url_for('ops.dashboard'))
@@ -319,6 +332,7 @@ def configure_identity(app, db):
             if staff and (not bound or (bound['kind']=='teacher' and staff['role']=='Teacher')):
                 session.clear();session.permanent=True
                 session.update(staff_id=staff['id'],staff_version=staff['version'],institute_id=school.id,signed_in_at=time.time(),record_csrf=secrets.token_urlsafe(32))
+                if bound and bound.get('kind')=='teacher':session['mobile_login']='teacher'
                 return redirect(url_for('teacher_app.home') if bound and bound.get('kind')=='teacher' else url_for('ops.dashboard'))
             error = 'Teacher username, email, mobile or password is incorrect, or your teacher account is inactive.' if bound and bound['kind']=='teacher' else 'Email or password is incorrect.'
         return render_template('identity.html', step='login', school=school, error=error)
