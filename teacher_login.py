@@ -41,7 +41,9 @@ def configure_teacher_login(app,db,Employee):
                 response=app.make_response((render_template('teacher_signin.html',title='Teacher QR sign-in',school_name=name,school_code=code.upper(),login_error='This sign-in link expired, was used or was revoked. Ask the school for a new QR.'),403))
                 response.headers['Cache-Control']='no-store'
                 return response
-            sid,version=staff.id,staff.version;link.used=True;db.session.commit();session.clear();session.update(staff_id=sid,staff_version=version,institute_id=school_id,signed_in_at=time.time(),record_csrf=secrets.token_urlsafe(32));return redirect(url_for('teacher_app.home'))
+            sid,version=staff.id,staff.version;link.used=True;db.session.commit();session.clear();session.permanent=True;session.update(staff_id=sid,staff_version=version,institute_id=school_id,signed_in_at=time.time(),record_csrf=secrets.token_urlsafe(32))
+            if bound and bound.get('kind')=='teacher':session['mobile_login']='teacher'
+            return redirect(url_for('teacher_app.home'))
         response=app.make_response(render_template('teacher_signin.html',title='Teacher QR sign-in',school_name=name,school_code=code.upper()));response.headers['Cache-Control']='no-store';return response
     app.extensions['teacher_login_helpers']=dict(issue=issue)
     app.register_blueprint(bp)
