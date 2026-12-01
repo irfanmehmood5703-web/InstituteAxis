@@ -2,7 +2,7 @@
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('automatic-reports.css')}}">{% endblock %}
 {% block content %}
 <section class="form-card timetable-edit-card">
-<a href="{{url_for('automatic_reports.index',_anchor='saved-timetable')}}">‹ Back to saved timetable</a>
+<a href="{{url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable')}}">‹ Back to saved timetable</a>
 <h1>{{'Edit individual day' if single else 'Edit weekly timetable'}}</h1>
 <div class="timetable-edit-summary">
 <strong>{{teacher}} · {{subject}}</strong>
@@ -21,7 +21,7 @@
 {% endif %}
 <fieldset><legend>{{'Teaching day' if single else 'Teaching days (weekly)'}}</legend><div class="check-grid">{% for name in weekdays %}<label><input type="{{'radio' if single else 'checkbox'}}" name="weekdays" value="{{loop.index0}}" {{'checked' if loop.index0 in days}} {{'required' if single}}> {{name}}</label>{% endfor %}</div></fieldset>
 <p class="muted">{{'Only this occurrence in the weekly timetable will be updated.' if single else 'The selected days will replace the current weekly days for this schedule.'}} Teacher, class and subject access will not be changed.</p>
-<div class="timetable-saved-actions"><button type="submit">Save changes</button><a class="button secondary" href="{{url_for('automatic_reports.index',_anchor='saved-timetable')}}">Cancel</a></div>
+<div class="timetable-saved-actions"><button type="submit">Save changes</button><a class="button secondary" href="{{url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable')}}">Cancel</a></div>
 </form>
 </section>
 {% endblock %}
