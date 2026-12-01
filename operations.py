@@ -2162,8 +2162,89 @@ def configure_operations(app, db, Student, Employee):
                     roster_endpoint='ops.payroll_policy' if policy_workspace else 'ops.payroll',attendance_return='policy' if policy_workspace else 'payroll',
                     attendance_statuses=monthly_totals.STATUSES)
 
+    def salary_payment_accounts():
+        accounts=app.extensions['ledger_helpers']['options']()
+        assets=[a for a in accounts if a.group.account_class=='Assets' and a.group.name=='Current Assets' and re.search(r'cash|bank',a.name,re.I) and not re.search(r'receivable|advance|loan',a.name,re.I)]
+        expenses=[a for a in accounts if a.group.account_class=='Expense' and a.group.name=='Payroll Expenses']
+        return assets,expenses
+
+    def salary_expense_account(raw):
+        F=app.extensions['finance_models'];Account=F['account'];Group=F['group']
+        if raw and raw!='auto':
+            account=next((a for a in salary_payment_accounts()[1] if str(a.id)==raw),None)
+            if not account:raise ValueError('Choose an active payroll expense account.')
+            return account
+        existing=Account.query.filter(db.func.lower(Account.name).in_(['salaries','salary expense','salary expenses'])).all()
+        if existing:
+            if len(existing)!=1 or existing[0].inactive or not existing[0].group.active or existing[0].group.account_class!='Expense' or existing[0].group.name!='Payroll Expenses':
+                raise ValueError('Review existing salary expense accounts in Finance, then select the correct account.')
+            return existing[0]
+        who,_=app.extensions['ledger_helpers']['actor']()
+        now=datetime.now(timezone.utc)
+        stamp=dict(created_at=now,updated_at=now,created_by=who,updated_by=who)
+        group=Group.query.filter(db.func.lower(Group.name)=='payroll expenses').first()
+        if not group:
+            group=Group(name='Payroll Expenses',account_class='Expense',active=True,**stamp);db.session.add(group);db.session.flush()
+        if not group.active or group.account_class!='Expense' or group.name!='Payroll Expenses':raise ValueError('Review the Payroll Expenses group in Finance.')
+        used={n for n, in db.session.query(Account.code).all()}
+        code=next((n for n in range(5000,10000) if n not in used),None)
+        if code is None:raise ValueError('No expense account code is available.')
+        account=Account(code=code,name='Salaries',group_id=group.id,inactive=False,**stamp);db.session.add(account);db.session.flush()
+        return account
+
+    def salary_cash_journal(s,posted_day,campus,kind,lines):
+        H=app.extensions['ledger_helpers'];L=app.extensions['ledger_models'];Period=app.extensions['finance_models']['period']
+        periods=Period.query.filter(Period.begin<=posted_day,Period.end>=posted_day).all()
+        if len(periods)!=1 or periods[0].closed:raise ValueError('Salary payment needs an open Accounting Period for the payment date.')
+        if campus not in H['campuses']():raise ValueError('Set a valid employee campus before salary payment.')
+        campus_row=db.session.get(app.extensions['institute_setup_models']['campus'],campus)
+        if campus_row and not campus_row.active:raise ValueError('Salary payment requires an active campus.')
+        if not lines or sum(x[1] for x in lines)!=sum(x[2] for x in lines):raise ValueError('Salary journal does not balance.')
+        who,key=H['actor']();token=secrets.token_urlsafe(32)
+        j=L['journal'](token=token,fingerprint=hashlib.sha256(token.encode()).hexdigest(),day=posted_day,campus=campus,kind=kind,period_id=periods[0].id,actor=who,actor_key=key)
+        db.session.add(j);db.session.flush()
+        memo='Salary #'+str(s.id)+' / '+s.month+' (net cash payment)'
+        db.session.add(L['note'](journal_id=j.id,narration=memo))
+        for aid,dr,cr,snap in lines:
+            db.session.add(L['line'](journal_id=j.id,account_id=aid,debit=dr,credit=cr,memo=memo,snapshot=snap))
+        return j.id
+
+    def post_salary_cash(s):
+        if s.paid_date: return
+        if getattr(g,'staff_principal',None) is not None:abort(403,'Salary ledger payment currently requires institute owner access.')
+        paid_day=day(request.form.get('paid_date',''))
+        if paid_day>school_today():raise ValueError('Salary payment date cannot be in the future.')
+        assets,_=salary_payment_accounts()
+        asset=next((a for a in assets if str(a.id)==request.form.get('credit')),None)
+        if not asset:raise ValueError('Choose an active Cash or Bank account from Finance.')
+        expense=salary_expense_account(request.form.get('debit','auto'))
+        campus=details(db.session.get(Employee,s.employee_id),'employee').get('campus','')
+        H=app.extensions['ledger_helpers'];jid=None
+        if s.net>0:
+            jid=salary_cash_journal(s,paid_day,campus,'salary_payment',[(expense.id,s.net,0,H['snapshot'](expense)),(asset.id,0,s.net,H['snapshot'](asset))])
+        s.detail={**s.detail,'salary_cash_posting':dict(journal_id=jid,campus=campus,amount=s.net)}
+        s.paid=s.net;s.paid_date=paid_day;s.credit=asset.name[:120];s.debit=expense.name[:120]
+
+    def reverse_salary_cash(s):
+        if not s.paid_date:return
+        link=s.detail.get('salary_cash_posting')
+        if link:
+            if getattr(g,'staff_principal',None) is not None:abort(403,'Salary ledger reversal currently requires institute owner access.')
+            if link['amount']!=s.net or s.paid!=s.net:raise ValueError('Review linked salary amounts before reversal.')
+            L=app.extensions['ledger_models'];jid=link.get('journal_id')
+            if jid:
+                original=db.session.get(L['journal'],jid)
+                if not original or original.kind!='salary_payment' or original.campus!=link['campus']:raise ValueError('Salary ledger link requires review.')
+                old=L['line'].query.filter_by(journal_id=jid).order_by(L['line'].id).all()
+                if sum(x.debit for x in old)!=s.net or sum(x.credit for x in old)!=s.net:raise ValueError('Salary ledger amounts require review.')
+                reversal=salary_cash_journal(s,school_today(),link['campus'],'salary_reversal',[(x.account_id,x.credit,x.debit,x.snapshot) for x in old])
+                audit('Reverse salary cash posting',salary_id=s.id,journal_id=jid,reversal_id=reversal)
+            detail=dict(s.detail);detail.pop('salary_cash_posting',None);s.detail=detail
+        s.paid=0;s.paid_date=None
+
     def payroll_page(m,view,today):
-        return render('payroll.html',title=TITLES.get(view,'Pay / Print Salary'),**payroll_context(m,view,today))
+        assets,expenses=salary_payment_accounts()
+        return render('payroll.html',title=TITLES.get(view,'Pay / Print Salary'),payment_assets=assets,payment_expenses=expenses,**payroll_context(m,view,today))
 
     @bp.route('/payroll',methods=['GET','POST'])
     def payroll():
@@ -2215,9 +2296,8 @@ def configure_operations(app, db, Student, Employee):
                         raise ValueError('Cannot reverse salary: its security deposit has already been returned.')
                     lecture_status='Approved'
                     if action in ('pay','send'):
-                        if not request.form.get('credit') or not request.form.get('debit'): raise ValueError('Credit and debit accounts are required.')
-                        s.paid=s.net;s.paid_date=day(request.form.get('paid_date'));s.credit=request.form['credit'][:120];s.debit=request.form['debit'][:120];lecture_status='Paid'
-                    elif action=='unpay': s.paid=0;s.paid_date=None
+                        post_salary_cash(s);lecture_status='Paid'
+                    elif action=='unpay': reverse_salary_cash(s)
                     elif action=='delete':
                         if s.paid_date or s.paid: raise ValueError('Unpay salary before deletion.')
                         if request.form.get('confirm')!='yes': raise ValueError('Confirm deletion of selected unpaid salaries.')
