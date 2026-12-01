@@ -1,8 +1,8 @@
 """Saved salary and lecture-pay reports. Reports never recalculate posted payroll."""
 import csv,io,re,hmac
-from datetime import date
+from datetime import date, timezone
 from flask import Blueprint,abort,render_template,request,g,session,flash,redirect,url_for
-from school_clock import school_today
+from school_clock import school_today, SCHOOL_TIMEZONE
 
 
 def configure_hrm_reports(app,db,Employee):
@@ -28,7 +28,14 @@ def configure_hrm_reports(app,db,Employee):
 
     def delivery_policy():
         row=models['workflow'].query.filter_by(kind='lecture-delivery-policy',status='Active').order_by(models['workflow'].id.desc()).first()
-        return row.data if row else dict(minutes=45,approval='manual')
+        if not row:
+            return dict(minutes=45,approval='manual',saved=False,saved_at='',revision=None)
+        stamp=row.created
+        if stamp:
+            if stamp.tzinfo is None:stamp=stamp.replace(tzinfo=timezone.utc)
+            saved_at=stamp.astimezone(SCHOOL_TIMEZONE).strftime('%d %b %Y, %I:%M %p PKT')
+        else:saved_at=''
+        return dict(row.data,saved=True,saved_at=saved_at,revision=row.id)
 
     @bp.post('/lecture-delivery-policy')
     def save_delivery_policy():
@@ -41,6 +48,10 @@ def configure_hrm_reports(app,db,Employee):
         if minutes is None or not 5<=minutes<=180 or approval not in ('manual','automatic'):abort(422,'Choose 5–180 minutes and a valid approval mode.')
         if approval=='automatic' and request.form.get('accept_risk')!='yes':abort(422,'Acknowledge that schedule and attendance do not prove teaching.')
         W=models['workflow']
+        current=delivery_policy()
+        if current['saved'] and current['minutes']==minutes and current['approval']==approval:
+            flash('No changes needed. The existing lecture policy is already active.','info')
+            return redirect(url_for('hrm_reports.lecture_delivery'))
         for row in W.query.filter_by(kind='lecture-delivery-policy',status='Active').all():row.status='Inactive'
         data=dict(minutes=minutes,approval=approval)
         db.session.add(W(kind='lecture-delivery-policy',status='Active',data=data))
