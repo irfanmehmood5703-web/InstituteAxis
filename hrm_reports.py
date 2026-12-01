@@ -103,6 +103,27 @@ def configure_hrm_reports(app,db,Employee):
             saved=row.detail.get('lecture_details')
             if saved is None:return None
             return sum(item['lectures'] for item in saved)
+        # Uncaptured approved lectures are estimates only, not saved salary or payment obligations.
+        pending_earnings=[]; preview_total=0; preview_count=0; missing_rates=0
+        if view=='lecture-report':
+            W=models['workflow']
+            captured={str(line['id']) for salary in Salary.query.filter(Salary.month>=start,Salary.month<=end).all() for line in salary.detail.get('lecture_details',[])}
+            saved_months={(s.employee_id,s.month) for s in Salary.query.filter(Salary.month>=start,Salary.month<=end).all()}
+            grouped={}
+            for entry in W.query.filter(W.kind=='lecture-register',W.status=='Approved',W.data['date'].as_string()>=start+'-01',W.data['date'].as_string()<=end+'-31').order_by(W.id).all():
+                d=entry.data;eid=int(d['employee_id']);employee=employees.get(eid)
+                if not employee or (employee_id and str(eid)!=employee_id) or str(entry.id) in captured:continue
+                location=d.get('campus') or details(employee,'employee').get('campus','')
+                if campus and location!=campus:continue
+                period=d['date'][:7]
+                row=grouped.setdefault((eid,period,location),dict(name=employee.name,month=period,campus=location,count=0,amount=0,missing=0,salary_exists=(eid,period) in saved_months))
+                n=int(d['lectures']);row['count']+=n;preview_count+=n
+                try:amount=app.extensions['operation_helpers']['lecture_amount'](entry,period)
+                except ValueError:row['missing']+=n;missing_rates+=n
+                else:row['amount']+=amount;preview_total+=amount
+            pending_earnings=sorted(grouped.values(),key=lambda x:(x['month'],x['name'],x['campus']))
+            if request.args.get('export')=='lecture-preview':
+                return csv_response(['Month','Teacher','Campus','Approved uncaptured lectures','Estimated amount PKR','Lectures without rates','Salary already generated'],[[x['month'],x['name'],x['campus'],x['count'],cash(x['amount']),x['missing'],'Yes' if x['salary_exists'] else 'No'] for x in pending_earnings],'current-lecture-earnings')
         if request.args.get('export')=='csv':
             if view=='salary-report':
                 headers=['Code','Employee','Campus','Salary Months','Earnings','Deductions','Net','Paid','Remaining']
@@ -111,7 +132,7 @@ def configure_hrm_reports(app,db,Employee):
                 headers=['Month','Code','Teacher','Campus','Lectures','Lecture Amount','Net Salary','Paid','Remaining','Status']
                 data=[[r.month,employees[r.employee_id].employee_no,employees[r.employee_id].name,details(employees[r.employee_id],'employee').get('campus',''),lecture_count(r) if lecture_count(r) is not None else 'Not captured',cash(r.detail.get('lecture_pay',0)),cash(r.net),cash(r.paid),cash(r.net-r.paid),state(r)] for r in rows]
             return csv_response(headers,data,view)
-        return render_template('hrm_salary_reports.html',title='Employee Salary Report' if view=='salary-report' else 'Lecture-wise Salary Report',view=view,start=start,end=end,rows=rows,groups=groups,totals=totals,employees=employees,campuses=sorted({details(e,'employee').get('campus','') for e in employees.values()}-{''}),details=details,state=state,lecture_count=lecture_count)
+        return render_template('hrm_salary_reports.html',title='Employee Salary Report' if view=='salary-report' else 'Lecture-wise Salary Report',view=view,start=start,end=end,rows=rows,groups=groups,totals=totals,employees=employees,campuses=sorted({details(e,'employee').get('campus','') for e in employees.values()}-{''}),details=details,state=state,lecture_count=lecture_count,pending_earnings=pending_earnings,preview_total=preview_total,preview_count=preview_count,missing_rates=missing_rates)
 
     @bp.get('/salary/<int:sid>')
     def salary_detail(sid):
