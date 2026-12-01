@@ -13,3 +13,50 @@
 #workspace-tools{display:flex;flex-direction:column;align-items:flex-end;gap:0;padding:10px 20px 18px;box-sizing:border-box;width:100%;}
 #workspace-tools .assistant-launcher{position:static;inset:auto;z-index:auto;margin:0;max-width:100%;min-height:42px;}
 @media print{#workspace-tools{display:none!important}}
+
+
+.support-desk [hidden] {
+  display: none !important;
+}
+
+.support-thread-actions,
+.support-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-thread-actions {
+  margin-block: 12px;
+}
+
+.support-thread-actions form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.support-voice {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.support-voice [data-voice-status] {
+  color: #496659;
+  font-size: .875em;
+}
+
+.support-voice audio {
+  width: 100%;
+  max-width: 100%;
+}
+
+.support-form > button,
+.support-form fieldset > button {
+  justify-self: start;
+  max-width: 100%;
+}
