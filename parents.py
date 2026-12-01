@@ -419,7 +419,8 @@ def configure_parents(app,db,Student):
         account=db.session.get(Account,fid)
         if not account:account=Account(family_id=fid,version=1);db.session.add(account)
         account.last_used=now();g.parent_actor=dict(kind='Parent',id=fid,label='Family #'+str(fid));db.session.flush();audit('Parent signed in',family_id=fid,challenge_id=challenge_id,method='school-shared-code' if login_phone else 'one-time');db.session.commit()
-        session.clear();session.update(parent_scope=g.parent_school.storage_key,parent_family=account.family_id,parent_version=account.version,parent_expiry=now()+28800,record_csrf=secrets.token_urlsafe(32))
+        duration=app.extensions['mobile_session_seconds']('parents',g.parent_school.id)
+        session.clear();session.permanent=True;session.update(parent_scope=g.parent_school.storage_key,parent_family=account.family_id,parent_version=account.version,parent_expiry=now()+duration,record_csrf=secrets.token_urlsafe(32))
         if login_phone:session['parent_login_phone']=login_phone
         return redirect(url_for('parent_portal.home',code=g.parent_school.code))
     def consume(cid,value,kind):
