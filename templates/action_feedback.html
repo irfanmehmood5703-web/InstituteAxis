@@ -1,0 +1,27 @@
+{% with messages=get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<style>
+.ia-feedback-stack{display:grid;gap:10px;margin:0 0 20px;position:relative;z-index:2}
+.ia-feedback{--tone:#175b38;--surface:#edf9f0;display:flex;align-items:flex-start;gap:13px;padding:16px 18px;border:2px solid var(--tone);border-left-width:7px;border-radius:12px;background:var(--surface);color:var(--tone);box-shadow:0 3px 12px #00000016;font-family:inherit;text-align:left;line-height:1.45;overflow-wrap:anywhere}
+.ia-feedback[data-tone="error"]{--tone:#9b2020;--surface:#fff1f1}
+.ia-feedback[data-tone="warning"]{--tone:#854b05;--surface:#fff7e4}
+.ia-feedback[data-tone="info"]{--tone:#24538d;--surface:#eef5ff}
+.ia-feedback-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:50%;background:var(--tone);color:white;font-size:19px;font-weight:800;line-height:1}
+.ia-feedback-body{flex:1;min-width:0}.ia-feedback-heading{display:block;font-size:17px;font-weight:800;color:inherit;margin:0 0 3px}.ia-feedback-message{display:block;font-size:15px;font-weight:600;color:inherit;margin:0}
+.ia-feedback-stack.ia-feedback-floating{position:fixed;z-index:2147483000;top:max(12px,env(safe-area-inset-top));right:16px;left:auto;width:min(480px,calc(100% - 32px));max-height:60vh;overflow:auto;margin:0;box-sizing:border-box;pointer-events:none}
+.ia-feedback-floating .ia-feedback{pointer-events:auto}.ia-feedback-floating .ia-feedback-heading{font-size:18px}
+@media(max-width:600px){.ia-feedback{padding:13px;gap:10px}.ia-feedback-message{font-size:14px}.ia-feedback-stack.ia-feedback-floating{left:12px;right:12px;width:auto}}
+@media print{.ia-feedback-stack{display:none!important}}
+</style>
+<div class="ia-feedback-stack" data-ia-feedback>
+{% for category,message in messages %}
+{% set tone = 'success' if category in ('success','ok') else 'error' if category in ('error','danger','failure') else 'warning' if category in ('warning','warn') else 'info' %}
+<div class="ia-feedback" data-tone="{{tone}}" role="{{'alert' if tone in ('error','warning') else 'status'}}">
+<span class="ia-feedback-icon" aria-hidden="true">{{'✓' if tone=='success' else '!' if tone in ('error','warning') else 'i'}}</span>
+<div class="ia-feedback-body"><strong class="ia-feedback-heading">{{'Successful' if tone=='success' else 'Action unsuccessful' if tone=='error' else 'Please check' if tone=='warning' else 'Notice'}}</strong><span class="ia-feedback-message">{{message}}</span></div>
+</div>
+{% endfor %}
+</div>
+<script src="{{asset_url('action-feedback.js')}}" defer></script>
+{% endif %}
+{% endwith %}
