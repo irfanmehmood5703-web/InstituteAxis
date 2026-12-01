@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('automatic-reports.css')}}"><script src="{{asset_url('automatic-reports.js')}}" defer></script>{% endblock %}
 {% block content %}
+{% if not timetable_only %}
 <section class="form-card">
 <h1>Automatic Reports &amp; Notifications</h1>
 <p class="muted">Configure owner-only summaries for the existing workspace and Owner App notification inbox. All campuses, Pakistan time (PKT). Reports appear after the chosen time. Scheduled history is recorded when the host worker is enabled; push and SMS delivery are not enabled here. WhatsApp delivery requires an enabled linked provider and explicit consent below.</p>
@@ -16,6 +17,10 @@
 </form></section>
 <section class="form-card"><h2>Available reports</h2>{% for event in events %}<article class="form-card"><strong>{{event.title}}</strong><p>{{event.detail}}</p></article>{% else %}<p>No enabled report is due yet.</p>{% endfor %}</section>
 <section class="form-card"><h2>Scheduled report history</h2><p>{{'Scheduler enabled' if worker else 'Scheduler disabled on host — inbox reports still available on refresh.'}}</p>{% for row in history %}<article><strong>{{row.data.title}}</strong><p>{{row.data.detail}}</p><small>{{row.data.captured}}</small></article>{% else %}<p>No scheduled report captured yet.</p>{% endfor %}</section>
+<section class="form-card"><h2>Teacher timetable &amp; period reminders</h2><p>Manage lecture schedules in Staff Management. Existing schedules and reminders are shared with the Teacher App.</p><a class="button" href="{{url_for('automatic_reports.index',view='timetable')}}">Open Lecture Timetable</a></section>
+{% else %}
+<nav class="tab-strip"><a href="{{url_for('ops.register',kind='lecture-rates')}}">Lecture Rates</a><a href="{{url_for('hrm_reports.lecture_delivery')}}">Lecture Delivery</a><a href="{{url_for('ops.register',kind='lecture-register')}}">Lecture Register</a></nav>
+<h1>Lecture Timetable</h1>
 <section class="form-card"><h2>Teacher timetable &amp; period reminders</h2><p>Set Full Class responsibility, individual lectures, or both for the same teacher. Full Class uses existing whole-class assignments. Lectures may be assigned to any configured class within the teacher’s campus access. Timetable entries appear in the Teacher App; lecture reminders appear before their start time.</p>
 <div class="dashboard-grid">
 <div class="form-card"><h3>Full Class (all day)</h3><p class="muted">For the teacher responsible for the whole class. No subject or period time is needed. Choose one or more days. Separate lectures can still be scheduled.</p>
@@ -64,7 +69,10 @@
 </article>
 {% else %}<p>No timetable entries configured.</p>{% endfor %}
 </div></section>
+{% endif %}
+{% if not timetable_only %}
 <section class="form-card"><h2>Scheduled WhatsApp reports</h2><p>Send enabled owner reports to a WhatsApp number controlled by the school owner. Provider submission is not proof of delivery. Charges may apply.</p><p>Status: {{'Enabled by owner' if wa_enabled else 'Disabled'}}</p>
 {% if wa_options %}<form method="post" action="{{url_for('automatic_reports.whatsapp')}}"><input type="hidden" name="_csrf" value="{{record_csrf}}"><input type="hidden" name="version" value="{{wa_version}}"><input type="hidden" name="provider" value="{{wa_options[0].provider}}"><label>Linked sender<select name="device" required>{% for o in wa_options %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label><label>Owner WhatsApp number (international, digits only)<input name="mobile" type="tel" required pattern="[1-9][0-9]{7,14}" placeholder="923001234567"></label><label><input type="checkbox" name="consent" value="yes" required> I control this number and agree to receive school financial and attendance summaries.</label><button name="action" value="enable">Enable scheduled WhatsApp reports</button></form>{% else %}<p>WhatsApp provider is not ready. <a href="{{url_for('whatsapp_settings.manager')}}">Manage WhatsApp</a>. No messages are sent until an integration is linked and enabled.</p>{% endif %}
 {% if wa_enabled %}<form method="post" action="{{url_for('automatic_reports.whatsapp')}}"><input type="hidden" name="_csrf" value="{{record_csrf}}"><input type="hidden" name="version" value="{{wa_version}}"><button name="action" value="disable">Disable WhatsApp reports</button></form>{% endif %}</section>
+{% endif %}
 {% endblock %}
