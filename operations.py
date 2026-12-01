@@ -558,6 +558,11 @@ def configure_operations(app, db, Student, Employee):
                 if kind=='fee-plans' and not 1<=int(data['due_day'])<=28: raise ValueError('Due day must be between 1 and 28 for this pre-test build.')
                 if kind=='auto-reminders' and not 1<=int(data['day'])<=31:raise ValueError('Reminder day must be 1–31.')
                 if kind=='advances' and (money(data['amount'])==0 or money(data['return_amount'])==0 or money(data['return_amount'])>money(data['amount'])): raise ValueError('Monthly return must be positive and no greater than the advance.')
+                if kind=='lecture-rates':
+                    start=data['starts']
+                    start_day=day(start+'-01' if len(start)==7 else start)
+                    if data.get('ends') and day(data['ends'])<start_day:raise ValueError('Effective To Date must be on or after Effective From Date.')
+                    if not money(data['amount']):raise ValueError('Enter a positive amount per lecture.')
                 if kind=='increments' and not money(data['amount']):raise ValueError('Enter a positive manual salary increment amount.')
                 if kind=='increments':
                     token=request.form.get('increment_token','')
@@ -1924,8 +1929,13 @@ def configure_operations(app, db, Student, Employee):
 
     def lecture_amount(entry,month_value):
         if entry.data.get('rate_override'): return money(entry.data['rate_override'])*int(entry.data['lectures'])
-        rates=[r for r in Workflow.query.filter_by(kind='lecture-rates',status='Active').all() if r.data['employee_id']==entry.data['employee_id'] and r.data['starts']<=month_value and r.data['status']=='Active' and all(not r.data.get(k) or r.data[k]==entry.data.get(k) for k in ('class_name','section','subject'))]
-        rates.sort(key=lambda r:(sum(bool(r.data.get(k)) for k in ('class_name','section','subject')),r.data['starts'],r.id),reverse=True)
+        # Legacy monthly rates begin on the first day of their saved month.
+        lecture_day=day(entry.data['date'])
+        def rate_start(r):
+            value=r.data['starts']
+            return day(value+'-01' if len(value)==7 else value)
+        rates=[r for r in Workflow.query.filter_by(kind='lecture-rates',status='Active').all() if str(r.data['employee_id'])==str(entry.data['employee_id']) and r.data['status']=='Active' and all(not r.data.get(k) or r.data[k]==entry.data.get(k) for k in ('class_name','section','subject')) and rate_start(r)<=lecture_day and (not r.data.get('ends') or lecture_day<=day(r.data['ends']))]
+        rates.sort(key=lambda r:(sum(bool(r.data.get(k)) for k in ('class_name','section','subject')),rate_start(r),r.id),reverse=True)
         if not rates: raise ValueError('No matching lecture rate for a selected approved lecture.')
         return money(rates[0].data['amount'])*int(entry.data['lectures'])
 
