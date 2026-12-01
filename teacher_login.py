@@ -34,7 +34,13 @@ def configure_teacher_login(app,db,Employee):
             if not re.fullmatch(r'[A-Za-z0-9_-]{43}',token):abort(403,'This school sign-in link is invalid or expired.')
             app.extensions['admission_capacity']['lock']();link=db.session.get(Link,hashlib.sha256(token.encode()).hexdigest())
             staff=app.extensions['staff_access_helpers']['resolve'](link.staff_id,link.version) if link else None
-            if not link or link.used or link.expires<time.time() or not staff or staff.data.get('role')!='Teacher':abort(403,'This sign-in link expired, was used or was revoked. Ask the school for a new QR.')
+            reason=('not_found' if not link else 'used_or_revoked' if link.used else 'expired' if link.expires<time.time() else 'account_changed_or_inactive' if not staff or staff.data.get('role')!='Teacher' else '')
+            if reason:
+                # Diagnostic reasons only: never log credentials or digests.
+                app.logger.warning('Teacher QR sign-in rejected: %s',reason)
+                response=app.make_response((render_template('teacher_signin.html',title='Teacher QR sign-in',school_name=name,school_code=code.upper(),login_error='This sign-in link expired, was used or was revoked. Ask the school for a new QR.'),403))
+                response.headers['Cache-Control']='no-store'
+                return response
             sid,version=staff.id,staff.version;link.used=True;db.session.commit();session.clear();session.update(staff_id=sid,staff_version=version,institute_id=school_id,signed_in_at=time.time(),record_csrf=secrets.token_urlsafe(32));return redirect(url_for('teacher_app.home'))
         response=app.make_response(render_template('teacher_signin.html',title='Teacher QR sign-in',school_name=name,school_code=code.upper()));response.headers['Cache-Control']='no-store';return response
     app.extensions['teacher_login_helpers']=dict(issue=issue)
