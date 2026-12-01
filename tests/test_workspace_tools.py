@@ -1,12 +1,13 @@
 """Private schools, real human support, authorised notices and bounded assistant."""
 import hashlib,hmac,io,json,re,secrets,time,unittest,wave
-from datetime import datetime
+from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
 from flask import g
 from werkzeug.security import generate_password_hash
 import test_messaging as messaging_tests
 from app import app,db,Student
+from school_clock import school_today
 import urllib.request
 
 class WorkspaceToolsTests(unittest.TestCase):
@@ -156,6 +157,56 @@ class WorkspaceToolsTests(unittest.TestCase):
                 row=db.session.get(S['ticket'],tid)
                 self.assertEqual(self.post(path+'/resolution',dict(version=str(row.version),resolution=action)).status_code,302)
                 self.assertEqual(db.session.get(S['ticket'],tid).status,state)
+            today=school_today()
+            def receipts(amount,second=False):
+                if second:
+                    db.session.add(Student(id=1,admission_no='OTHER',name='Other school pupil',class_name='One',status='Active'))
+                    db.session.flush()
+                bill=self.ops['bill'](student_id=1,month=today.strftime('%Y-%m'),due=today,lines=[{'amount':9999999}])
+                db.session.add(bill)
+                db.session.flush()
+                for value,day,voided in [(amount,today,False),(999999,today,True),(75000,today-timedelta(days=1),False)]:
+                    db.session.add(self.ops['receipt'](student_id=1,bill_id=bill.id,amount=value,discount=2500,
+                        day=day,voided=voided,account='Cash',token=secrets.token_urlsafe(12)))
+                if not second:
+                    detail=self.rm['student'].query.filter_by(student_id=1).one()
+                    detail.data={**detail.data,'admission_date':str(today)}
+            self.tenant(lambda:receipts(125050))
+            other=self.H['provision']('MSG-TWO','Other fictional institute','other@example.invalid',self.password).id
+            self.tenant(lambda:receipts(8888800,second=True),other)
+            question='آج کتنی فیس آئی ہے؟'
+            def latest_answer():
+                return json.loads(send.call_args.args[0].data)['text']['body']
+            self.assertEqual(webhook('reports-off',question).status_code,200)
+            self.assertNotIn('1,250.50',latest_answer())
+            self.assertEqual(self.post('/workspace/support/whatsapp-link',{'action':'reports-enable'}).status_code,302)
+            self.assertEqual(webhook('fee-today',question).status_code,200)
+            body=latest_answer()
+            for value in ('1,250.50','25.00',str(today),'daily-fees'):
+                self.assertIn(value,body)
+            for value in ('88,888','9,999','750.00','Fictional child','Other school pupil'):
+                self.assertNotIn(value,body)
+            after=send.call_count
+            self.assertEqual(webhook('fee-today',question).status_code,200)
+            self.assertEqual(send.call_count,after)
+            self.assertEqual(webhook('fee-yesterday','fees received yesterday').status_code,200)
+            self.assertIn('750.00',latest_answer())
+            self.assertEqual(webhook('admissions-today','آج کوئی داخلہ ہوا؟').status_code,200)
+            self.assertIn('کل داخلے: 1',latest_answer())
+            self.assertEqual(webhook('report-link','Individual Attendance Report').status_code,200)
+            self.assertIn('/owner-app/whatsapp-report/individual-attendance',latest_answer())
+            href=body.split('https://schoolflow-phase1.onrender.com')[-1]
+            self.assertTrue(self.c.get(href).location.startswith('/workspace/reports/fees/daily-fees?'))
+            guest=app.test_client()
+            self.assertEqual(guest.get(href).location,'/auth/institute')
+            self.assertEqual(guest.get('/auth/institute').status_code,200)
+            self.assertEqual(self.post('/auth/institute',{'code':'MSG-ONE'},guest).status_code,302)
+            login=self.post('/auth/login',{'email':'owner@example.invalid','password':self.password},guest)
+            self.assertEqual(login.location,href)
+            self.assertTrue(guest.get(href).location.startswith('/workspace/reports/fees/daily-fees?'))
+            self.assertEqual(self.post('/workspace/support/whatsapp-link',{'action':'reports-disable'}).status_code,302)
+            self.assertEqual(webhook('after-off',question).status_code,200)
+            self.assertNotIn('1,250.50',latest_answer())
             self.assertEqual(self.post('/workspace/support/whatsapp-link',{'action':'disconnect'}).status_code,302)
             self.assertEqual(webhook('after-unlink','Another question').status_code,200)
             self.assertEqual(S['reply'].query.count(),3)

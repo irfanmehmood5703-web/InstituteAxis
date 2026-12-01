@@ -7,6 +7,7 @@ from datetime import datetime,timedelta
 from collections import Counter
 import re,hashlib,json
 from flask import Blueprint,abort,flash,g,redirect,render_template,request,session,url_for
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from school_clock import SCHOOL_TIMEZONE
@@ -41,11 +42,23 @@ def configure_automatic_reports(app,db,Student,Employee):
         row=db.session.get(Setting,KEY)
         data=row.data if row else {}
         return row,{k:{'enabled':not row and k=='fee-received','frequency':f,'time':t,**data.get(k,{})} for k,_,f,t in REPORTS}
+    def fee_totals(start,end):
+        receipt=ops['receipt']
+        return db.session.query(
+            func.coalesce(func.sum(receipt.amount),0),func.coalesce(func.sum(receipt.discount),0),
+            func.count(receipt.id),
+        ).filter(receipt.voided.is_(False),receipt.day.between(start,end)).one()
+    def admission_count(start,end):
+        detail=app.extensions['record_models']['student']
+        admitted=detail.data['admission_date'].as_string()
+        return db.session.query(func.count(Student.id)).join(detail,detail.student_id==Student.id).filter(
+            admitted.between(str(start),str(end)),Student.status!='Waiting',
+        ).scalar()
     def summary(key,start,end):
-        Bill=ops['bill'];Receipt=ops['receipt'];Daily=ops['daily'];Salary=ops['salary']
+        Bill=ops['bill'];Daily=ops['daily'];Salary=ops['salary']
         if key=='fee-received':
-            rows=Receipt.query.filter(Receipt.voided==False,Receipt.day>=start,Receipt.day<=end).all()
-            return ('No fee received · ' if not any(r.amount>0 for r in rows) else '')+'Received '+money(sum(r.amount for r in rows))+' · Discounts '+money(sum(r.discount for r in rows))+' · '+str(len(rows))+' receipts'
+            amount,discount,count=fee_totals(start,end)
+            return ('No fee received · ' if not amount else '')+'Received '+money(amount)+' · Discounts '+money(discount)+' · '+str(count)+' receipts'
         if key=='fee-forecast':
             # Use exactly the automatic generation rules and effective dated
             # assigned plans; never generate a bill or claim arrears here.
@@ -528,5 +541,5 @@ def configure_automatic_reports(app,db,Student,Employee):
     def private(response):
         response.headers['Cache-Control']='no-store';return response
     app.extensions['automatic_report_events']=events
-    app.extensions['automatic_report_helpers']=dict(capture=capture,tick_all=tick_all,teacher_periods=teacher_periods,teacher_timetable=teacher_timetable,teacher_lecture_alerts=teacher_lecture_alerts,wa_send=wa_send)
+    app.extensions['automatic_report_helpers']=dict(capture=capture,tick_all=tick_all,summary=summary,fee_totals=fee_totals,admission_count=admission_count,teacher_periods=teacher_periods,teacher_timetable=teacher_timetable,teacher_lecture_alerts=teacher_lecture_alerts,wa_send=wa_send)
     app.register_blueprint(bp)

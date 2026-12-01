@@ -6,11 +6,15 @@ import os
 import re
 import secrets
 import time
+from datetime import datetime
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, session, url_for
+
+from school_clock import SCHOOL_TIMEZONE
+from whatsapp_reports import answer, select_report
 
 
 PHONE = re.compile(r'[1-9][0-9]{7,14}')
@@ -54,6 +58,27 @@ def configure_support_whatsapp(app, db):
         owner_id = db.Column(db.Integer, nullable=False)
         connection = db.Column(db.String(24), nullable=False)
 
+    class ReportConsent(db.Model):
+        __bind_key__ = bind
+        __tablename__ = 'support_whatsapp_report_consent'
+        __table_args__ = control
+        owner_id = db.Column(db.Integer, primary_key=True)
+        connection = db.Column(db.String(24), nullable=False)
+
+    class ReportRequest(db.Model):
+        __bind_key__ = bind
+        __tablename__ = 'support_whatsapp_report_request'
+        __table_args__ = control
+        nonce = db.Column(db.String(64), primary_key=True)
+        owner_id = db.Column(db.Integer, nullable=False, index=True)
+        created = db.Column(db.Float, nullable=False)
+
+    def report_enabled(row):
+        if not row:
+            return False
+        consent = db.session.get(ReportConsent, row.owner_id)
+        return bool(consent and consent.connection == row.connection)
+
     def settings():
         names = ('APP_SECRET', 'VERIFY_TOKEN', 'PHONE_NUMBER_ID', 'NUMBER', 'ACCESS_TOKEN', 'GRAPH_VERSION')
         values = {name: app.config.get('SUPPORT_WHATSAPP_' + name, os.getenv('SUPPORT_WHATSAPP_' + name, '')) for name in names}
@@ -83,7 +108,7 @@ def configure_support_whatsapp(app, db):
             return None
         row = valid_link(session['owner_id'])
         return {'phone_suffix': row.phone[-4:] if row else '',
-                'link_url': url_for('support.whatsapp_link')}
+                'link_url': url_for('support.whatsapp_link'), 'reports_enabled': report_enabled(row)}
 
     def owner_action(actor):
         cfg = settings()
@@ -94,7 +119,24 @@ def configure_support_whatsapp(app, db):
         owner_id = session['owner_id']
         row = db.session.get(Link, owner_id)
         action = request.form.get('action')
+        if action in ('reports-enable', 'reports-disable'):
+            if not valid_link(owner_id):
+                abort(409)
+            consent = db.session.get(ReportConsent, owner_id)
+            if action == 'reports-enable':
+                if consent:
+                    consent.connection = row.connection
+                else:
+                    db.session.add(ReportConsent(owner_id=owner_id, connection=row.connection))
+            elif consent:
+                db.session.delete(consent)
+            db.session.commit()
+            flash('WhatsApp report setting saved.', 'success')
+            return redirect(url_for('support.inbox'))
         if action == 'disconnect':
+            consent = db.session.get(ReportConsent, owner_id)
+            if consent:
+                db.session.delete(consent)
             if row:
                 db.session.delete(row)
             db.session.commit()
@@ -122,10 +164,13 @@ def configure_support_whatsapp(app, db):
         return render_template('support_whatsapp_link.html', title='Connect WhatsApp',
                                link_code=instruction, whatsapp_url=whatsapp_url)
 
-    def send_ready(cfg, phone):
-        # A generic notice contains no question, answer, institute code or ticket ID.
+    def send_message(cfg, phone, body=None):
+        # Support notifications carry no ticket contents. Report replies only
+        # contain approved aggregates or a normal authenticated report link.
+        if body is None:
+            body = 'An InstituteAxis Support reply is ready. Open Support on the web or in the Owner App to read it.'
         payload = {'messaging_product': 'whatsapp', 'to': phone, 'type': 'text',
-                   'text': {'body': 'An InstituteAxis Support reply is ready. Open Support on the web or in the Owner App to read it.'}}
+                   'text': {'body': body, 'preview_url': False}}
         url = 'https://graph.facebook.com/' + cfg['GRAPH_VERSION'] + '/' + cfg['PHONE_NUMBER_ID'] + '/messages'
         req = Request(url, data=json.dumps(payload).encode(), method='POST',
                       headers={'Authorization': 'Bearer ' + cfg['ACCESS_TOKEN'], 'Content-Type': 'application/json'})
@@ -134,7 +179,7 @@ def configure_support_whatsapp(app, db):
                 response.read(1024)
         except (URLError, OSError):
             # The in-app reply is already saved. Do not retry a possibly delivered message.
-            app.logger.warning('Could not confirm a WhatsApp Support notification.')
+            app.logger.warning('Could not confirm a WhatsApp delivery.')
 
     def notify_human(ticket_id):
         cfg = settings()
@@ -143,7 +188,20 @@ def configure_support_whatsapp(app, db):
             return
         row = valid_link(source.owner_id)
         if row and row.connection == source.connection and time.time() - row.last_message < SERVICE_WINDOW:
-            send_ready(cfg, row.phone)
+            send_message(cfg, row.phone)
+
+    def requested_report(row, school, nonce, body, choice, received, now):
+        recent = ReportRequest.query.filter_by(owner_id=row.owner_id)
+        recent.filter(ReportRequest.created < now-2*SERVICE_WINDOW).delete(synchronize_session=False)
+        if recent.filter(ReportRequest.created > now-3600).count() >= 30:
+            return None
+        enabled = report_enabled(row)
+        day = datetime.fromtimestamp(received, SCHOOL_TIMEZONE).date()
+        message = answer(app, school.id, body, choice, day) if enabled else (
+            'واٹس ایپ پر رپورٹ وصول کرنے کے لیے اپنے مالک اکاؤنٹ میں مدد والا صفحہ کھولیں اور وہاں واٹس ایپ رپورٹیں فعال کریں۔'
+        )
+        db.session.add(ReportRequest(nonce=nonce, owner_id=row.owner_id, created=now))
+        return row.phone, message, row.connection, enabled
 
     def record_message(message):
         if not isinstance(message, dict) or message.get('type') != 'text':
@@ -182,8 +240,12 @@ def configure_support_whatsapp(app, db):
         if not school or received < row.connected_at:
             return None
         nonce = digest('whatsapp-inbound:' + message_id)
-        if Reply.query.filter_by(nonce=nonce).first():
+        if db.session.get(ReportRequest,nonce) or Reply.query.filter_by(nonce=nonce).first():
             return None
+        choice = select_report(body)
+        if choice:
+            row.last_message = max(row.last_message, min(received, now))
+            return requested_report(row, school, nonce, body, choice, received, now)
         actor = 'owner:' + str(row.owner_id)
         ticket = db.session.get(Ticket, row.ticket_id) if row.ticket_id else None
         new = not ticket or ticket.status == 'Resolved'
@@ -210,7 +272,7 @@ def configure_support_whatsapp(app, db):
                 ticket.status = 'Waiting for School'
                 db.session.add(Reply(ticket_id=ticket.id, sender=GUIDE_ACTOR, label='InstituteAxis Guide',
                                      body=guide, nonce=digest(nonce + ':guide'), fingerprint=digest(guide)))
-                return phone
+                return phone, None, row.connection, False
         return None
 
     @public.route('/whatsapp', methods=['GET', 'POST'])
@@ -252,10 +314,12 @@ def configure_support_whatsapp(app, db):
         if not messages:
             return '', 200
         lock()
-        phones = {phone for message in messages if (phone := record_message(message))}
+        outgoing = [result for message in messages if (result := record_message(message))]
         db.session.commit()
-        for phone in phones:
-            send_ready(cfg, phone)
+        for phone, body, connection, needs_consent in dict.fromkeys(outgoing):
+            row = Link.query.filter_by(phone=phone, connection=connection).first()
+            if row and active_school(row) and (not needs_consent or report_enabled(row)):
+                send_message(cfg, phone, body)
         return '', 200
 
     app.register_blueprint(public)

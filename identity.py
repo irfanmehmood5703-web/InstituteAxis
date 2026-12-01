@@ -243,6 +243,12 @@ def configure_identity(app, db):
                 or time.time() - session.get('signed_in_at', 0) > 8 * 3600
                 or session.get('institute_id') != school.id):
             session.clear()
+            if request.endpoint=='owner_app.whatsapp_report':
+                key=request.view_args.get('key','')
+                if re.fullmatch(r'[a-z0-9-]{1,80}',key):
+                    args={name:request.args[name] for name in ('date_from','date_to')
+                          if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',request.args.get(name,''))}
+                    session['pending_owner_report']={'key':key,**args}
             if request.path.startswith('/api/'):
                 return jsonify(error='Institute sign-in required'), 401
             return redirect(url_for('identity.institute'))
@@ -265,7 +271,10 @@ def configure_identity(app, db):
                 return render_template('identity.html', step='institute', error='Too many attempts. Try again in 15 minutes.'), 429
             code = request.form.get('code', '').strip().upper()[:40]
             school = Institute.query.filter_by(code=code, active=True).first()
+            report=session.get('pending_owner_report')
             session.clear()
+            if report:
+                session['pending_owner_report']=report
             session['record_csrf'] = secrets.token_urlsafe(32)
             if school:
                 session['pending_institute'] = school.id
@@ -295,11 +304,14 @@ def configure_identity(app, db):
             password = request.form.get('password', '')
             valid = check_password_hash(owner.password_hash if owner else dummy_hash, password[:129])
             if owner and valid and len(password) <= 128 and app.extensions.get('mobile_client_helpers',{}).get('role_allowed',lambda role:True)('owner'):
+                report=session.get('pending_owner_report')
                 session.clear()
                 session.permanent = True
                 session.update(owner_id=owner.id, owner_version=owner.version, institute_id=school.id,
                                signed_in_at=time.time(), record_csrf=secrets.token_urlsafe(32))
                 bound=app.extensions.get('mobile_client_helpers',{}).get('binding',lambda:None)()
+                if report:
+                    return redirect(url_for('owner_app.whatsapp_report',**report))
                 return redirect(url_for('owner_app.home') if bound and bound.get('kind')=='owner' else url_for('ops.dashboard'))
             helper=app.extensions.get('staff_access_helpers',{})
             staff=helper.get('authenticate',lambda *args:None)(school,email,password)

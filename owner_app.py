@@ -236,6 +236,26 @@ def configure_owner_app(app,db,Student,Employee):
         return render('home',summaries=data,financial=finance_data,engagement=engagement(),pending=pending,staff=staff,staff_marked=len(marks),staff_unmarked=len(today_staff)-len(marks),invoice=inv)
     @bp.get('/reports')
     def reports():return render('reports',summaries=summaries(),catalog=[*WIDGETS,*[(k,g,l,'') for k,g,l,_,_ in EXTRA_REPORTS]],groups=list(dict.fromkeys(r[1] for r in [*WIDGETS,*EXTRA_REPORTS])),query=request.args.get('q','').strip().casefold())
+    @bp.get('/whatsapp-report/<key>')
+    def whatsapp_report(key):
+        from whatsapp_reports import report_target
+        values=[request.args.get(name,'') for name in ('date_from','date_to')]
+        period=None
+        if any(values):
+            try:
+                if not all(re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',value) for value in values):
+                    raise ValueError()
+                start,end=map(date.fromisoformat,values)
+                if not start<=end<=school_today() or (end-start).days>=366:
+                    raise ValueError()
+                period=start,end
+            except ValueError:
+                abort(422,'Choose a valid report period.')
+        target=report_target(app,key,period)
+        if not target:
+            abort(404)
+        return redirect(target)
+
     @bp.get('/report/<key>')
     def report(key):
         if key not in REPORT_KEYS:abort(404)

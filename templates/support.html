@@ -21,6 +21,13 @@
     <input type="hidden" name="_csrf" value="{{ record_csrf }}">
     {% if whatsapp.phone_suffix %}
     <p>Connected to WhatsApp number ending in {{ whatsapp.phone_suffix }}.</p>
+    <p>Request institute reports from this number. Summary totals arrive in WhatsApp. Detailed reports open after owner sign-in.</p>
+    {% if whatsapp.reports_enabled %}
+    <p>WhatsApp reports are enabled. Send <strong>reports</strong> to get started.</p>
+    <button class="secondary" name="action" value="reports-disable">Turn off WhatsApp reports</button>
+    {% else %}
+    <button class="secondary" name="action" value="reports-enable">Enable WhatsApp reports</button>
+    {% endif %}
     <button class="secondary" name="action" value="disconnect">Disconnect WhatsApp</button>
     {% else %}
     <p>Link your WhatsApp number to keep support questions and replies in this inbox.</p>

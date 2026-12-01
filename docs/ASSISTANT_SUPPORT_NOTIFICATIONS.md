@@ -72,3 +72,13 @@ number to message webhooks at `/webhooks/support/whatsapp` on the live host.
 This is independent of the customer WA Link sender settings. With the
 configuration unset, ordinary web and app support remain available and the
 Cloud API webhook returns 404.
+
+A linked institute owner can separately enable on-demand WhatsApp reports in
+Support. Ask for fee collection, admissions, student or staff attendance,
+income and expenses, payroll, fee dues or forecast for a summary. Collection
+uses saved, non-voided receipts by payment date, with discounts shown separately.
+The reporting day is Pakistan time. Supported periods include today, yesterday,
+this month, last month and ISO dates. Recognized detailed reports open in the
+owner's authenticated workspace. Sending `reports` opens the report catalogue.
+Response payloads contain aggregate figures or a report link. Owner sign-in is
+required before any detailed report can be viewed.
