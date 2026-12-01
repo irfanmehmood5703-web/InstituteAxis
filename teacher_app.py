@@ -96,7 +96,7 @@ def configure_teacher_app(app,db,Student,Employee):
             for prefix in prefixes:
                 if key.startswith(prefix) and key[len(prefix):] not in {str(n) for n in ids}:abort(403,'A student outside this class was submitted.')
     def audit(action,c=None,**values):db.session.add(Audit(action=action,data=dict(staff_id=g.staff_principal.id,employee_id=g.teacher_employee.id,campus=c.data['campus'] if c else '',**values)))
-    def render(view,**values):return render_template('teacher_app.html',view=view,title={'home':'Teacher Home','notice_board':'Notice Board','classes':'My Classes','timetable':'Class Timetable','attendance':'Class Attendance','diary':'Class Diary','materials':'Study Material','marks':'Exam Marks','class_exams':'Award Lists','class_marks':'Class Award List','create_exam':'Create Award List','meetings':'PTM Meetings','profile':'My Profile','error':'Check this form','self':'My Records','staff_attendance':'My Attendance','tool':'Teacher workspace','fee_access_denied':'Fee Defaulters'}.get(view,view.title()),**values)
+    def render(view,**values):return render_template('teacher_app.html',view=view,title={'home':'Teacher Home','notice_board':'Notice Board','classes':'My Classes','timetable':'Class Timetable','lecture_delivery':'Lecture Delivery','attendance':'Class Attendance','diary':'Class Diary','materials':'Study Material','marks':'Exam Marks','class_exams':'Award Lists','class_marks':'Class Award List','create_exam':'Create Award List','meetings':'PTM Meetings','profile':'My Profile','error':'Check this form','self':'My Records','staff_attendance':'My Attendance','tool':'Teacher workspace','fee_access_denied':'Fee Defaulters'}.get(view,view.title()),**values)
     @bp.context_processor
     def context():
         return dict(teacher=g.teacher_employee,teacher_account=g.staff_principal,teacher_today=school_today(),teacher_classes=cohorts(),teacher_periods=app.extensions['automatic_report_helpers']['teacher_periods'](cohorts()) if request.endpoint in ('teacher_app.home','teacher_app.reminders') else [],teacher_can=lambda code,campus:campus in grants(code),teacher_fee_visible=bool(cohorts('fees.view')),teacher_token=secrets.token_urlsafe(32),teacher_study=STUDY,timedelta=timedelta,teacher_own=own_access,teacher_money=lambda n:'Rs '+f'{n/100:,.2f}')
@@ -166,6 +166,69 @@ def configure_teacher_app(app,db,Student,Employee):
                 if key not in groups or not c.data.get('subject'):groups[key]=c
             return render('classes',exam_classes=list(groups.values()))
         return render('classes')
+    def delivery_policy():
+        row=W.query.filter_by(kind='lecture-delivery-policy',status='Active').order_by(W.id.desc()).first()
+        return row.data if row else dict(minutes=45,approval='manual')
+
+    def today_deliveries():
+        now=datetime.now(SCHOOL_TIMEZONE);today=now.date();minute=now.hour*60+now.minute
+        policy=delivery_policy();duration=int(policy.get('minutes',45))
+        marks=Daily.query.filter_by(kind='staff',person_id=g.teacher_employee.id,day=today).all()
+        mark=marks[0] if len(marks)==1 else None
+        present=bool(mark and mark.status in ('Present','Late'))
+        from school_clock import normalize_clock
+        def clock_min(value):
+            try:
+                value=normalize_clock(value)
+                return int(value[:2])*60+int(value[3:]) if value else None
+            except ValueError:return None
+        tin=clock_min(mark.time_in) if mark else None
+        tout=clock_min(mark.time_out) if mark else None
+        rows=W.query.filter_by(kind='lecture-register').filter(W.data['employee_id'].as_string()==str(g.teacher_employee.id),W.data['date'].as_string()==str(today),W.status!='Voided').all()
+        existing={r.data.get('period_id'):r for r in rows if r.data.get('source')=='teacher-app'}
+        manual=any(r.data.get('source')!='teacher-app' for r in rows)
+        holidays=app.extensions['holiday_calendar_helpers']['rows']()
+        result=[]
+        for p in app.extensions['automatic_report_helpers']['teacher_timetable'](cohorts(),include_ids=True):
+            if p['mode']!='lecture' or p['weekday']!=today.weekday():continue
+            if any(h.scope in ('',p['campus']) and (h.data['date'][5:]==today.strftime('%m-%d') if h.data.get('repeats') else h.data['date']==str(today)) for h in holidays):continue
+            start=clock_min(p['time']);end=start+duration
+            saved=existing.get(p['period_id'])
+            campus_ok=employee_details().get('campus')==p['campus']
+            evidence=bool(present and tin is not None and tin<=start and (tout is None or tout>=end) and campus_ok)
+            reason=''
+            if saved:reason='Already submitted'
+            elif g.teacher_employee.status!='Active':reason='Inactive employee'
+            elif not present:reason='Staff attendance must be Present or Late'
+            elif manual:reason='Existing manual or imported lectures: contact administration'
+            elif minute<end or end>=1440:reason='Available after the configured lecture duration'
+            result.append(dict(p,saved=saved,reason=reason,verified=evidence,minutes=duration,end_label=f'{end//60:02d}:{end%60:02d}',policy=policy.get('approval','manual')))
+        return result
+
+    @bp.route('/lecture-delivery',methods=['GET','POST'])
+    def lecture_delivery():
+        rows=today_deliveries()
+        if request.method=='POST':
+            pid=request.form.get('period_id',type=int)
+            p=next((p for p in rows if p['period_id']==pid),None)
+            if not p:abort(403,'Choose a scheduled lecture assigned to you today.')
+            if p['saved']:
+                flash('This lecture has already been submitted.','info')
+                return redirect(url_for('teacher_app.lecture_delivery'))
+            if p['reason']:raise ValueError(p['reason'])
+            if request.form.get('confirm')!='yes':raise ValueError('Confirm that you actually taught this lecture.')
+            # Attendance and schedule are evidence, not proof of teaching.
+            # Explicit owner opt-in is required for automatic approval.
+            state='Approved' if p['policy']=='automatic' and p['verified'] else 'Pending'
+            stamp=datetime.now(SCHOOL_TIMEZONE)
+            row=W(kind='lecture-register',status=state,data=dict(employee_id=str(g.teacher_employee.id),date=str(stamp.date()),campus=p['campus'],class_name=p['class_name'],section=p['section'],subject='' if p['subject']=='Class period' else p['subject'],lectures='1',minutes=str(p['minutes']),rate_override='',note='Teacher confirmed scheduled lecture',consecutive=False,source='teacher-app',period_id=pid,scheduled_time=p['time'],submitted_at=stamp.isoformat(),attendance_verified=p['verified'],approval_mode=p['policy']))
+            db.session.add(row);db.session.flush()
+            audit('Teacher confirmed lecture delivery',lecture_id=row.id,period_id=pid,status=state,attendance_verified=p['verified'])
+            db.session.commit()
+            flash('Lecture submitted. '+('Automatically approved under school policy.' if state=='Approved' else 'Awaiting administration approval.'),'success')
+            return redirect(url_for('teacher_app.lecture_delivery'))
+        return render('lecture_delivery',rows=rows,policy=delivery_policy())
+
     @bp.get('/timetable')
     def timetable():
         periods=app.extensions['automatic_report_helpers']['teacher_timetable'](cohorts())
