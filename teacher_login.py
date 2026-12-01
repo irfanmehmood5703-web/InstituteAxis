@@ -14,11 +14,14 @@ def configure_teacher_login(app,db,Employee):
         used=db.Column(db.Boolean,nullable=False,default=False)
     app.extensions['teacher_login_model']=Link
     def issue(row):
-        if row.data.get('role')!='Teacher' or not row.active or db.session.get(Employee,row.employee_id).status!='Active':abort(403)
+        employee=db.session.get(Employee,row.employee_id)
+        if row.data.get('role')!='Teacher' or not row.active or not employee or employee.status!='Active':abort(403)
+        details=app.extensions['operation_helpers']['details'](employee,'employee') or {}
+        teacher_info=dict(name=employee.name,employee_id=employee.id,campus=details.get('campus') or 'Not assigned')
         for link in Link.query.filter_by(staff_id=row.id,used=False):link.used=True
         token=secrets.token_urlsafe(32);db.session.add(Link(digest=hashlib.sha256(token.encode()).hexdigest(),staff_id=row.id,version=row.version,expires=time.time()+600));db.session.commit()
         url=url_for('teacher_login.enter',code=g.school_identity['code'],_external=True)+'#'+token;stream=io.BytesIO();qrcode.make(url).save(stream,format='PNG')
-        response=app.make_response(render_template('teacher_qr.html',title='Teacher sign-in QR',row=row,credential_url=url,qr=base64.b64encode(stream.getvalue()).decode()));response.headers['Cache-Control']='no-store';return response
+        response=app.make_response(render_template('teacher_qr.html',title='Teacher sign-in QR',row=row,teacher_info=teacher_info,credential_url=url,qr=base64.b64encode(stream.getvalue()).decode()));response.headers['Cache-Control']='no-store';return response
     @bp.route('/<code>',methods=['GET','POST'])
     def enter(code):
         school=School.query.filter_by(code=code.upper(),active=True).first_or_404();bound=app.extensions['mobile_client_helpers']['binding']()
