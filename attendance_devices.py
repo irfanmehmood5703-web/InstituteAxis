@@ -481,6 +481,11 @@ def configure_attendance_devices(app,db,Student,Employee):
         if not force and tickrow and tickrow.data==dict(bucket=bucket,revision=row.version):return 0
         daily={(r.kind,r.person_id):r for r in Daily.query.filter_by(day=day).all()};states={r.daily_id:r for r in Mark.query.join(Daily,Mark.daily_id==Daily.id).filter(Daily.day==day).all()};changes=[]
         known_campuses=set(campuses());notifications=defaultdict(list)
+        # A student joining or being approved today must not be auto-marked absent
+        # for a shift that may have started before enrollment. Manual/QR marks remain available.
+        local_midnight=datetime.combine(day,time.min,tzinfo=TZ).astimezone(timezone.utc).replace(tzinfo=None)
+        Event=rm['event']
+        newly_enrolled={e.owner_id for e in Event.query.filter(Event.owner_kind=='student',Event.action.in_(['Created','Imported','Admission allowed']),Event.created_at>=local_midnight).all()}
         Item=app.extensions['school_settings_models']['item'];prepared=dict(assignments=app.extensions['school_settings_helpers']['config']('hrm:shift-assignment'),templates={str(t.id):t for t in Item.query.filter_by(kind='shift-template').all()},students=defaultdict(list),holidays=app.extensions['holiday_calendar_helpers']['rows']())
         for entry in Item.query.filter_by(kind='student-shift').order_by(Item.name,Item.id).all():prepared['students'][entry.scope].append(entry)
         for kind,Model in [('student',Student),('staff',Employee)]:
@@ -492,6 +497,7 @@ def configure_attendance_devices(app,db,Student,Employee):
             for person in people:
                 info=details.get(person.id,{});campus=info.get('campus','')
                 if campus not in known_campuses or (kind=='student' and [campus,person.class_name] not in config['classes']):continue
+                if kind=='student' and (person.id in newly_enrolled or str(info.get('admission_date') or '')[:10]==day.isoformat()):continue
                 schedule=shift(kind,person,info,day,prepared)
                 if not schedule:continue
                 start,end=schedule;existing=daily.get((kind,person.id));state=states.get(existing.id) if existing else None;status=None
