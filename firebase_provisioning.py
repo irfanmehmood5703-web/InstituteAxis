@@ -128,16 +128,31 @@ class FirebaseManagement:
             if op.get('done'):
                 if op.get('error'):raise ProvisioningError('Firebase registration failed; review before retry')
                 continue
+            # Operation names are opaque and can contain multiple path segments.
+            # Never follow a URL supplied by the API; only poll fixed-host safe paths.
             name=op.get('name','')
-            if not isinstance(name,str) or not re.fullmatch(r'(?:projects/[a-zA-Z0-9-]+/)?operations/[a-zA-Z0-9_.:-]+',name):
-                raise ProvisioningError('Unexpected Firebase operation; recheck registration before retry')
+            safe_name=(isinstance(name,str) and len(name)<=1024 and
+                       re.fullmatch(r'(?:projects/[A-Za-z0-9_-]+/)?operations/[A-Za-z0-9_./:=-]+',name)
+                       and all(part not in ('','.','..') for part in name.split('/')))
+            confirmed=False
             for attempt in range(20):
-                if op.get('done'):
-                    break
                 time.sleep(min(5,1+attempt))
-                op=self.request(name)
-            if not op.get('done') or op.get('error'):
-                raise ProvisioningError('Firebase registration not confirmed; recheck before retry')
+                # Firebase can delete a completed operation before we read it.
+                # The authoritative Android inventory is the success condition.
+                _, visible, outstanding=self.plan(project,school_key)
+                if role in visible:
+                    confirmed=True
+                    break
+                if safe_name and not op.get('done'):
+                    try:
+                        op=self.request(name)
+                    except ProvisioningError as exc:
+                        if str(exc)!='Firebase management HTTP 404':raise
+                        safe_name=False
+                    if op.get('error'):
+                        raise ProvisioningError('Firebase registration failed; review before retry')
+            if not confirmed:
+                raise ProvisioningError('Firebase registration not yet visible; recheck before retry')
         _,matched,missing=self.plan(project,school_key)
         if missing:
             raise ProvisioningError('Firebase registration not yet visible; recheck before retry')
