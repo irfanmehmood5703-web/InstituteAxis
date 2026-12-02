@@ -446,7 +446,16 @@ def configure_student_import(app,db,Student):
                 if any(fk.column.table.name==Student.__table__.name for fk in column.foreign_keys):
                     if db.session.execute(select(column).where(column.in_(ids)).limit(1)).first():raise ValueError('Imported students have linked attendance, financial or document records. Undo is blocked.')
         if rm['file'].query.filter(rm['file'].owner_kind=='student',rm['file'].owner_id.in_(ids)).first():raise ValueError('Imported students have uploaded photos/documents. Undo is blocked.')
-        if ops['daily'].query.filter(ops['daily'].kind=='student',ops['daily'].person_id.in_(ids)).first():raise ValueError('Imported students have attendance. Undo is blocked.')
+        attendance=ops['daily'].query.filter(ops['daily'].kind=='student',ops['daily'].person_id.in_(ids)).order_by(ops['daily'].day.desc()).all()
+        if attendance:
+            pupils={p.id:p for p in Student.query.filter(Student.id.in_(ids)).all()}
+            grouped={}
+            for row in attendance:grouped.setdefault(row.person_id,[]).append(row)
+            blockers=[]
+            for pid,rows in grouped.items():
+                pupil=pupils[pid]
+                blockers.append(dict(name=pupil.name,admission=pupil.admission_no,count=len(rows),dates=', '.join(str(row.day)+' ('+str(row.status)+')' for row in rows[:5]),url=url_for('ops.attendance_report',person_id=pid,**{'from':str(min(row.day for row in rows)),'to':str(max(row.day for row in rows))})))
+            return render_template('operation_error.html',title='Undo blocked: attendance records',error='Attendance exists for these imported students. Review the records before attempting undo again.',attendance_blockers=blockers),422
         if rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),~rm['event'].action.in_(['Imported','Admission allowed'])).first():raise ValueError('Imported students have later edit events. Undo is blocked.')
         rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),rm['event'].action.in_(['Imported','Admission allowed'])).delete(synchronize_session=False)
         P.query.filter(P.student_id.in_(ids)).delete(synchronize_session=False);Details.query.filter(Details.student_id.in_(ids)).delete(synchronize_session=False);Student.query.filter(Student.id.in_(ids)).delete(synchronize_session=False)
