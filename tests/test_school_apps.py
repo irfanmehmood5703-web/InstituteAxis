@@ -70,6 +70,21 @@ class SchoolAppTests(unittest.TestCase):
         response=self.claim();self.assertEqual(response.status_code,200);self.assertEqual(response.json['job']['branding']['name'],'ISF School System')
         self.assertEqual(self.claim().json['job']['id'],response.json['job']['id'])
 
+    def test_firebase_config_is_only_returned_for_its_assigned_school(self):
+        Assignment=app.extensions['firebase_registry']['model']
+        configs={r:{'fixture_role':r} for r in ('parents','teacher','owner','sms')}
+        db.session.add(Assignment(school_key=self.schools[0][1],project_id='fictional-project',state='ready',configs=configs))
+        db.session.commit()
+        self.assertEqual(self.prepare(0).status_code,302)
+        self.assertEqual(self.prepare(1).status_code,302)
+        first=self.claim().json['job']
+        self.assertEqual(first['firebase_configs'],configs)
+        self.assertEqual(first['branding']['firebase_project'],'fictional-project')
+        self.complete(first)
+        second=self.claim().json['job']
+        self.assertNotIn('firebase_configs',second)
+        self.assertNotIn('firebase_project',second['branding'])
+
     def test_qr_release_uses_a_separate_workflow_and_persistent_key(self):
         manifest='/api/mobile-app/update/qr-attendance'
         signing='/api/app-builder/qr-attendance/signing'
@@ -225,7 +240,7 @@ class SchoolAppTests(unittest.TestCase):
         old=self.M['build'].query.one();old.spec={**old.spec,'source_version':30};db.session.commit()
         self.assertEqual(self.worker.post('/api/app-builder/claim',json={},headers=self.headers).status_code,409)
         update=self.claim().json['job'];self.assertEqual(update['sequence'],2)
-        self.assertEqual(update['branding']['source_version'],31)
+        self.assertEqual(update['branding']['source_version'],32)
         self.assertEqual(update['branding']['launcher_labels'],{
             'parents':'Parent App','teacher':'Teacher App','owner':'Owner App','sms':'SMS App','qr':'QR Attendance','face':'Gate App'})
         self.assertEqual(self.claim().json['job']['id'],update['id'])
@@ -235,7 +250,7 @@ class SchoolAppTests(unittest.TestCase):
         completed=self.complete(update)
         published=self.worker.get(update_url).json
         self.assertEqual(published['version_code'],2)
-        self.assertEqual(published['whats_new'],'Shorter app names on your home screen.')
+        self.assertEqual(published['whats_new'],'School notification improvements.')
         self.assertEqual({app['role']:app['label'] for app in completed['artifacts']},{role:label for role,label in update['branding']['launcher_labels'].items() if role!='face'})
         self.assertIsNone(self.claim().json['job'])
         self.assertEqual(self.M['build'].query.count(),2)
