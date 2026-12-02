@@ -171,12 +171,17 @@ def configure_student_import(app,db,Student):
         fields=columns();choices=app.extensions['record_helpers']['choices']()
         keys=['admission_no','name','father','phone','class_name']
         keys += [key for key in ('campus','section','group_name','academic_session','fee_plan') if len(choices.get(key,[]))!=1]
-        keys += [key for key in fields if key.startswith('arrears::')]
+        # Keep the default sheet short; other fee heads can be added explicitly.
+        tuition_keys=[key for key in fields if key.startswith('arrears::') and normalized(fields[key].split(' — ',1)[-1]) in ('tuition','tuitionfee','monthlyfee','monthlytuitionfee','schoolfee','monthlyschoolfee')]
+        keys += tuition_keys[:1]
         sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
         guide=wb.create_sheet('Instructions')
         guide.append(['Enter admission number, student name and configured class. Family contact details can be completed later.'])
         guide.append(['Single configured campus, section, group, session and fee plan are selected automatically.'])
-        guide.append(['Enter only unpaid opening arrears by fee head; leave blank for zero. Historical payments use the separate register.'])
+        guide.append(['Enter unpaid tuition arrears only in the tuition column; leave blank for zero. Historical payments use the separate register.'])
+        guide.append(['Optional: if other unpaid fee heads exist, copy the exact relevant header below into the Students sheet. Do not combine unrelated fee heads.'])
+        for key,label in fields.items():
+            if key.startswith('arrears::') and key not in keys:guide.append([label])
         guide.append(['Use text cells for admission numbers and phone numbers. Review before importing.'])
         for category in ('campus','class_name','section','group_name','academic_session','fee_plan'):
             guide.append([category]+[x[0] for x in choices.get(category,[])])
