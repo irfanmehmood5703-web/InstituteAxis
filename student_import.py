@@ -176,7 +176,7 @@ def configure_student_import(app,db,Student):
         keys += tuition_keys[:1]
         sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
         guide=wb.create_sheet('Instructions')
-        guide.append(['Enter admission number, student name and configured class. Family contact details can be completed later.'])
+        guide.append(['Enter admission number, student name, father name, father/guardian mobile and configured class. Other personal details can be completed later.'])
         guide.append(['Single configured campus, section, group, session and fee plan are selected automatically.'])
         guide.append(['Enter unpaid tuition arrears only in the tuition column; leave blank for zero. Historical payments use the separate register.'])
         guide.append(['Optional: if other unpaid fee heads exist, copy the exact relevant header below into the Students sheet. Do not combine unrelated fee heads.'])
@@ -295,7 +295,7 @@ def configure_student_import(app,db,Student):
             form=MultiDict(data);form.setlist('subjects',[s.strip() for s in data.get('subjects','').split('|') if s.strip()])
             validated,problems=app.extensions['record_helpers']['validate']('student',None,form,known=known)
             # Migration may leave personal/family details incomplete; supplied values still validate.
-            for key in ('gender','father','father_cnic','phone'):
+            for key in ('gender','father_cnic'):
                 if not data.get(key):
                     problems.pop(key,None)
                     validated.setdefault(key,'')
