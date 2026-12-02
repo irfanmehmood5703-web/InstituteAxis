@@ -177,6 +177,8 @@ from sms_gateway import configure_sms_gateway
 configure_sms_gateway(app,db,Student)
 from school_apps import configure_school_apps
 configure_school_apps(app,db)
+from firebase_connection import start_connection_check
+start_connection_check(app)
 from general_tools import configure_general_tools
 configure_general_tools(app,db,Student,Employee)
 
