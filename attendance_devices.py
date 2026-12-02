@@ -16,7 +16,7 @@ from sqlalchemy.types import DateTime, TypeDecorator
 
 TZ=ZoneInfo('Asia/Karachi')
 CHANNELS=('android','branded','whatsapp','none')
-DEFAULTS=dict(student_channel='android',student_only_absent=True,student_absent=60,student_late=30,staff_channel='android',staff_only_absent=False,staff_absent=0,staff_late=0,teacher_notification=False,auto_staff_absent=False,auto_staff_short=False,early_short=False,early_minutes=0,classes=[],auto_absent_sms_queue=False)
+DEFAULTS=dict(student_absent_mode='relative',student_absent_time='10:00',student_channel='android',student_only_absent=True,student_absent=60,student_late=30,staff_channel='android',staff_only_absent=False,staff_absent=0,staff_late=0,teacher_notification=False,auto_staff_absent=False,auto_staff_short=False,early_short=False,early_minutes=0,classes=[],auto_absent_sms_queue=False)
 API_ENDPOINTS=('attendance_devices.heartbeat','attendance_devices.ingest','attendance_devices.identity_card')
 BROWSER_ENDPOINT='attendance_devices.scanner_connection'
 QR_COOKIE='sf_qr_pair'
@@ -151,6 +151,11 @@ def configure_attendance_devices(app,db,Student,Employee):
                 if not value.isdigit() or int(value)>1440:raise ValueError('Timing limits must be between 0 and 1,440 minutes.')
                 result[prefix+'_'+key]=int(value)
             if result[prefix+'_late']>result[prefix+'_absent']:raise ValueError('Mark Late After cannot exceed Mark Absent After.')
+        result['student_absent_mode']=request.form.get('student_absent_mode',cfg()[1]['student_absent_mode'])
+        result['student_absent_time']=request.form.get('student_absent_time',cfg()[1]['student_absent_time'])
+        if result['student_absent_mode'] not in ('relative','fixed'):raise ValueError('Choose a valid student absence timing mode.')
+        if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',result['student_absent_time']):raise ValueError('Choose a valid automatic absence time.')
+        if result['student_absent_mode']=='fixed' and not '06:00'<=result['student_absent_time']<'21:00':raise ValueError('Choose a time between 06:00 and 20:59.')
         for key in ('teacher_notification','auto_staff_absent','auto_staff_short','early_short'):result[key]=request.form.get(key)=='1'
         raw=request.form.get('early_minutes','0')
         if not raw.isdigit() or int(raw)>1440:raise ValueError('Early leaving allowance must be 0–1,440 minutes.')
@@ -501,7 +506,10 @@ def configure_attendance_devices(app,db,Student,Employee):
                 schedule=shift(kind,person,info,day,prepared)
                 if not schedule:continue
                 start,end=schedule;existing=daily.get((kind,person.id));state=states.get(existing.id) if existing else None;status=None
-                if not existing and (kind=='student' or config['auto_staff_absent']) and current>=start+timedelta(minutes=config[('student' if kind=='student' else 'staff')+'_absent']):status='Absent'
+                cutoff=start+timedelta(minutes=config[('student' if kind=='student' else 'staff')+'_absent'])
+                if kind=='student' and config['student_absent_mode']=='fixed':
+                    cutoff=max(start,datetime.combine(day,time.fromisoformat(config['student_absent_time']),TZ))
+                if not existing and (kind=='student' or config['auto_staff_absent']) and current>=cutoff:status='Absent'
                 elif kind=='staff' and config['auto_staff_short'] and existing and state and state.origin=='device' and state.first_in and not state.first_out and existing.status in ('Present','Late') and end and current>=end+timedelta(minutes=config['staff_absent']):status='Short Leave'
                 if not status or not app.extensions['attendance_control_helpers']['allowed'](kind,status):continue
                 before={'status':existing.status,'time_in':existing.time_in,'time_out':existing.time_out} if existing else {}
