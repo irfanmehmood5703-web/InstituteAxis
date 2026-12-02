@@ -9,6 +9,7 @@ import json
 import re
 import time
 from urllib.parse import urlencode, quote
+from pathlib import Path
 from urllib.error import HTTPError
 from firebase_connection import SECRET, TOKEN_URL, _json_request
 import jwt
@@ -31,7 +32,7 @@ def package_names(school_key):
 
 class FirebaseManagement:
     def __init__(self, credential_path=SECRET, *, write=False):
-        self.path = credential_path
+        self.path = Path(credential_path)
         self.write = write
         self.token = None
         self.expires = 0
@@ -119,7 +120,14 @@ class FirebaseManagement:
             raise ProvisioningError('Firebase write access not enabled')
         packages,matched,missing=self.plan(project,school_key)
         for role in missing:
+            # Re-read immediately before each creation; retrying never blindly creates a duplicate.
+            _, existing, still_missing=self.plan(project,school_key)
+            if role not in still_missing:
+                continue
             op=self.request('projects/'+project+'/androidApps',{'packageName':packages[role],'displayName':'InstituteAxis '+role})
+            if op.get('done'):
+                if op.get('error'):raise ProvisioningError('Firebase registration failed; review before retry')
+                continue
             name=op.get('name','')
             if not isinstance(name,str) or not re.fullmatch(r'(?:projects/[a-zA-Z0-9-]+/)?operations/[a-zA-Z0-9_.:-]+',name):
                 raise ProvisioningError('Unexpected Firebase operation; recheck registration before retry')
@@ -136,7 +144,7 @@ class FirebaseManagement:
         configs={}
         for role,app in matched.items():
             app_id=app.get('appId','')
-            if not isinstance(app_id,str) or not re.fullmatch(r'1:[0-9]+:android:[a-fA-F0-9]+',app_id):
+            if not isinstance(app_id,str) or not 1<=len(app_id)<=200 or not re.fullmatch(r'[A-Za-z0-9_.:-]+',app_id):
                 raise ProvisioningError('Invalid Firebase app ID')
             data=self.request('projects/'+project+'/androidApps/'+quote(app_id,safe=':')+'/config')
             try:
