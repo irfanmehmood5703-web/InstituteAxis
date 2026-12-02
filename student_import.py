@@ -177,7 +177,7 @@ def configure_student_import(app,db,Student):
         sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
         guide=wb.create_sheet('Instructions')
         guide.append(['Enter admission number, student name, father name, father/guardian mobile and configured class. Other personal details can be completed later.'])
-        guide.append(['Single configured campus, section, group, session and fee plan are selected automatically.'])
+        guide.append(['Single configured campus, section, group and session are selected automatically. Blank fee plan uses the unique saved schedule for the campus and class.'])
         guide.append(['Enter unpaid tuition arrears only in the tuition column; leave blank for zero. Historical payments use the separate register.'])
         guide.append(['Optional: if other unpaid fee heads exist, copy the exact relevant header below into the Students sheet. Do not combine unrelated fee heads.'])
         for key,label in fields.items():
@@ -288,6 +288,14 @@ def configure_student_import(app,db,Student):
                 if not data.get(key):data[key]=value
             for key,category in [('campus','campus'),('class_name','class_name'),('section','section'),('group_name','group_name'),('academic_session','academic_session'),('fee_plan','fee_plan')]:
                 if not data.get(key) and len(choices.get(category,[]))==1:data[key]=choices[category][0][0]
+            # Resolve blank fee plans from saved schedules for this exact campus/class.
+            if not input_data.get('fee_plan'):
+                allowed={v[0] for v in choices.get('fee_plan',[])}
+                matches=sorted({name for campus,cls,name in schedules if campus==data.get('campus') and cls==data.get('class_name') and name in allowed})
+                if len(matches)==1:data['fee_plan']=matches[0]
+                elif len(matches)>1:
+                    data['fee_plan']=''
+                    errors.setdefault(i,[]).append('Multiple saved fee plans match this campus and class. Select the intended Fee Plan in the review.')
             data['family_mode']='existing' if number in families else 'new';data['family_id']=str(families[number].id) if number in families else ''
             data['admission_no']=data.get('admission_no') or 'IMP-'+batch.id[:12]+'-'+str(i+1)
             if data['admission_no'] in admissions:errors.setdefault(i,[]).append('Duplicate admission number in this sheet.')
