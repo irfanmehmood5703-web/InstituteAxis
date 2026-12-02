@@ -6,6 +6,11 @@ def school=schoolFile ? new JsonSlurper().parse(new File(schoolFile),'UTF-8') : 
 if (school && (!(school.school_key ==~ /[0-9a-f]{32}/) || !(school.code ==~ /[A-Z0-9][A-Z0-9-]{2,39}/) || school.name.size()<1 || school.name.size()>80)) throw new GradleException('Invalid school branding')
 def resourceText={ value -> '"'+value.replace('\\','\\\\').replace('"','\\"').replace("'","\\'")+'"' }
 
+def firebaseFile=providers.gradleProperty('schoolFirebaseFile').orNull
+def firebaseConfigs=firebaseFile ? new JsonSlurper().parse(new File(firebaseFile),'UTF-8') : [:]
+if (school?.firebase_project && firebaseConfigs.keySet()!=(['parents','teacher','owner','sms'] as Set)) throw new GradleException('Missing school Firebase configuration')
+if (!school?.firebase_project && !firebaseConfigs.isEmpty()) throw new GradleException('Unexpected Firebase configuration')
+
 android {
     namespace 'com.schoolflow.clients'
     compileSdk 35
@@ -15,6 +20,7 @@ android {
     defaultConfig {
         buildConfigField 'String','INSTITUTE_CODE',school ? '"'+school.code+'"' : '""'
         buildConfigField 'String','SCHOOL_SCOPE',school ? '"'+school.school_key+'"' : '""'
+        buildConfigField 'boolean','FCM_ENABLED','false'
         manifestPlaceholders=[launcherIcon:school ? '@mipmap/school_launcher' : '@drawable/instituteaxis_icon', launcherLabel:'@string/app_name']
         if(school){ versionCode (school.sequence as int); versionName '0.3-school-test.'+school.sequence }
     }
@@ -44,6 +50,22 @@ android {
         def names=[parents:'Parents',teacher:'Teacher',owner:'Owner',sms:'SMS',qr:'QR Attendance']
         flavor.applicationId='com.schoolflow.schools.s'+school.school_key+'.'+flavor.name
         flavor.resValue 'string','app_name',resourceText(school.name+' '+names[flavor.name])
+        def cfg=firebaseConfigs[flavor.name]
+        if(cfg){
+            def pkg=flavor.applicationId+'.test'
+            def clients=cfg.client.findAll { it.client_info.android_client_info.package_name==pkg }
+            if(cfg.project_info.project_id!=school.firebase_project || clients.size()!=1) throw new GradleException('Firebase package mismatch')
+            def client=clients[0]
+            def appId=client.client_info.mobilesdk_app_id
+            def sender=cfg.project_info.project_number.toString()
+            def apiKey=client.api_key[0].current_key
+            if(!(appId ==~ /1:[0-9]+:android:[a-zA-Z0-9]+/) || !(sender ==~ /[0-9]+/) || !(apiKey ==~ /[A-Za-z0-9_-]{20,100}/)) throw new GradleException('Invalid Firebase client configuration')
+            flavor.buildConfigField 'boolean','FCM_ENABLED','true'
+            flavor.resValue 'string','google_app_id',appId
+            flavor.resValue 'string','gcm_defaultSenderId',sender
+            flavor.resValue 'string','google_api_key',apiKey
+            flavor.resValue 'string','project_id',school.firebase_project
+        }
         def label=school.launcher_labels?.get(flavor.name)
         if (label) {
             flavor.resValue 'string','launcher_name',resourceText(label)
@@ -56,6 +78,7 @@ android {
     lint { abortOnError true }
 }
 dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
     testImplementation 'junit:junit:4.13.2'
     qrImplementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     // ZXing's camera permission code uses AndroidX Core at runtime.
