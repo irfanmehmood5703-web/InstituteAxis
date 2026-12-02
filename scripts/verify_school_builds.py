@@ -23,6 +23,15 @@ def verify():
         with app.app_context():
             for code,name,color in [('ISF-BUILD-QA','ISF School System','#176b4a'),('SADIA-BUILD-QA','Sadia School','#365f9c')]:
                 school=app.extensions['identity_helpers']['provision'](code,name,'build@example.invalid',password);ids.append(school.id)
+                if code=='ISF-BUILD-QA':
+                    # Fictional Firebase client config exercises the real Android SDK build.
+                    # No credentials, network registration or live messages in CI.
+                    configs={}
+                    for idx,role in enumerate(('parents','teacher','owner','sms')):
+                        package='com.schoolflow.schools.s'+school.storage_key+'.'+role+'.test'
+                        configs[role]={'project_info':{'project_id':'fictional-build-project','project_number':'123456789012'},'client':[{'client_info':{'mobilesdk_app_id':'1:123456789012:android:'+str(idx+1)*24,'android_client_info':{'package_name':package}},'api_key':[{'current_key':'AIza'+'X'*35}]}]}
+                    Assignment=app.extensions['firebase_registry']['model']
+                    db.session.add(Assignment(school_key=school.storage_key,project_id='fictional-build-project',state='ready',configs=configs));db.session.commit()
                 from flask import g
                 with app.test_request_context('/'):
                     g.institute_engine=app.extensions['identity_helpers']['engine'](school.id);profile=db.session.get(app.extensions['institute_setup_models']['profile'],1)
