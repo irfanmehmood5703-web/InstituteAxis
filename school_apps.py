@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from app_builder_auth import authenticate_builder,QR_WORKFLOW,REPOSITORY
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-SOURCE_VERSION=31
+SOURCE_VERSION=32
 LAUNCHER_LABELS={
     'parents': 'Parent App',
     'teacher': 'Teacher App',
@@ -24,7 +24,7 @@ LAUNCHER_LABELS={
 }
 ROLES={'parents':'Parents','teacher':'Teacher','owner':'Owner','sms':'SMS','qr':'QR Attendance','face':'Face Attendance'}
 API_ENDPOINTS={'school_apps.claim','school_apps.signing','school_apps.complete','school_apps.fail'}
-MAX_APK=2*1024*1024
+MAX_APK=12*1024*1024
 MAX_FACE_APK=170*1024*1024
 APK_MIME='application/vnd.android.package-archive'
 UPDATE_TICKET_MAX_AGE=30*60
@@ -168,6 +168,11 @@ def configure_school_apps(app,db):
         name=display_name((row.data.get('display_name') if row else '') or ' '.join(str((profile.data.get('name') if profile else '') or school.name).split())[:80])
         logo=bytes(profile.logo) if profile and profile.logo_mime and profile.logo else b''
         spec=dict(name=name,code=school.code,school_key=school.storage_key,logo_sha256=hashlib.sha256(logo).hexdigest(),source_version=SOURCE_VERSION,launcher_labels=LAUNCHER_LABELS)
+        registry=app.extensions.get('firebase_registry',{})
+        assignment=registry['ready'](school.storage_key) if registry else None
+        if assignment:
+            spec['firebase_project']=assignment.project_id
+            spec['firebase_revision']=hashlib.sha256(json.dumps(assignment.configs,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         if face_storage():spec['face_storage']=True
         fingerprint=hashlib.sha256(json.dumps(spec,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         return spec,logo,fingerprint,row
@@ -316,14 +321,14 @@ def configure_school_apps(app,db):
             return jsonify(available=False),200,{'Cache-Control':'private, no-store'}
         ticket=update_ticket().dumps([scope,role,build.sequence])
         link='https://schoolflow-phase1.onrender.com'+url_for('school_apps.mobile_update_download',ticket=ticket,role=role)
-        whats_new='Shorter app names on your home screen.' if build.spec.get('source_version',1)>=31 else 'InstituteAxis app improvements.'
+        whats_new='School notification improvements.' if build.spec.get('source_version',1)>=32 else 'InstituteAxis app improvements.'
         response=jsonify(available=True,version_code=build.sequence,version_name="0.3-school-test."+str(build.sequence),
                          whats_new=whats_new,minimum_supported_version_code=max(0,int(os.environ.get("SCHOOLFLOW_MIN_ANDROID_VERSION_CODE","0"))),
                          sha256=file.sha256,url=link)
         response.headers['Cache-Control']='private, no-store'
         return response
     def payload():
-        if len(request.get_data(cache=True))>14*1024*1024:abort(413)
+        if len(request.get_data(cache=True))>80*1024*1024:abort(413)
         data=request.get_json(silent=True)
         if not isinstance(data,dict):raise ValueError('Use a JSON object.')
         return data
@@ -342,7 +347,11 @@ def configure_school_apps(app,db):
         latest=db.session.query(Build.school_key,db.func.max(Build.sequence)).group_by(Build.school_key).all()
         for school_key,sequence in latest:
             previous=Build.query.filter_by(school_key=school_key,sequence=sequence).one()
-            upgrade=previous.state=='ready' and (previous.spec.get('source_version',1)<SOURCE_VERSION or bool(previous.spec.get('face_storage'))!=bool(face_storage()))
+            registry=app.extensions.get('firebase_registry',{})
+            assignment=registry['ready'](school_key) if registry else None
+            revision=hashlib.sha256(json.dumps(assignment.configs,sort_keys=True,separators=(',',':')).encode()).hexdigest() if assignment else None
+            firebase_upgrade=bool(assignment and previous.spec.get('firebase_revision')!=revision)
+            upgrade=previous.state=='ready' and (previous.spec.get('source_version',1)<SOURCE_VERSION or bool(previous.spec.get('face_storage'))!=bool(face_storage()) or firebase_upgrade)
             recover=(previous.state=='failed' and previous.attempts==1
                      and previous.error==BUILD_FAILED and previous.spec.get('source_version')==SOURCE_VERSION)
             if not upgrade and not recover:continue
@@ -378,6 +387,12 @@ def configure_school_apps(app,db):
             key=Signing(school_key=row.school_key,encrypted=cipher().encrypt(json.dumps(dict(password=secrets.token_urlsafe(32),keystore='')).encode()));db.session.add(key)
         private=json.loads(cipher().decrypt(key.encrypted))
         job=dict(id=row.id,sequence=row.sequence,branding=row.spec,logo=base64.b64encode(row.logo or b'').decode(),signing=private)
+        if row.spec.get('firebase_project'):
+            registry=app.extensions.get('firebase_registry',{})
+            assignment=registry['ready'](row.school_key) if registry else None
+            if not assignment or assignment.project_id!=row.spec['firebase_project'] or hashlib.sha256(json.dumps(assignment.configs,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=row.spec.get('firebase_revision'):
+                abort(409,'Firebase assignment changed; review this build before retrying.')
+            job['firebase_configs']=assignment.configs
         db.session.commit();return jsonify(job=job)
     @bp.put('/api/app-builder/<bid>/signing')
     def signing(bid):
