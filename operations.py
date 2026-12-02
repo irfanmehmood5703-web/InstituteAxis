@@ -1121,7 +1121,10 @@ def configure_operations(app, db, Student, Employee):
                 if request.form.get('original_'+key)!=r['status']:raise ValueError('Attendance changed since loading. Reload before editing.')
                 if action=='delete':
                     if not record:raise ValueError('No saved attendance to delete.')
-                    if r['mark'] or record.time_in or record.time_out:raise ValueError('Device-linked or timed attendance cannot be deleted here. Correct its status instead to retain scan history.')
+                    mark=r['mark']
+                    if record.time_in or record.time_out or (mark and (mark.origin!='auto' or mark.first_in or mark.first_out or record.status!='Absent')):raise ValueError('Device-linked or timed attendance cannot be deleted here. Correct its status instead to retain scan history.')
+                    if mark:
+                        db.session.delete(mark);db.session.flush()
                     audit('Delete student attendance',student_id=p.id,campus=r['detail'].get('campus',''),day=d.isoformat(),previous=record.status)
                     db.session.delete(record);count+=1;continue
                 status=request.form.get('status_'+key,'')
