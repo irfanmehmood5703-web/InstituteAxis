@@ -38,12 +38,20 @@ public final class NoticeJob extends JobService {
  }
  public static void schedule(Context c){
   if(!supported()||!permitted(c))return;
+  PushReceiver.activate(c.getApplicationContext());
   JobScheduler s=c.getSystemService(JobScheduler.class);
   ComponentName name=new ComponentName(c,NoticeJob.class);
   if(s.getPendingJob(PERIODIC)==null)s.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*60*1000L).setPersisted(true).build());
   android.content.SharedPreferences p=c.getSharedPreferences("notice_state",MODE_PRIVATE);
   long now=System.currentTimeMillis();
   if(s.getPendingJob(ONCE)==null&&now-p.getLong("last_check",0L)>("teacher".equals(BuildConfig.ROLE)?30000L:120000L))s.schedule(new JobInfo.Builder(ONCE,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
+ }
+ public static void wake(Context c){
+  if(!supported()||!permitted(c))return;
+  JobScheduler s=c.getSystemService(JobScheduler.class);
+  ComponentName name=new ComponentName(c,NoticeJob.class);
+  // Separate wake job from periodic polling; repeated FCM messages coalesce.
+  if(s.getPendingJob(7314)==null)s.schedule(new JobInfo.Builder(7314,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setOverrideDeadline(15000L).setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
  }
  public static void clear(Context c){
   SESSION_EPOCH.incrementAndGet();
@@ -82,6 +90,19 @@ public final class NoticeJob extends JobService {
   try{
    conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(15000);
    conn.setRequestProperty("Accept","application/json");
+   if(BuildConfig.FCM_ENABLED){
+    android.content.SharedPreferences registration=getSharedPreferences("push_registration",MODE_PRIVATE);
+    String token=registration.getString("token","");
+    if(token.matches("[A-Za-z0-9_:.~-]{20,4096}")){
+     String install=registration.getString("install","");
+     if(!install.matches("[a-f0-9]{32}")){
+      install=UUID.randomUUID().toString().replace("-","");
+      registration.edit().putString("install",install).commit();
+     }
+     conn.setRequestProperty("X-InstituteAxis-Push-Token",token);
+     conn.setRequestProperty("X-InstituteAxis-Push-Install",install);
+    }
+   }
    if(sms!=null){
     conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
     conn.setRequestProperty("X-Institute-Code",sms.getString("code"));conn.setRequestProperty("X-Device-Scope",sms.getString("scope"));conn.setRequestProperty("Authorization","Bearer "+sms.getString("key"));
