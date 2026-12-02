@@ -394,10 +394,10 @@ def configure_student_import(app,db,Student):
         prepared,errors=prepare(batch);unchanged=batch.data.get('hash')==digest(prepared)
         confirmation=signer().dumps(dict(batch=batch.id,version=batch.version,hash=digest(prepared),actor=actor())) if not errors and batch.data.get('ready') and unchanged else ''
         return render_template('student_import_review.html',title='Review student import',batch=batch,fields=columns(),prepared=prepared,errors=errors,page=page,pages=pages,confirmation=confirmation,stale=batch.data.get('ready') and not unchanged)
-    def snapshot(ids):
+    def snapshot(ids,waiting_ids=()):
         students=Student.query.filter(Student.id.in_(ids)).order_by(Student.id).all();details=app.extensions['record_helpers']['raw_many']('student',students)
         plans=P.query.filter(P.student_id.in_(ids)).order_by(P.id).all()
-        return digest(dict(students=[[s.id,s.name,s.admission_no,s.father,s.phone,s.class_name,s.status,details.get(s.id)] for s in students],plans=[[p.id,p.version,p.effective,p.data] for p in plans]))
+        return digest(dict(students=[[s.id,s.name,s.admission_no,s.father,s.phone,s.class_name,'Waiting' if s.id in waiting_ids else s.status,dict(details[s.id],status='Waiting') if s.id in waiting_ids and details.get(s.id) is not None else details.get(s.id)] for s in students],plans=[[p.id,p.version,p.effective,p.data] for p in plans]))
     @bp.post('/<token>/apply')
     def apply(token):
         batch=batch_for(token)
@@ -431,7 +431,14 @@ def configure_student_import(app,db,Student):
         batch=batch_for(token)
         if batch.status!='Imported' or request.form.get('version')!=str(batch.version):raise ValueError('This batch changed or is not an imported batch.')
         ids=batch.data['student_ids']
-        if snapshot(ids)!=batch.data['snapshot']:raise ValueError('Imported records or plans changed. Undo is blocked to protect later work.')
+        events=rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids)).all()
+        approved_ids={e.owner_id for e in events if e.action=='Admission allowed'}
+        active_ids={s.id for s in Student.query.filter(Student.id.in_(ids),Student.status=='Active').all()}
+        waiting_ids=approved_ids & active_ids
+        if any(e.action not in ('Imported','Admission allowed') for e in events) or approved_ids!=waiting_ids:
+            raise ValueError('Imported students have later edit events. Undo is blocked.')
+        if snapshot(ids)!=batch.data['snapshot'] and snapshot(ids,waiting_ids)!=batch.data['snapshot']:
+            raise ValueError('Imported records or plans changed beyond admission approval. Undo is blocked to protect later work.')
         allowed={Details.__table__.name,P.__table__.name}
         for table in db.metadata.sorted_tables:
             if table.name in allowed:continue
@@ -440,8 +447,8 @@ def configure_student_import(app,db,Student):
                     if db.session.execute(select(column).where(column.in_(ids)).limit(1)).first():raise ValueError('Imported students have linked attendance, financial or document records. Undo is blocked.')
         if rm['file'].query.filter(rm['file'].owner_kind=='student',rm['file'].owner_id.in_(ids)).first():raise ValueError('Imported students have uploaded photos/documents. Undo is blocked.')
         if ops['daily'].query.filter(ops['daily'].kind=='student',ops['daily'].person_id.in_(ids)).first():raise ValueError('Imported students have attendance. Undo is blocked.')
-        if rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),rm['event'].action!='Imported').first():raise ValueError('Imported students have later edit events. Undo is blocked.')
-        rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),rm['event'].action=='Imported').delete(synchronize_session=False)
+        if rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),~rm['event'].action.in_(['Imported','Admission allowed'])).first():raise ValueError('Imported students have later edit events. Undo is blocked.')
+        rm['event'].query.filter(rm['event'].owner_kind=='student',rm['event'].owner_id.in_(ids),rm['event'].action.in_(['Imported','Admission allowed'])).delete(synchronize_session=False)
         P.query.filter(P.student_id.in_(ids)).delete(synchronize_session=False);Details.query.filter(Details.student_id.in_(ids)).delete(synchronize_session=False);Student.query.filter(Student.id.in_(ids)).delete(synchronize_session=False)
         for fid in batch.data['created_families']:
             if not Details.query.filter_by(family_id=fid).first():
