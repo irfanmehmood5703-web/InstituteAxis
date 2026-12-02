@@ -72,6 +72,7 @@ def configure_firebase_push(app,db):
     def cipher():return Fernet(base64.urlsafe_b64encode(hashlib.sha256(str(app.config['SECRET_KEY']).encode()+b'firebase-push-token-v1').digest()))
     def digest(v):return hashlib.sha256(v.encode()).hexdigest()
     def register(role,scope,actor):
+        if os.environ.get('FIREBASE_ENABLE_PUSH')!='1':return
         if not has_request_context() or role not in ROLES or not re.fullmatch(r'[a-f0-9]{32}',scope) or not re.fullmatch(r'[a-f0-9]{64}',actor):return
         token=request.headers.get('X-InstituteAxis-Push-Token','')
         installation=request.headers.get('X-InstituteAxis-Push-Install','')
