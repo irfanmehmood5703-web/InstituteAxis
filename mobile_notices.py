@@ -16,6 +16,10 @@ def feed(role,scope,actor,events,lecture_alerts=None):
             id=opaque([role,scope,actor,item['key'],item['revision']]),
             title=str(item['title'])[:120],body=str(item['detail'])[:500],
             due_at=item['due_at'],starts_at=item['starts_at']) for item in lecture_alerts[:200]]
+    push=current_app.extensions.get('firebase_push')
+    if push:
+        try:push['register'](role,scope,payload['actor'])
+        except Exception:current_app.logger.warning('Firebase device registration unavailable')
     response=jsonify(**payload)
     response.headers['Cache-Control']='private, no-store'
     return response
