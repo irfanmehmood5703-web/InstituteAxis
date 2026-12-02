@@ -307,6 +307,9 @@ def configure_student_import(app,db,Student):
                 if not data.get(key):
                     problems.pop(key,None)
                     validated.setdefault(key,'')
+            if not data.get('fee_plan'):
+                problems.pop('fee_plan',None)
+                validated.setdefault('fee_plan','')
             for key,problem in problems.items():errors.setdefault(i,[]).append(key.replace('_',' ')+': '+problem)
             for key,limit in [('name',120),('admission_no',30),('class_name',50),('father',120),('phone',30),('family_no',60)]:
                 if len(validated.get(key,''))>limit:errors.setdefault(i,[]).append(key+' exceeds '+str(limit)+' characters.')
@@ -316,7 +319,24 @@ def configure_student_import(app,db,Student):
                 if not re.fullmatch(r'\d{4}-\d{2}',effective):raise ValueError('Fee effective month must be YYYY-MM.')
                 date.fromisoformat(effective+'-01')
                 schedule=schedules.get((validated.get('campus',''),validated.get('class_name',''),validated.get('fee_plan','')))
-                if not schedule:raise ValueError('Configure a fee schedule for this campus, class and plan before importing.')
+                if not schedule:
+                    # Preserve unpaid balances without inventing recurring fee amounts.
+                    pending={}
+                    for key,value in data.items():
+                        if key.startswith('arrears::') and value:
+                            amount=money(value)
+                            if amount<0:raise ValueError('Opening arrears cannot be negative.')
+                            if amount:pending[key.split('::',1)[1]]=amount
+                        elif key.startswith(('amount::','discount::')) and value and money(value):
+                            raise ValueError('Actual fee and discount overrides require a saved fee schedule.')
+                    validated['migration_pending_arrears']=pending
+                    validated['migration_fee_schedule_pending']=True
+                    prepared.append(dict(row=i,sheet_row=batch.data.get('row_numbers',list(range(2,len(raw)+2)))[i],student=validated,plan=None,roll_revision=roll_allocator.stamp))
+                    scope=(validated.get('campus',''),validated.get('class_name',''),validated.get('academic_session',''));limit=capacity.get(scope)
+                    if validated.get('status')=='Active' and limit and limit['seats'] is not None:
+                        if limit['occupied']>=limit['seats']:validated['status']='Waiting'
+                        else:limit['occupied']+=1
+                    continue
                 lines=app.extensions['fee_setup_helpers']['assigned_rows'](schedule)
                 for line in lines:
                     key=line['particular']
@@ -388,7 +408,9 @@ def configure_student_import(app,db,Student):
             pupil=Student(**{k:data[k] for k in ('name','admission_no','father','phone','class_name','status')});db.session.add(pupil);db.session.flush();ids.append(pupil.id)
             data['bio_id']=data.get('bio_id') or str(pupil.id)
             db.session.add(Details(student_id=pupil.id,family_id=family.id,data=data));db.session.flush()
-            plan=entry['plan'];db.session.add(P(student_id=pupil.id,effective=plan['effective'],data=plan['data']));db.session.add(rm['event'](owner_kind='student',owner_id=pupil.id,action='Imported'))
+            plan=entry['plan']
+            if plan:db.session.add(P(student_id=pupil.id,effective=plan['effective'],data=plan['data']))
+            db.session.add(rm['event'](owner_kind='student',owner_id=pupil.id,action='Imported'))
         request.roll_import_allocator.persist()
         db.session.flush();batch.status='Imported';batch.data={**batch.data,'student_ids':ids,'created_families':created_families,'snapshot':snapshot(ids)}
         db.session.add(Audit(action='Import students',data=dict(batch=batch.id,student_ids=ids,owner_id=session.get('owner_id'))));commit()
