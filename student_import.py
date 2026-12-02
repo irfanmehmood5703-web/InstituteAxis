@@ -167,21 +167,19 @@ def configure_student_import(app,db,Student):
 
     @bp.get('/template.xlsx')
     def template():
-        wb=Workbook();sheet=wb.active;sheet.title='Students';fields=columns();sheet.append(list(fields.values()));sheet.freeze_panes='A2'
-        guide=wb.create_sheet('Instructions');guide.append(['InstituteAxis student import: enter plain configured names, not IDs.']);guide.append(['Dates: YYYY-MM-DD. Gender: M/F/Other. Blank fees use the scoped schedule.']);guide.append(['Use text cells for phones/CNICs to preserve leading zeros; separate subjects with |.']);guide.append(['Required fields match Add Student. No photos, formulas or external messages are imported.']);guide.append(['Blank effective month/admission date use the upload date. Blank increments/discounts/arrears use zero.'])
-        guide.append(['MIGRATION: Enter outstanding balances as Opening arrears for each fee head; do not enter a paid amount as arrears.'])
-        guide.append(['Opening arrears = unpaid amount as of the cutover date, after subtracting any payments already received by the old school.'])
-        guide.append(['Example: tuition billed 3500, paid 1500, unpaid 2000: Opening arrears — Tuition = 2000.'])
-        guide.append(['Do NOT import historical receipts as new cash receipts. Historical payment reconciliation is not supported by this student sheet.'])
-        guide.append(['Keep old-system receipt IDs, paid dates and amounts in a separate historical payments register for later reconciliation.'])
-        guide.append(['Do not include student records from other schools. Preview, resolve errors and approve before committing import.'])
-        sample=wb.create_sheet('Migration Example')
-        sample.append(['Student Name','Campus','Class','Cutover date','Old billed amount','Old paid amount','Unpaid opening balance','Old receipt reference'])
-        sample.append(['Example Student','Example Campus','One','2027-01-01',3500,1500,2000,'OLD-0001'])
-        sample.append(['EXAMPLE ONLY — do not upload this tab. Copy only the unpaid balance into the matching Opening arrears fee-head column in Students.'])
-        sample.freeze_panes='A2'
+        wb=Workbook();sheet=wb.active;sheet.title='Students'
+        fields=columns();choices=app.extensions['record_helpers']['choices']()
+        keys=['admission_no','name','father','phone','class_name']
+        keys += [key for key in ('campus','section','group_name','academic_session','fee_plan') if len(choices.get(key,[]))!=1]
+        keys += [key for key in fields if key.startswith('arrears::')]
+        sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
+        guide=wb.create_sheet('Instructions')
+        guide.append(['Enter admission number, student name and configured class. Family contact details can be completed later.'])
+        guide.append(['Single configured campus, section, group, session and fee plan are selected automatically.'])
+        guide.append(['Enter only unpaid opening arrears by fee head; leave blank for zero. Historical payments use the separate register.'])
+        guide.append(['Use text cells for admission numbers and phone numbers. Review before importing.'])
         for category in ('campus','class_name','section','group_name','academic_session','fee_plan'):
-            guide.append([category]+[x[0] for x in app.extensions['record_helpers']['choices']().get(category,[])])
+            guide.append([category]+[x[0] for x in choices.get(category,[])])
         for ws in wb.worksheets:
             for row in ws:
                 for cell in row:
@@ -291,6 +289,11 @@ def configure_student_import(app,db,Student):
             admissions.add(data['admission_no'])
             form=MultiDict(data);form.setlist('subjects',[s.strip() for s in data.get('subjects','').split('|') if s.strip()])
             validated,problems=app.extensions['record_helpers']['validate']('student',None,form,known=known)
+            # Migration may leave personal/family details incomplete; supplied values still validate.
+            for key in ('gender','father','father_cnic','phone'):
+                if not data.get(key):
+                    problems.pop(key,None)
+                    validated.setdefault(key,'')
             for key,problem in problems.items():errors.setdefault(i,[]).append(key.replace('_',' ')+': '+problem)
             for key,limit in [('name',120),('admission_no',30),('class_name',50),('father',120),('phone',30),('family_no',60)]:
                 if len(validated.get(key,''))>limit:errors.setdefault(i,[]).append(key+' exceeds '+str(limit)+' characters.')
