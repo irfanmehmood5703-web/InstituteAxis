@@ -288,14 +288,22 @@ def configure_student_import(app,db,Student):
                 if not data.get(key):data[key]=value
             for key,category in [('campus','campus'),('class_name','class_name'),('section','section'),('group_name','group_name'),('academic_session','academic_session'),('fee_plan','fee_plan')]:
                 if not data.get(key) and len(choices.get(category,[]))==1:data[key]=choices[category][0][0]
-            # Resolve blank fee plans from saved schedules for this exact campus/class.
+            # Prefer the institute's configured class mapping over global catalog defaults.
+            setup=app.extensions.get('institute_setup_helpers')
+            maps=setup['payload']()['maps'] if setup else {}
+            linked=next((m for m in maps.get(data.get('campus',''),[]) if m['class_name']==data.get('class_name')),None)
+            if linked:
+                for key,source in [('section','sections'),('group_name','groups')]:
+                    if not input_data.get(key) and len(linked.get(source,[]))==1:data[key]=linked[source][0]
+                if not input_data.get('academic_session') and linked.get('academic_session'):data['academic_session']=linked['academic_session']
             if not input_data.get('fee_plan'):
-                allowed={v[0] for v in choices.get('fee_plan',[])}
-                matches=sorted({name for campus,cls,name in schedules if campus==data.get('campus') and cls==data.get('class_name') and name in allowed})
-                if len(matches)==1:data['fee_plan']=matches[0]
-                elif len(matches)>1:
-                    data['fee_plan']=''
-                    errors.setdefault(i,[]).append('Multiple saved fee plans match this campus and class. Select the intended Fee Plan in the review.')
+                allowed=set(linked.get('fee_plans',[])) if linked else None
+                matches=sorted({name for campus,cls,name in schedules if campus==data.get('campus') and cls==data.get('class_name') and (allowed is None or name in allowed)})
+                data['fee_plan']=matches[0] if len(matches)==1 else ''
+                if len(matches)>1:
+                    errors.setdefault(i,[]).append('Multiple mapped fee schedules match this class. Select the intended Fee Plan.')
+                elif not matches and linked and len(linked.get('fee_plans',[]))==1:
+                    data['fee_plan']=linked['fee_plans'][0]
             data['family_mode']='existing' if number in families else 'new';data['family_id']=str(families[number].id) if number in families else ''
             data['admission_no']=data.get('admission_no') or 'IMP-'+batch.id[:12]+'-'+str(i+1)
             if data['admission_no'] in admissions:errors.setdefault(i,[]).append('Duplicate admission number in this sheet.')
@@ -338,6 +346,8 @@ def configure_student_import(app,db,Student):
                         else:limit['occupied']+=1
                     continue
                 lines=app.extensions['fee_setup_helpers']['assigned_rows'](schedule)
+                unmatched=[key for key,value in data.items() if key.startswith('arrears::') and value and money(value) and key.split('::',1)[1] not in {line['particular'] for line in lines}]
+                if unmatched:raise ValueError('Opening dues contain a fee head not in the mapped schedule. Add that head to the schedule before importing.')
                 for line in lines:
                     key=line['particular']
                     if data.get('amount::'+key):line['actual']=money(data['amount::'+key])
@@ -414,7 +424,8 @@ def configure_student_import(app,db,Student):
         request.roll_import_allocator.persist()
         db.session.flush();batch.status='Imported';batch.data={**batch.data,'student_ids':ids,'created_families':created_families,'snapshot':snapshot(ids)}
         db.session.add(Audit(action='Import students',data=dict(batch=batch.id,student_ids=ids,owner_id=session.get('owner_id'))));commit()
-        flash(f'{len(ids)} students and their fee plans imported. No messages were sent.','success');return redirect(url_for('student_import.review',token=token))
+        pending_count=sum(entry['plan'] is None for entry in prepared)
+        flash(f'{len(ids)} students imported; {len(ids)-pending_count} fee plans saved. {pending_count} pending fee schedules. No messages were sent.','warning' if pending_count else 'success');return redirect(url_for('student_import.review',token=token))
     @bp.post('/<token>/undo')
     def undo(token):
         batch=batch_for(token)
