@@ -43,7 +43,7 @@ public final class NoticeJob extends JobService {
   if(s.getPendingJob(PERIODIC)==null)s.schedule(new JobInfo.Builder(PERIODIC,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*60*1000L).setPersisted(true).build());
   android.content.SharedPreferences p=c.getSharedPreferences("notice_state",MODE_PRIVATE);
   long now=System.currentTimeMillis();
-  if(s.getPendingJob(ONCE)==null&&now-p.getLong("last_check",0L)>("teacher".equals(BuildConfig.ROLE)?30000L:120000L))s.schedule(new JobInfo.Builder(ONCE,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+  if(s.getPendingJob(ONCE)==null&&now-p.getLong("last_check",0L)>("teacher".equals(BuildConfig.ROLE)?30000L:120000L))s.schedule(new JobInfo.Builder(ONCE,name).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
  }
  public static void clear(Context c){
   SESSION_EPOCH.incrementAndGet();
@@ -53,13 +53,15 @@ public final class NoticeJob extends JobService {
  }
  @Override public boolean onStartJob(JobParameters params){
   Thread worker=new Thread(()->{
+   boolean retry=false;
    try{synchronized(LOCK){if(!Thread.currentThread().isInterrupted()&&permitted(this))check();}}
-   catch(Exception ignored){/* Network unavailable or server asleep: preserve state. */}
-   finally{tasks.remove(params.getJobId(),Thread.currentThread());if(!Thread.currentThread().isInterrupted())jobFinished(params,false);}
+   catch(IOException unavailable){retry=true;/* Retry transient network or server errors with OS backoff. */}
+   catch(Exception ignored){/* Invalid local credentials or malformed data: wait for the next normal check. */}
+   finally{if(tasks.remove(params.getJobId(),Thread.currentThread())&&!Thread.currentThread().isInterrupted())jobFinished(params,retry);}
   },"school-notices");
   tasks.put(params.getJobId(),worker);worker.start();return true;
  }
- @Override public boolean onStopJob(JobParameters params){Thread t=tasks.remove(params.getJobId());if(t!=null)t.interrupt();return false;}
+ @Override public boolean onStopJob(JobParameters params){Thread t=tasks.remove(params.getJobId());if(t!=null)t.interrupt();return permitted(this);}
  private JSONObject fetch()throws Exception{
   String role=BuildConfig.ROLE,path,cookie=null;
   JSONObject sms=null;
