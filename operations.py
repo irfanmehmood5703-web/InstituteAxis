@@ -2552,7 +2552,7 @@ def configure_operations(app, db, Student, Employee):
         # lookups, no attachment/salary/certificate payloads, and one pass over
         # scalar financial rows rather than rescanning receipts per month.
         today=school_today();month_key=today.strftime('%Y-%m')
-        student_count,active=db.session.query(db.func.count(Student.id),db.func.sum(case((Student.status=='Active',1),else_=0))).one()
+        student_count,active,inactive,waiting=db.session.query(db.func.count(Student.id),db.func.sum(case((Student.status=='Active',1),else_=0)),db.func.sum(case((Student.status=='Inactive',1),else_=0)),db.func.sum(case((Student.status=='Waiting',1),else_=0))).one()
         employee_count,active_employees=db.session.query(db.func.count(Employee.id),db.func.sum(case((Employee.status=='Active',1),else_=0))).one()
         class_label=db.func.coalesce(db.func.nullif(Student.class_name,''),'Unassigned')
         classes=Counter(dict(db.session.query(class_label,db.func.count(Student.id)).filter(Student.status=='Active').group_by(class_label).order_by(class_label).all()))
@@ -2562,11 +2562,23 @@ def configure_operations(app, db, Student, Employee):
         if cover_day is not None:
             summary=summary.add_columns(app.extensions['class_cover_helpers']['has_unavailability'](cover_day))
         pending,queries,*cover=summary.one()
-        bill_months={};billed=Counter();remaining_months=Counter();due=0;unpaid=0;defaulters=set()
+        bill_months={};billed=Counter();remaining_months=Counter();due=0;unpaid=0;defaulters=set();used_arrears=set()
         for row in db.session.query(Bill.id,Bill.student_id,Bill.month,Bill.lines,Bill.paid,Bill.discount).all():
+            used_arrears.update(line['arrears_key'] for line in row.lines if line.get('arrears_key'))
             total=sum(line['amount'] for line in row.lines);remaining=total-row.paid-row.discount
             bill_months[row.id]=row.month;billed[row.month]+=total;remaining_months[row.month]+=remaining;due+=remaining
             if remaining>0:unpaid+=1;defaulters.add(row.student_id)
+        Plan=app.extensions['student_fee_plan_model'];Claim=app.extensions['fee_arrears_claim_model']
+        claimed={(sid,head) for sid,head in db.session.query(Claim.student_id,Claim.particular).all()}
+        latest={}
+        for p in db.session.query(Plan.student_id,Plan.data).filter(Plan.effective<=month_key).order_by(Plan.effective).all():
+            latest[p.student_id]=p.data
+        opening_unbilled=0
+        for sid,data in latest.items():
+            for line in data.get('lines',[]):
+                head=line['particular']
+                if (sid,head) not in claimed and f"student:{sid}:particular:{head}" not in used_arrears:
+                    opening_unbilled+=line.get('arrears',0) or 0
         collected=this_month=discount=0;by_bill_month=Counter()
         for row in db.session.query(Receipt.bill_id,Receipt.amount,Receipt.discount,Receipt.day).filter(Receipt.voided==False).all():
             collected+=row.amount;discount+=row.discount
@@ -2579,7 +2591,7 @@ def configure_operations(app, db, Student, Employee):
         scores=[row for row in scores if row.award_id in papers and 0<=row.paper<len(papers[row.award_id]) and papers[row.award_id][row.paper].get('grading','Marks')=='Marks' and papers[row.award_id][row.paper]['total']>0]
         average=round(sum(row.obtained/papers[row.award_id][row.paper]['total']*100 for row in scores)/len(scores),1) if scores else 0
         months=[(f'{today.year}-{number:02d}',billed[f'{today.year}-{number:02d}'],by_bill_month[f'{today.year}-{number:02d}']) for number in range(1,today.month+1)]
-        return dict(students=student_count,active=active or 0,employees=employee_count,active_employees=active_employees or 0,
+        return dict(students=student_count,active=active or 0,inactive=inactive or 0,waiting=waiting or 0,opening_unbilled=opening_unbilled,total_outstanding=due+opening_unbilled,employees=employee_count,active_employees=active_employees or 0,
                     present=attendance['Present'],marked=sum(attendance.values()),attendance=attendance,staff_counts=staff_counts,
                     collected=collected,this_month=this_month,due=due,discount=discount,unpaid=unpaid,defaulters=len(defaulters),
                     pending=pending or 0,queries=queries or 0,average=average,classes=classes,months=months,remaining_months=dict(remaining_months),
