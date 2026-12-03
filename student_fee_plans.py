@@ -277,7 +277,9 @@ def configure_student_fee_plans(app, db, Student):
                 count+=1
             db.session.add(Audit(action='Generate assigned fee challans',data=dict(month=at,count=count,skipped=skipped,mode=mode,particulars=sorted(heads))))
             commit();flash(f'{count} challans generated; {skipped} students had no due charges. Existing student/month combinations skipped.','success')
-            return redirect(url_for('ops.fees',mode='payments'))
+            filters=request.args.to_dict(flat=False)
+            filters['month']=[at]
+            return redirect(url_for('student_plans.generate',**filters))
         # Show only students who still need a challan for the selected month.
         selected_month=month(request.args.get('month') or date.today().strftime('%Y-%m'))
         already_billed={sid for (sid,) in db.session.query(Bill.student_id).filter(Bill.month==selected_month).distinct().all()}
