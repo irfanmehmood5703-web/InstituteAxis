@@ -10,7 +10,7 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from app_builder_auth import authenticate_builder,QR_WORKFLOW,REPOSITORY
+from app_builder_auth import authenticate_builder,QR_WORKFLOW,LEGACY_REPOSITORY
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 SOURCE_VERSION=32
@@ -145,7 +145,9 @@ def configure_school_apps(app,db):
             or data.get('source_commit')!=claims['sha']):
             raise ValueError('Provide verified metadata for the signed QR Attendance APK.')
         tag='qr-attendance-'+str(version)+'-'+str(claims['run_id'])+'-'+str(claims['run_attempt'])
-        url='https://github.com/'+REPOSITORY+'/releases/download/'+tag+'/SchoolFlow-QR-Attendance.apk'
+        # Installed QR clients allowlist this URL prefix. GitHub redirects it
+        # to the same release asset after the repository rename.
+        url='https://github.com/'+LEGACY_REPOSITORY+'/releases/download/'+tag+'/SchoolFlow-QR-Attendance.apk'
         release=dict(version_code=version,version_name=label,url=url,sha256=digest,size=size,source_commit=claims['sha'])
         if data.get('branded_asset') is True:
             release['download_url']=url.rsplit('/',1)[0]+'/InstituteAxis-QR-Attendance.apk'
