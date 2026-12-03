@@ -278,7 +278,10 @@ def configure_fee_setup(app,db,Student):
                 audit('Save fee schedule',name=name,campuses=campuses,classes=classes,action=action,before=before,after=dict(description=description,due_day=int(day),lines=lines))
             else:raise ValueError('Choose Save, Duplicate or Delete.')
             if action in ('save','duplicate'):activate_pending_migrations()
-            commit();return redirect(url_for('fee_setup.schedules'))
+            commit()
+            if action=='delete':flash('Fee Schedule Deleted Successfully.','success')
+            else:flash('Fee Schedule Saved Successfully.','success')
+            return redirect(url_for('fee_setup.schedules'))
         previous={}
         for w in W.query.filter_by(kind='fee-plans',status='Active').order_by(W.id).all():previous.setdefault((w.data.get('name',''),w.data.get('campus',''),w.data.get('class_name','')),w)
         defaults={};source={x['key']:x for x in row.lines} if row else {}
