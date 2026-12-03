@@ -139,7 +139,7 @@ def configure_student_import(app,db,Student):
             if plan.student_id not in student_ids:continue
             # Only the initial imported fee plan's arrears should count as migration evidence.
             if (plan.data or {}).get('notes')!='Imported student fee plan':continue
-            arrears=sum((decimal(line.get('arrears')) for line in (plan.data or {}).get('lines',[])),Decimal('0'))
+            arrears=sum((decimal(line.get('arrears')) for line in (plan.data or {}).get('lines',[])),Decimal('0')) / Decimal('100')  # Fee plan amounts are stored in paisa; report in PKR.
             arrears_by_student[plan.student_id]=arrears_by_student.get(plan.student_id,Decimal('0'))+arrears
         historical_by_student={}
         for batch in historical:
