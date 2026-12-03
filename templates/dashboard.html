@@ -19,12 +19,12 @@
 <h2 id="dashboard-overview-title">School overview</h2>
 <div class="dashboard-summary">
   {% if 'active' in legacy_quick %}
-  <a class="dashboard-metric" data-tone="admissions" href="/records/student">
-    <span class="dashboard-metric-label">ACTIVE STUDENTS</span>
-    <strong>{{stats.active}}</strong>
-    <span class="dashboard-metric-detail">{{stats.students}} total records</span>
+  {% for label,key,status in [('TOTAL STUDENTS','students',''),('ACTIVE STUDENTS','active','Active'),('INACTIVE STUDENTS','inactive','Inactive'),('WAITING STUDENTS','waiting','Waiting')] %}
+  <a class="dashboard-metric" data-tone="admissions" href="/records/student?status={{status}}">
+    <span class="dashboard-metric-label">{{label}}</span><strong>{{stats[key]}}</strong>
     <span class="dashboard-metric-action">View students <span aria-hidden="true">→</span></span>
   </a>
+  {% endfor %}
   {% endif %}
   {% if 'collected' in legacy_quick %}
   <a class="dashboard-metric" data-tone="finance" href="{{url_for('ops.history')}}">
@@ -45,11 +45,21 @@
     <span class="dashboard-metric-action">View period dues <span aria-hidden="true">→</span></span>
   </a>
   <a class="dashboard-metric" data-tone="staff" href="{{url_for('ops.history', view='defaulters')}}">
-    <span class="dashboard-metric-label">TOTAL DUES</span>
+    <span class="dashboard-metric-label">UNPAID CHALLANS</span>
     <strong>Rs. {{stats.due|cash}}</strong>
     <span class="dashboard-metric-detail">Unpaid challans across all sessions</span>
     <span class="dashboard-metric-action">View all dues <span aria-hidden="true">→</span></span>
   </a>
+  <div class="dashboard-metric" data-tone="finance">
+    <span class="dashboard-metric-label">OPENING DUES — UNBILLED</span>
+    <strong>Rs. {{stats.opening_unbilled|cash}}</strong>
+    <span class="dashboard-metric-detail">Fee plan arrears not yet included in challans</span>
+  </div>
+  <div class="dashboard-metric" data-tone="staff">
+    <span class="dashboard-metric-label">TOTAL OUTSTANDING</span>
+    <strong>Rs. {{stats.total_outstanding|cash}}</strong>
+    <span class="dashboard-metric-detail">Unpaid challans plus unbilled opening dues</span>
+  </div>
   {% endif %}
 </div>
 {% if session_dues and session_dues.notice %}
