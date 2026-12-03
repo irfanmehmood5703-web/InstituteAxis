@@ -164,7 +164,7 @@ class PayrollRuleWorkflowTests(unittest.TestCase):
         self.c.post('/workspace/salary-plans',data={'_csrf':self.csrf,'action':'approve','ids':str(plan.id)})
         for day in range(1,7):db.session.add(self.ops['daily'](kind='staff',person_id=self.e.id,day=date(2026,9,day),status='Absent'))
         db.session.commit();response=self.c.post('/workspace/payroll',data={'_csrf':self.csrf,'action':'generate','month':'2026-09','employee_ids':str(self.e.id),'attendance_based':'on'});self.assertEqual(response.status_code,302)
-        salary=self.ops['salary'].query.one();self.assertEqual((salary.deductions,salary.net),(15050,984950));self.assertEqual(salary.detail['attendance'][0]['events'],3)
+        salary=self.ops['salary'].query.one();self.assertEqual((salary.deductions,salary.net),(15050,984950));self.assertEqual((salary.detail['attendance'][0]['count'],salary.detail['attendance'][0]['events']),(5,2))
         plan.data={**plan.data,'rules':[]};db.session.commit();self.assertEqual(salary.detail['attendance'][0]['amount'],15050)
     def test_percentage_preview_requires_explicit_working_days_and_save_remains_pending(self):
         data=self.form(action='preview',type_0='Percent',deduction_0='25',preview_working_days='0')

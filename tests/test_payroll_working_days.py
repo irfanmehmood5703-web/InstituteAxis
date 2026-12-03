@@ -1,4 +1,4 @@
-"""School-confirmed working-day proration and optional manual salary increases."""
+"""Working-day proration and approved manual salary increases."""
 import os,unittest,json,tempfile,stat
 from datetime import date
 from pathlib import Path
@@ -17,7 +17,7 @@ class WorkingPayrollTests(unittest.TestCase):
         self.details=self.rm['employee'](employee_id=self.e.id,data={'joining_date':'2026-09-15'})
         self.plan=self.m['workflow'](kind='salary-plans',status='Approved',data=dict(employee_id=str(self.e.id),basic=2200000,security_return=0,security_payment=0,incentive_per_lecture=0,annual_increment=0,bonus_amount=0,lecture_wise=False,rules=[],apply_manual_increments=False))
         db.session.add_all([self.details,self.plan]);db.session.commit()
-        self.c=app.test_client();self.c.get('/workspace/payroll-calendar?month=2026-09')
+        self.c=app.test_client();self.c.get('/workspace/dashboard')
         with self.c.session_transaction() as sess:self.csrf=sess['record_csrf']
         self.dates=[d.isoformat() for d in month_dates('2026-09') if d.weekday()<5]
 
@@ -48,8 +48,12 @@ class WorkingPayrollTests(unittest.TestCase):
         selected=re.findall(r'name="working_dates" value="([^"]+)" data-weekday="\d" checked',page)
         expected=[d.isoformat() for d in month_dates('2026-09') if d.weekday()!=6]
         self.assertEqual(selected,expected)
-        self.assertEqual(self.cal.query.count(),0)
-        self.calendar(self.dates)
+        saved=self.cal.query.one()
+        self.assertEqual(saved.working_dates,expected)
+        self.assertEqual(app.extensions['payroll_calendar_helpers']['pay_basis']('2026-09'),'calendar_days')
+        self.assertEqual(app.extensions['payroll_calendar_helpers']['sunday_policy']('2026-09'),'paid')
+        form=dict(_csrf=self.csrf,month='2026-09',version=saved.version,working_dates=self.dates)
+        self.assertEqual(self.c.post('/workspace/payroll-calendar',data=form).status_code,302)
         page=self.c.get('/workspace/payroll-calendar?month=2026-09').data.decode()
         selected=re.findall(r'name="working_dates" value="([^"]+)" data-weekday="\d" checked',page)
         self.assertEqual(selected,self.dates)
@@ -63,8 +67,7 @@ class WorkingPayrollTests(unittest.TestCase):
         self.assertEqual(joining_pay('2026-09',date(2026,9,26),2200000,self.dates)['payable_basic'],300000)
         self.assertEqual(joining_pay('2026-09',date(2026,9,30),100,self.dates[:10])['payable_basic'],0)
 
-    def test_midmonth_requires_calendar_then_generates_immutable_snapshot(self):
-        self.assertEqual(self.generate().status_code,422);self.assertEqual(self.m['salary'].query.count(),0)
+    def test_custom_working_calendar_generates_immutable_midmonth_snapshot(self):
         calendar=self.calendar();self.assertEqual(self.generate().status_code,302)
         salary=self.m['salary'].query.one();self.assertEqual(salary.net,1200000)
         self.assertEqual(salary.detail['proration']['eligible_working_days'],12)
@@ -81,12 +84,13 @@ class WorkingPayrollTests(unittest.TestCase):
         self.assertEqual(salary.detail['attendance'][0]['count'],1)
 
     def test_paid_calendar_days_keep_sundays_paid_and_personal_leave_configurable(self):
-        form=dict(_csrf=self.csrf,month='2026-09',version='0',working_dates=self.dates,pay_basis='calendar_days')
         page=self.c.get('/workspace/payroll-calendar?month=2026-09').data
         self.assertIn(b'All calendar days (paid Sundays',page)
         self.assertIn(b'value="calendar_days" checked',page)
+        saved=self.cal.query.one()
+        form=dict(_csrf=self.csrf,month='2026-09',version=saved.version,working_dates=self.dates,pay_basis='calendar_days')
         self.assertEqual(self.c.post('/workspace/payroll-calendar',data={**form,'pay_basis':'invalid'}).status_code,422)
-        self.assertEqual(self.cal.query.count(),0)
+        self.assertEqual(saved.version,form['version'])
         self.assertEqual(self.c.post('/workspace/payroll-calendar',data=form).status_code,302)
         self.assertEqual(app.extensions['payroll_calendar_helpers']['pay_basis']('2026-09'),'calendar_days')
         rule=dict(type='Percent',amount=10000,frequency='Recursive',jump=0,limit=0)
@@ -194,10 +198,9 @@ class WorkingPayrollTests(unittest.TestCase):
         self.assertEqual(result['eligible_paid_days'],16)
         self.assertEqual(result['payable_basic'],1600000)
 
-    def test_manual_increment_is_optional_selected_approved_and_effective(self):
+    def test_manual_increment_only_uses_employee_approved_effective_increases(self):
         self.calendar();self.increment('1000','2026-06');self.increment('1200','2026-09')
         self.increment('5000','2026-10');self.increment('7000',status='Pending');self.increment('9000',employee=999)
-        self.plan.data={**self.plan.data,'apply_manual_increments':True};db.session.commit()
         self.assertEqual(self.generate().status_code,302)
         salary=self.m['salary'].query.one()
         self.assertEqual(salary.detail['monthly_basic'],2420000);self.assertEqual(salary.net,1320000)
@@ -205,10 +208,11 @@ class WorkingPayrollTests(unittest.TestCase):
         self.assertEqual(self.plan.data['basic'],2200000)
         self.assertEqual(self.generate().status_code,302);self.assertEqual(self.m['salary'].query.count(),1)
 
-    def test_increment_does_not_apply_when_employee_plan_option_is_off(self):
+    def test_increment_applies_with_a_legacy_disabled_plan_flag(self):
         self.calendar();self.increment()
         self.assertEqual(self.generate().status_code,302)
-        salary=self.m['salary'].query.one();self.assertEqual(salary.net,1200000);self.assertEqual(salary.detail['manual_increments'],[])
+        salary=self.m['salary'].query.one();self.assertEqual(salary.net,1320000)
+        self.assertEqual(salary.detail['manual_increments'][0]['amount'],220000)
 
     def test_increment_is_not_compounded_and_used_source_cannot_be_cancelled(self):
         self.details.data={'joining_date':'2026-01-01'};self.plan.data={**self.plan.data,'apply_manual_increments':True};db.session.commit()
@@ -229,16 +233,19 @@ class WorkingPayrollTests(unittest.TestCase):
         self.assertEqual(self.c.post('/workspace/register/increments',data=dict(_csrf=self.csrf,action='approve',ids=str(inc.id))).status_code,302)
         self.assertEqual(inc.status,'Approved')
 
-    def test_salary_plan_saves_optional_increment_flag_without_fixed_amount(self):
-        response=self.c.post('/workspace/salary-plans',data=dict(_csrf=self.csrf,employee_id=str(self.e.id),basic='22000',apply_manual_increments='on'))
+    def test_salary_plan_explains_automatic_approved_increments_without_fixed_amount(self):
+        response=self.c.post('/workspace/salary-plans',data=dict(_csrf=self.csrf,employee_id=str(self.e.id),basic='22000'))
         self.assertEqual(response.status_code,302)
         latest=self.m['workflow'].query.filter_by(kind='salary-plans').order_by(self.m['workflow'].id.desc()).first()
-        self.assertTrue(latest.data['apply_manual_increments']);self.assertEqual(latest.data['annual_increment'],0)
+        self.assertFalse(latest.data['apply_manual_increments']);self.assertEqual(latest.data['annual_increment'],0)
         self.assertEqual(latest.status,'Pending')
         page=self.c.get('/workspace/salary-plans').data
-        self.assertIn(b'Apply approved manual salary increments',page);self.assertNotIn(b'Annual Increment Amount',page)
+        self.assertIn(b'Enter / approve manual increments',page)
+        self.assertNotIn(b'name="apply_manual_increments"',page)
+        self.assertNotIn(b'Annual Increment Amount',page)
 
-    def test_calendar_missing_for_later_employee_rolls_back_whole_batch(self):
+    def test_invalid_joining_date_for_later_employee_rolls_back_whole_batch(self):
+        self.details.data={'joining_date':'2026-10-01'}
         other=Employee(employee_no='WORK-2',name='Second test employee',status='Active');db.session.add(other);db.session.flush()
         db.session.add(self.rm['employee'](employee_id=other.id,data={'joining_date':'2026-01-01'}))
         db.session.add(self.m['workflow'](kind='salary-plans',status='Approved',data={**self.plan.data,'employee_id':str(other.id)}));db.session.commit()
@@ -262,20 +269,24 @@ class WorkingPayrollTests(unittest.TestCase):
             app.config['INSTITUTE_DATABASE_DIR']=None
 
 
-    def bonus_attendance(self,status=None,missing=False):
+    def bonus_attendance(self,status=None):
         self.calendar();self.details.data={'joining_date':'2026-01-01'}
         self.plan.data={**self.plan.data,'all_present_bonus':True,'allowances':[dict(name='Travel',amount=220000,type='Earning',bonusable=True),dict(name='Lunch',amount=100000,type='Earning',bonusable=False)]}
         for i,value in enumerate(self.dates):
-            if missing and i==0:continue
             db.session.add(self.m['daily'](kind='staff',person_id=self.e.id,day=date.fromisoformat(value),status=status if i==0 and status else 'Present'))
         db.session.commit()
 
-    def test_all_present_bonus_requires_calendar_and_complete_attendance(self):
-        self.details.data={'joining_date':'2026-01-01'};self.plan.data={**self.plan.data,'all_present_bonus':True};db.session.commit()
-        self.assertEqual(self.generate().status_code,422);self.assertEqual(self.m['salary'].query.count(),0)
-        self.bonus_attendance(missing=True);self.assertEqual(self.generate().status_code,302)
+    def test_automatic_calendar_bonus_requires_complete_attendance(self):
+        self.details.data={'joining_date':'2026-01-01'}
+        self.plan.data={**self.plan.data,'all_present_bonus':True}
+        working_dates=[d for d in month_dates('2026-09') if d.weekday()!=6]
+        for day in working_dates[1:]:
+            db.session.add(self.m['daily'](kind='staff',person_id=self.e.id,day=day,status='Present'))
+        db.session.commit()
+        self.assertEqual(self.cal.query.count(),0)
+        self.assertEqual(self.generate().status_code,302)
         salary=self.m['salary'].query.one();self.assertEqual(salary.detail['all_present_bonus']['amount'],0)
-        self.assertEqual(salary.detail['all_present_bonus']['missing_dates'],[self.dates[0]])
+        self.assertEqual(salary.detail['all_present_bonus']['missing_dates'],[working_dates[0].isoformat()])
 
     def test_all_present_bonus_uses_only_bonusable_earnings_and_is_frozen(self):
         self.bonus_attendance();self.assertEqual(self.generate().status_code,302)

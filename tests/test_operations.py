@@ -7,6 +7,7 @@ os.environ['DATABASE_URL']='sqlite:///:memory:'
 from app import app,db,Student,Employee
 from operations import money
 from module_catalog import MENUS
+from tests.payroll_fixtures import create_salary_cash_account
 
 class OperationTests(unittest.TestCase):
     def setUp(self):
@@ -170,16 +171,46 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(self.post(f'/workspace/marks/{p.id}',**{f'mark_{self.s.id}_0':'45',f'state_{self.s.id}_1':'A'}).status_code,302)
         self.assertEqual(self.m['score'].query.count(),2)
         self.assertEqual(self.client.get(f'/workspace/marks/{p.id}').status_code,200)
-    def test_salary_generation_duplicate_and_snapshot_pay_unpay(self):
+    @patch('operations.school_today', return_value=date(2026,10,1))
+    def test_salary_generation_duplicate_and_snapshot_pay_unpay(self, _today):
+        db.session.add(self.rm['settings'](category='campus',value='Campus A',class_name=''))
+        detail=self.rm['employee'].query.filter_by(employee_id=self.e.id).one()
+        detail.data={**detail.data,'campus':'Campus A'}
+        db.session.commit()
+        cash=create_salary_cash_account(self,self.client,self.csrf)
         p=self.plan();db.session.add(self.m['daily'](kind='staff',person_id=self.e.id,day=date(2026,9,5),status='Absent'));db.session.commit()
         args=dict(month='2026-09',action='generate',employee_ids=str(self.e.id),attendance_based='on')
         for _ in range(2):self.assertEqual(self.post('/workspace/payroll',**args).status_code,302)
         s=self.m['salary'].query.one();self.assertEqual(s.net,990000)
         p.data={**p.data,'basic':2000000};db.session.commit();self.assertEqual(s.detail['basic'],1000000)
-        self.assertEqual(self.post('/workspace/payroll',month='2026-09',action='pay',ids=str(s.id),paid_date='2026-10-01',credit='Cash',debit='Salary Expense').status_code,302)
+        payment=dict(month='2026-09',action='pay',ids=str(s.id),paid_date='2026-10-01',credit=str(cash.id),debit='auto')
+        finance=app.extensions['finance_models']
+        ledger=app.extensions['ledger_models']
+        period=finance['period'].query.one()
+        period.closed=True;db.session.commit()
+        self.assertEqual(self.post('/workspace/payroll',**payment).status_code,422)
+        self.assertEqual(s.paid,0)
+        self.assertIsNone(s.paid_date)
+        self.assertEqual(ledger['journal'].query.count(),0)
+        self.assertEqual(finance['account'].query.filter_by(name='Salaries').count(),0)
+        period.closed=False;db.session.commit()
+        for _ in range(2):
+            self.assertEqual(self.post('/workspace/payroll',**payment).status_code,302)
         self.assertEqual(s.paid,s.net)
+        journal=ledger['journal'].query.filter_by(kind='salary_payment').one()
+        expense=finance['account'].query.filter_by(name='Salaries').one()
+        lines=ledger['line'].query.filter_by(journal_id=journal.id).all()
+        self.assertEqual({(line.account_id,line.debit,line.credit) for line in lines},
+                         {(expense.id,s.net,0),(cash.id,0,s.net)})
+        with patch('dashboard.school_today',return_value=date(2026,10,1)):
+            dashboard=self.client.get('/workspace/dashboard').get_data(as_text=True)
+        self.assertRegex(dashboard,r'Oct 2026</td><td[^>]*>0</td><td[^>]*>9,900</td><td[^>]*>-9,900</td>')
         self.assertEqual(self.post('/workspace/payroll',month='2026-09',action='delete',ids=str(s.id),confirm='yes').status_code,422)
         self.assertEqual(self.post('/workspace/payroll',month='2026-09',action='unpay',ids=str(s.id)).status_code,302);self.assertEqual(s.paid,0)
+        reversal=ledger['journal'].query.filter_by(kind='salary_reversal').one()
+        lines=ledger['line'].query.filter_by(journal_id=reversal.id).all()
+        self.assertEqual({(line.account_id,line.debit,line.credit) for line in lines},
+                         {(expense.id,0,s.net),(cash.id,s.net,0)})
         for layout in ['slip','signature','report','bank']:
             self.assertEqual(self.post('/workspace/payroll',month='2026-09',action=layout,ids=str(s.id)).status_code,200)
     def test_unverified_rules_do_not_generate_invented_payroll(self):

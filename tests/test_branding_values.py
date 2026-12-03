@@ -6,6 +6,7 @@ from markupsafe import Markup
 os.environ['DATABASE_URL']='sqlite:///:memory:'
 from app import app,db,Student,Employee
 from branding_values import expand_tags,missing_tags
+from tests.payroll_fixtures import create_salary_cash_account
 
 class BrandingValueTests(unittest.TestCase):
     def setUp(self):
@@ -104,11 +105,13 @@ class BrandingValueTests(unittest.TestCase):
         self.assertEqual([row.data['messages'][0]['text'] for row in messages],['Attendance','Salary generated','Salary paid'])
 
     def test_multi_month_salary_advice_has_one_snapshot_per_selected_salary(self):
+        cash=create_salary_cash_account(self,self.c,self.csrf)
+        db.session.add(self.rm['settings'](category='campus',value='Campus A',class_name=''))
         db.session.add(self.m['setting'](key='hrm:sms:Campus A',data={'Pay Salary':'[salary_month]: [net_salary]'}))
         for month in ['2026-08','2026-09']:
             db.session.add(self.ops['salary'](employee_id=1,month=month,earnings=10000,deductions=0,net=10000,paid=0,detail={'plan':{},'attendance':[]}))
         db.session.commit();rows=self.ops['salary'].query.all()
-        response=self.c.post('/workspace/payroll',data={'_csrf':self.csrf,'month':'2026-09','action':'send','ids':[str(r.id) for r in rows],'paid_date':'2026-10-01','credit':'Test credit','debit':'Test debit'})
+        response=self.c.post('/workspace/payroll',data={'_csrf':self.csrf,'month':'2026-09','action':'send','ids':[str(r.id) for r in rows],'paid_date':'2026-10-01','credit':str(cash.id),'debit':'auto'})
         self.assertEqual(response.status_code,302)
         messages=self.ops['workflow'].query.filter_by(kind='message').one().data['messages']
         self.assertEqual([r['text'] for r in messages],['2026-08: 100.00','2026-09: 100.00']);self.assertEqual({r['source_salary_id'] for r in messages},{r.id for r in rows})

@@ -84,6 +84,8 @@ class SystemAuditTests(unittest.TestCase):
         self.assertEqual(self.post('/workspace/register/auto-reminders',dict(name='Fictional reminder',day='31',message='Fictional reminder text')).status_code,302)
     def test_private_and_demo_storage_guidance_do_not_confuse_real_data_testing(self):
         page=self.c.get('/workspace/readiness');self.assertIn(b'School-data testing order',page.data);self.assertIn(b'Private school account storage',page.data)
+        self.assertIn(b'Finance debits the payroll expense account and credits the selected Cash or Bank account',page.data)
+        self.assertIn(b'Unpay reverses the linked journal',page.data)
         dashboard=self.c.get('/workspace/dashboard');self.assertIn(b'Private school workspace',dashboard.data);self.assertNotIn(b'DEMO',dashboard.data)
         before=app.config.get('PUBLIC_DEMO_ENABLED');app.config['PUBLIC_DEMO_ENABLED']=True
         try:

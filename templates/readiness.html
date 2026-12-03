@@ -14,7 +14,7 @@
 <li>Fee payments, reversals, installments, history, defaulter reports and fee audit with historical billing cohorts.</li>
 <li>Student Fee Sheet provides a twelve-month student grid with Paid/Payable/Discount/Remaining choices, CSV/Excel and print. Lecture Delivery provides dated register filters, approvals, attendance import links and saved-salary linkage.</li>
 <li>Attendance, assessment marks/results, date sheets, hall assignments, roll slips and teacher-performance reports.</li>
-<li>Payroll plans, working-day joining proration, manual approved increments, salary generation/pay/unpay and lecture registers/rates.</li>
+<li>Payroll plans, joining-month proration, approved increments, salary generation and lecture registers. When the owner records a net salary payment, Finance debits the payroll expense account and credits the selected Cash or Bank account. Unpay reverses the linked journal. The employee needs an active campus and the posting date needs an open accounting period.</li>
 <li>Balanced journal, income and expense posting, chart of accounts, trial balance, profit/loss, General Ledger, cash and shareholder reports.</li>
 <li>Requisition approval, staff advances, split bills and attachments, returns, carry-forward, reimbursement and ageing reconciliation.</li>
 <li>Daily Snapshots record observed fee, attendance and enrolment history. Posted ledger income/expense now refresh after Finance saves; previous unknown captures remain unavailable.</li>
@@ -23,7 +23,7 @@
 </ul></section>
 <section class="form-card"><h2>Partial or incomplete workflows</h2><ul>
 
-<li>Automatic fee receipt posting is available under Ledger Setup → Automatic Fee Ledger Posting. Enable it only after mapping accounts. New receipts post cash-basis gross income and discounts atomically; reversals post on the current date. Earlier receipts are not backfilled. Payroll-to-General-Ledger automatic posting remains separate work.</li>
+<li>Automatic fee receipt posting is available under Ledger Setup → Automatic Fee Ledger Posting. Enable it after mapping accounts. New receipts post cash-basis gross income and discounts in one transaction. Reversals post on the current date. Earlier receipts require separate reconciliation.</li>
 <li>Report/filter/print parity and remaining template tag values still need reference-specific checks. All 37 reference widgets are implemented under General → Widgets, with source access checks and explicit unavailable telemetry.</li>
 <li>Manual employee increments are implemented; recurring annual increments and sandwich leave are disabled as requested. A saved Consecutive lecture preference does not create future lectures; the school enters and approves delivered lectures explicitly. Fee and payroll calculations follow their displayed saved rules, not guessed reference rules.</li>
 <li>Daily history cannot backfill unobserved dates. Old saved snapshots remain frozen, including after backdated journals; current captures refresh enabled history.</li>

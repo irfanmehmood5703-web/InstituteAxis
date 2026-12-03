@@ -1,4 +1,5 @@
 """Personal dashboard layouts; saved preferences belong to one institute owner."""
+from collections import Counter
 from datetime import date
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
@@ -97,7 +98,9 @@ def configure_dashboard(app, db):
         ordered = selected+[catalog[k] for k in KEYS if k in catalog and k not in layout['widgets']]
         scope = (getattr(g,'school_identity',None) or {}).get('scope','demo')
         scope += ':'+str(session.get('owner_id','demo'))
-        stats=app.extensions['operation_helpers']['dashboard'](cover_day=today)
+        selected_keys={item['key'] for item in selected}
+        show_cashflow='months' in selected_keys
+        stats=app.extensions['operation_helpers']['dashboard'](cover_day=today,include_cashflow=show_cashflow)
         if 'collected' in quick:
             from decimal import Decimal
             import hashlib
@@ -140,27 +143,24 @@ def configure_dashboard(app, db):
                 is_current=is_current,
                 notice=notice,
             )
-        if any(item['key']=='expenses' for item in selected):
+        if show_cashflow or 'expenses' in selected_keys:
             models=app.extensions['ledger_models']
             J,L=models['journal'],models['line']
-            stats['expenses']=sum(debit-credit for snapshot,debit,credit in db.session.query(L.snapshot,L.debit,L.credit).join(J,J.id==L.journal_id).filter(J.day>=today.replace(day=1),J.day<=today).all() if snapshot.get('account_class')=='Expense')
-        if any(item['key']=='months' for item in selected):
-            # Cashflow by actual receipt and ledger posting dates; unlike the fee chart,
-            # these totals are not attributed to the original challan billing month.
-            from collections import defaultdict
-            from datetime import timedelta
-            year=today.year
-            cash_received=defaultdict(int)
-            for day,amount in db.session.query(app.extensions['ops_models']['receipt'].day,app.extensions['ops_models']['receipt'].amount).filter(app.extensions['ops_models']['receipt'].voided==False,app.extensions['ops_models']['receipt'].day>=date(year,1,1),app.extensions['ops_models']['receipt'].day<=today).all():
-                cash_received[day.month]+=amount
-            models=app.extensions['ledger_models']
-            J,L=models['journal'],models['line']
-            cash_expenses=defaultdict(int)
-            for day,snapshot,debit,credit in db.session.query(J.day,L.snapshot,L.debit,L.credit).join(L,L.journal_id==J.id).filter(J.day>=date(year,1,1),J.day<=today).all():
-                if (snapshot or {}).get('account_class')=='Expense':
-                    cash_expenses[day.month]+=debit-credit
-            stats['monthly_cashflow']=[dict(month=date(year,m,1).strftime('%b %Y'),received=cash_received[m],expenses=cash_expenses[m],net=cash_received[m]-cash_expenses[m]) for m in range(1,today.month+1)]
-        if any(item['key']=='capacity' for item in selected):stats['capacity_rows']=app.extensions['admission_capacity']['rows']()
+            start=date(today.year,1,1) if show_cashflow else today.replace(day=1)
+            cash_expenses=Counter()
+            rows=db.session.query(J.day,L.debit,L.credit).join(L,L.journal_id==J.id).filter(
+                J.day>=start,J.day<=today,L.snapshot['account_class'].as_string()=='Expense')
+            for day,debit,credit in rows:
+                cash_expenses[day.month]+=debit-credit
+            if 'expenses' in selected_keys:
+                stats['expenses']=cash_expenses[today.month]
+            if show_cashflow:
+                cash_received=stats['cash_received_by_month']
+                stats['monthly_cashflow']=[dict(
+                    month=date(today.year,m,1).strftime('%b %Y'),received=cash_received[m],
+                    expenses=cash_expenses[m],net=cash_received[m]-cash_expenses[m]
+                ) for m in range(1,today.month+1)]
+        if 'capacity' in selected_keys:stats['capacity_rows']=app.extensions['admission_capacity']['rows']()
         return render_template('dashboard.html',title='Dashboard',stats=stats,dashboard_date=today,
                                month_remaining=month_remaining,session_dues=session_dues,
                                uncovered_periods=app.extensions['class_cover_helpers']['uncovered'](today, has_absence=stats['cover_absence']),

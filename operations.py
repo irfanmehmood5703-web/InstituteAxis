@@ -2547,7 +2547,7 @@ def configure_operations(app, db, Student, Employee):
     def readiness():
         return render('readiness.html',title='System Check & Testing',storage_backend=db.session.get_bind(mapper=Student.__mapper__).dialect.name,identity_backend=app.extensions['identity_helpers']['control_engine']().dialect.name)
 
-    def dashboard_data(cover_day=None):
+    def dashboard_data(cover_day=None, include_cashflow=False):
         # Keep request work independent of pupil/score count: no per-row ORM
         # lookups, no attachment/salary/certificate payloads, and one pass over
         # scalar financial rows rather than rescanning receipts per month.
@@ -2556,8 +2556,14 @@ def configure_operations(app, db, Student, Employee):
         employee_count,active_employees=db.session.query(db.func.count(Employee.id),db.func.sum(case((Employee.status=='Active',1),else_=0))).one()
         class_label=db.func.coalesce(db.func.nullif(Student.class_name,''),'Unassigned')
         classes=Counter(dict(db.session.query(class_label,db.func.count(Student.id)).filter(Student.status=='Active').group_by(class_label).order_by(class_label).all()))
-        attendance=Counter(dict(db.session.query(Daily.status,db.func.count(Daily.id)).filter(Daily.kind=='student',Daily.day==today).group_by(Daily.status).all()))
-        staff_counts=Counter(dict(db.session.query(Daily.status,db.func.count(Daily.id)).filter(Daily.kind=='staff',Daily.day>=today.replace(day=1),Daily.day<=today).group_by(Daily.status).all()))
+        attendance_rows=db.session.query(Daily.kind,Daily.status,db.func.count(Daily.id)).filter(
+            ((Daily.kind=='student') & (Daily.day==today)) |
+            ((Daily.kind=='staff') & (Daily.day>=today.replace(day=1)) & (Daily.day<=today))
+        ).group_by(Daily.kind,Daily.status)
+        attendance=Counter()
+        staff_counts=Counter()
+        for kind,status,count in attendance_rows:
+            (attendance if kind=='student' else staff_counts)[status]=count
         summary=db.session.query(db.func.sum(case((Workflow.status=='Pending',1),else_=0)),db.func.sum(case((Workflow.kind=='queries',1),else_=0)))
         if cover_day is not None:
             summary=summary.add_columns(app.extensions['class_cover_helpers']['has_unavailability'](cover_day))
@@ -2580,10 +2586,13 @@ def configure_operations(app, db, Student, Employee):
                 if (sid,head) not in claimed and f"student:{sid}:particular:{head}" not in used_arrears:
                     opening_unbilled+=line.get('arrears',0) or 0
         collected=this_month=discount=0;by_bill_month=Counter()
+        cash_received=Counter()
         for row in db.session.query(Receipt.bill_id,Receipt.amount,Receipt.discount,Receipt.day).filter(Receipt.voided==False).all():
             collected+=row.amount;discount+=row.discount
             if str(row.day)[:7]==month_key:this_month+=row.amount
             by_bill_month[bill_months.get(row.bill_id)]+=row.amount
+            if include_cashflow and row.day.year==today.year and row.day<=today:
+                cash_received[row.day.month]+=row.amount
         scores=db.session.query(Score.award_id,Score.paper,Score.obtained).filter(Score.obtained!=None).all()
         award_ids=list({row.award_id for row in scores});papers={}
         for offset in range(0,len(award_ids),900):
@@ -2595,7 +2604,8 @@ def configure_operations(app, db, Student, Employee):
                     present=attendance['Present'],marked=sum(attendance.values()),attendance=attendance,staff_counts=staff_counts,
                     collected=collected,this_month=this_month,due=due,discount=discount,unpaid=unpaid,defaulters=len(defaulters),
                     pending=pending or 0,queries=queries or 0,average=average,classes=classes,months=months,remaining_months=dict(remaining_months),
-                    **({'cover_absence':bool(cover[0])} if cover else {}))
+                    **({'cover_absence':bool(cover[0])} if cover else {}),
+                    **({'cash_received_by_month':cash_received} if include_cashflow else {}))
 
     @bp.route('/dashboard')
     def dashboard():

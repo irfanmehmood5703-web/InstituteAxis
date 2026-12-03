@@ -132,13 +132,16 @@ class DashboardTests(unittest.TestCase):
 
         page = self.c.get('/workspace/dashboard').get_data(as_text=True)
         cards = page.split('<section class="dashboard-overview"', 1)[1].split('</section>', 1)[0]
-        self.assertEqual(cards.count('class="dashboard-metric"'), 4)
+        self.assertEqual(cards.count('class="dashboard-metric"'), 7)
+        for label in ('TOTAL STUDENTS','ACTIVE STUDENTS','INACTIVE STUDENTS','WAITING STUDENTS'):
+            self.assertIn(f'>{label}<',cards)
         self.assertIn('THIS MONTH COLLECTED', cards); self.assertIn('Rs. 800', cards)
         self.assertIn('This month’s challans remaining', cards); self.assertIn('Rs. 1,000', cards)
         self.assertIn('SESSION REMAINING', cards); self.assertIn('Rs. 3,000', cards)
         self.assertIn('TOTAL DUES', cards); self.assertIn('Rs. 15,000', cards)
         self.assertNotIn('PRESENT TODAY', cards)
         self.assertNotIn('ACTIVE EMPLOYEES', cards)
+        self.assertRegex(page, rf'{today:%b %Y}</td><td[^>]*>800</td>')
 
         with patch.dict(app.extensions['general_tools_helpers'], allowed=lambda:['active-students','fee-collection']):
             limited = self.c.get('/workspace/dashboard').get_data(as_text=True)

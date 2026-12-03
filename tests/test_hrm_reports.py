@@ -18,12 +18,16 @@ class HrmReportTests(unittest.TestCase):
         return self.c.post('/workspace/payroll',data=dict(_csrf=self.csrf,action='generate',month='2026-09',employee_ids=str(self.e.id),**changes))
     def report(self,view='salary-report',query=''):
         return self.c.get('/workspace/hrm-reports/'+view+'?from=2026-09&to=2026-10'+query)
-    def test_joining_date_missing_future_midmonth_rejected(self):
-        for joining in ['', '2026-10-01','2026-09-15']:
+    def test_joining_date_rejects_missing_and_future_and_prorates_midmonth(self):
+        for joining in ['', '2026-10-01']:
             self.detail.data={**self.detail.data,'joining_date':joining};db.session.commit()
             self.assertEqual(self.generate().status_code,422,joining);self.assertEqual(self.m['salary'].query.count(),0)
-        self.detail.data={**self.detail.data,'joining_date':'2026-09-01'};db.session.commit()
-        self.assertEqual(self.generate().status_code,302);self.assertEqual(self.m['salary'].query.one().detail['joining_date'],'2026-09-01')
+        self.detail.data={**self.detail.data,'joining_date':'2026-09-15'};db.session.commit()
+        self.assertEqual(self.generate().status_code,302)
+        salary=self.m['salary'].query.one()
+        self.assertEqual(salary.detail['joining_date'],'2026-09-15')
+        self.assertEqual(salary.detail['proration']['eligible_paid_days'],16)
+        self.assertEqual(salary.net,533333)
     def test_missing_plan_in_batch_does_not_generate_partial_payroll(self):
         other=Employee(employee_no='NO-PLAN',name='No Plan',status='Active');db.session.add(other);db.session.commit()
         r=self.c.post('/workspace/payroll',data=dict(_csrf=self.csrf,action='generate',month='2026-09',employee_ids=[str(self.e.id),str(other.id)]))

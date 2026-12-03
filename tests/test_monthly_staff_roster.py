@@ -116,9 +116,14 @@ class MonthlyStaffRosterTests(unittest.TestCase):
         self.assertIn(b'Review required',self.page().data)
         self.assertEqual(self.generate().status_code,422);self.assertEqual(self.S.query.count(),0)
         self.assertEqual(self.save(counts={'Absent':1,'Late':1}).status_code,302)
-        self.calendar.working_dates=self.calendar.working_dates[1:];db.session.commit()
+        original_dates=self.calendar.working_dates
+        self.calendar.working_dates=original_dates[1:];db.session.commit()
+        self.assertNotIn(b'Review required',self.page().data)
+        self.calendar.working_dates=original_dates[-1:];db.session.commit()
         self.assertEqual(self.generate().status_code,422)
         self.assertEqual(self.S.query.count(),0)
+        self.calendar.working_dates=original_dates[1:];db.session.commit()
+        self.assertEqual(self.generate().status_code,302)
     def test_bulk_save_is_atomic_and_monthly_present_does_not_invent_bonus_days(self):
         from werkzeug.datastructures import MultiDict
         first=self.params(counts={'Present':22})

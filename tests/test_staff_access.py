@@ -59,7 +59,10 @@ class StaffAccessTests(unittest.TestCase):
         self.tenant(allow);self.login()
         page=self.c.get('/workspace/general/widgets/report/active-students')
         self.assertEqual(page.status_code,200);self.assertIn(b'Pupil Campus A',page.data);self.assertNotIn(b'Pupil Campus B',page.data)
-        page=self.c.get('/workspace/general/widgets/report/unpaid-amount')
+        page=self.c.get('/workspace/general/widgets/report/unpaid-amount',query_string={
+            'period':'custom','from':'2026-11-01','to':'2026-11-30',
+        })
+        self.assertEqual(page.status_code,200)
         self.assertIn(b'Pupil Campus A',page.data);self.assertNotIn(b'Pupil Campus B',page.data)
         self.assertEqual(self.c.get('/workspace/general/widgets/report/income-expenses').status_code,403)
         self.assertEqual(self.c.get('/workspace/general/widgets/report/active-students?export=xlsx').status_code,403)
