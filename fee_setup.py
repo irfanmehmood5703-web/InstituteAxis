@@ -5,7 +5,8 @@ from flask import Blueprint,abort,flash,redirect,render_template,request,session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from operations import money
-from student_fee_plans import PARTICULARS
+from student_fee_plans import PARTICULARS, increment_lines
+from decimal import Decimal
 
 TIMINGS={'monthly':'Every month','months':'Chosen months','first':'First challan only','manual':'Ask when making challans','fine':'By fine policy'}
 REQUIRED_FEE_HEADS=('Registration Fee','Admission Fee','Tuition Fee')
@@ -171,6 +172,44 @@ def configure_fee_setup(app,db,Student):
         selective=bool(schedule.lines) and all(x.get('selected_mode') for x in schedule.lines)
         keys=[x['key'] for x in schedule.lines] if selective else list(PARTICULARS)+[k for k in bykey if k not in PARTICULARS]
         return [dict(particular=k,actual=bykey[k]['amount'] if k in bykey else 0,discount=0,arrears=0,fee_rules=rules(bykey[k]) if k in bykey else {}) for k in keys]
+    def activate_pending_migrations():
+        """Called under the existing setup write lock; never posts bills or receipts."""
+        db.session.flush()
+        maps=app.extensions['institute_setup_helpers']['payload'](refresh=True)['maps']
+        activated=0; pending=0
+        for detail in rm['student'].query.all():
+            data=dict(detail.data or {})
+            if not data.get('migration_fee_schedule_pending'):continue
+            student=db.session.get(Student,detail.student_id)
+            if not student or student.status not in ('Active','Waiting'):continue
+            if P.query.filter_by(student_id=student.id).first():
+                pending+=1;continue
+            candidates=for_student(student,data)
+            mapped={name for m in maps.get(data.get('campus',''),[]) if m.get('class_name')==student.class_name for name in m.get('fee_plans',[])}
+            if mapped:candidates=[x for x in candidates if x.name in mapped]
+            preferred=data.get('fee_plan')
+            if preferred:candidates=[x for x in candidates if x.name==preferred]
+            if len(candidates)!=1:
+                pending+=1;continue
+            schedule=candidates[0];lines=assigned_rows(schedule)
+            balances=data.get('migration_pending_arrears') or {}
+            if not set(balances)<= {x['particular'] for x in lines}:
+                pending+=1;continue
+            for line in lines:line['arrears']=balances.get(line['particular'],0)
+            try:lines=increment_lines(lines,Decimal('0'),False)
+            except ValueError:
+                pending+=1;continue
+            effective=date.today().strftime('%Y-%m')
+            plan=dict(schedule=schedule.name,lines=lines,percentage='0',year=effective[:4],reason='',notes='Imported student fee plan',**snapshot(schedule))
+            db.session.add(P(student_id=student.id,effective=effective,data=plan))
+            data.update(fee_plan=schedule.name,migration_fee_schedule_pending=False)
+            data.pop('migration_pending_arrears',None)
+            detail.data=data
+            audit('Activate migrated fee plan',student_id=student.id,schedule=schedule.name,opening_arrears=balances)
+            activated+=1
+        if activated or pending:flash(f'{activated} pending migration fee plans activated; {pending} still require a matching schedule or review.','warning' if pending else 'success')
+        return activated
+
     def snapshot(schedule):return dict(schedule_id=schedule.id,schedule_version=schedule.version,due_day=schedule.due_day)
     def effective_rule(key,line=None):
         row=head_map().get(key);override=(line or {}).get('fee_rules',line or {});mode=override.get('timing','manual') if (line or {}).get('student_custom') else (row.timing if row else 'manual')
@@ -238,6 +277,7 @@ def configure_fee_setup(app,db,Student):
                 if not rm['settings'].query.filter_by(category='fee_plan',value=name,class_name='').first():db.session.add(rm['settings'](category='fee_plan',value=name,class_name=''))
                 audit('Save fee schedule',name=name,campuses=campuses,classes=classes,action=action,before=before,after=dict(description=description,due_day=int(day),lines=lines))
             else:raise ValueError('Choose Save, Duplicate or Delete.')
+            if action in ('save','duplicate'):activate_pending_migrations()
             commit();return redirect(url_for('fee_setup.schedules'))
         previous={}
         for w in W.query.filter_by(kind='fee-plans',status='Active').order_by(W.id).all():previous.setdefault((w.data.get('name',''),w.data.get('campus',''),w.data.get('class_name','')),w)
@@ -274,5 +314,5 @@ def configure_fee_setup(app,db,Student):
 
     @app.context_processor
     def context():return dict(fee_head_label=label)
-    app.extensions['fee_setup_helpers']=dict(heads=heads,label=label,for_student=for_student,scoped_schedule=scoped_schedule,assigned_rows=assigned_rows,snapshot=snapshot,resolve=resolve,effective_rule=effective_rule,eligible=eligible,due=due,discount_choices=discount_choices)
+    app.extensions['fee_setup_helpers']=dict(activate_pending_migrations=activate_pending_migrations,heads=heads,label=label,for_student=for_student,scoped_schedule=scoped_schedule,assigned_rows=assigned_rows,snapshot=snapshot,resolve=resolve,effective_rule=effective_rule,eligible=eligible,due=due,discount_choices=discount_choices)
     app.register_blueprint(bp)
