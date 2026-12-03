@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from app_builder_auth import authenticate_builder,QR_WORKFLOW,REPOSITORY
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-SOURCE_VERSION=31
+SOURCE_VERSION=32
 LAUNCHER_LABELS={
     'parents': 'Parent App',
     'teacher': 'Teacher App',
@@ -316,7 +316,13 @@ def configure_school_apps(app,db):
             return jsonify(available=False),200,{'Cache-Control':'private, no-store'}
         ticket=update_ticket().dumps([scope,role,build.sequence])
         link='https://schoolflow-phase1.onrender.com'+url_for('school_apps.mobile_update_download',ticket=ticket,role=role)
-        whats_new='Shorter app names on your home screen.' if build.spec.get('source_version',1)>=31 else 'InstituteAxis app improvements.'
+        source_version=build.spec.get('source_version',1)
+        if source_version>=32:
+            whats_new='Latest InstituteAxis app release with improved background notification retries for Parent, Teacher, Owner and SMS apps.'
+        elif source_version>=31:
+            whats_new='Shorter app names on your home screen.'
+        else:
+            whats_new='InstituteAxis app improvements.'
         response=jsonify(available=True,version_code=build.sequence,version_name="0.3-school-test."+str(build.sequence),
                          whats_new=whats_new,minimum_supported_version_code=max(0,int(os.environ.get("SCHOOLFLOW_MIN_ANDROID_VERSION_CODE","0"))),
                          sha256=file.sha256,url=link)

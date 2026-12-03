@@ -14,6 +14,7 @@ from datetime import datetime,timedelta,timezone
 from flask import g
 from app import app,db
 import app_builder_auth as auth
+from school_apps import SOURCE_VERSION
 
 class SchoolAppTests(unittest.TestCase):
     @classmethod
@@ -43,7 +44,7 @@ class SchoolAppTests(unittest.TestCase):
         c=self.clients[index];c.get('/workspace/general/app-links')
         with c.session_transaction() as s:csrf=s['record_csrf']
         return c.post('/workspace/general/school-apps/prepare',data={'_csrf':csrf,'display_name':name or self.schools[index][3],'version':version})
-    def claim(self,headers=None):return self.worker.post('/api/app-builder/claim',json={'source_version':31},headers=headers or self.headers)
+    def claim(self,headers=None):return self.worker.post('/api/app-builder/claim',json={'source_version':SOURCE_VERSION},headers=headers or self.headers)
     def key(self,job,other=False):
         if job['signing'].get('keystore') and not other:return self.worker.put('/api/app-builder/'+job['id']+'/signing',json={'keystore':job['signing']['keystore']},headers=self.headers)
         password=job['signing']['password'];key=rsa.generate_private_key(public_exponent=65537,key_size=2048) if other else self.rsa
@@ -222,10 +223,10 @@ class SchoolAppTests(unittest.TestCase):
 
     def test_central_update_queues_existing_school_once_and_refuses_old_worker(self):
         self.prepare();job=self.claim().json['job'];self.complete(job)
-        old=self.M['build'].query.one();old.spec={**old.spec,'source_version':30};db.session.commit()
-        self.assertEqual(self.worker.post('/api/app-builder/claim',json={},headers=self.headers).status_code,409)
+        old=self.M['build'].query.one();old.spec={**old.spec,'source_version':SOURCE_VERSION-1};db.session.commit()
+        self.assertEqual(self.worker.post('/api/app-builder/claim',json={'source_version':SOURCE_VERSION-1},headers=self.headers).status_code,409)
         update=self.claim().json['job'];self.assertEqual(update['sequence'],2)
-        self.assertEqual(update['branding']['source_version'],31)
+        self.assertEqual(update['branding']['source_version'],SOURCE_VERSION)
         self.assertEqual(update['branding']['launcher_labels'],{
             'parents':'Parent App','teacher':'Teacher App','owner':'Owner App','sms':'SMS App','qr':'QR Attendance','face':'Gate App'})
         self.assertEqual(self.claim().json['job']['id'],update['id'])
@@ -235,7 +236,7 @@ class SchoolAppTests(unittest.TestCase):
         completed=self.complete(update)
         published=self.worker.get(update_url).json
         self.assertEqual(published['version_code'],2)
-        self.assertEqual(published['whats_new'],'Shorter app names on your home screen.')
+        self.assertIn('background notification retries',published['whats_new'])
         self.assertEqual({app['role']:app['label'] for app in completed['artifacts']},{role:label for role,label in update['branding']['launcher_labels'].items() if role!='face'})
         self.assertIsNone(self.claim().json['job'])
         self.assertEqual(self.M['build'].query.count(),2)
