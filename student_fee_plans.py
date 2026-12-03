@@ -283,6 +283,20 @@ def configure_student_fee_plans(app, db, Student):
         already_billed={sid for (sid,) in db.session.query(Bill.student_id).filter(Bill.month==selected_month).distinct().all()}
         filtered=app.extensions['record_helpers']['filter_students']().filter(Student.status=='Active').order_by(Student.name).all()
         eligible_students=[s for s in filtered if s.id not in already_billed and current(s.id,selected_month)]
+        helper=app.extensions['fee_setup_helpers']
+        existing_students=set();used_arrears=set()
+        for sid,lines in db.session.query(Bill.student_id,Bill.lines).all():
+            existing_students.add(sid)
+            used_arrears.update(x['arrears_key'] for x in lines if x.get('arrears_key'))
+        claimed={(sid,head) for sid,head in db.session.query(FeeArrearsClaim.student_id,FeeArrearsClaim.particular).all()}
+        previews={}
+        for s in eligible_students:
+            p=current(s.id,selected_month)
+            rows=[]
+            for x in p.data['lines']:
+                head=x['particular'];rule=helper['effective_rule'](head,x);first=s.id not in existing_students
+                rows.append(dict(head=head,actual=x['actual'],discount=x['discount'],net=x['net'],auto=rule['timing'] not in ('manual','fine'),eligible_auto=helper['eligible'](rule,selected_month,first,False),eligible_selected=helper['eligible'](rule,selected_month,first,True),arrears=x['arrears'] if (s.id,head) not in claimed and f"student:{s.id}:particular:{head}" not in used_arrears else 0))
+            previews[s.id]=rows
         fine_helper=app.extensions.get('fine_queue_helpers');pending_fines=fine_helper['rows']() if fine_helper else []
-        return render('student_fee_plan_generate.html',pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,filter_choices=app.extensions['record_helpers']['choices'](),heads=all_heads,today=date.today().isoformat(),selected_month=selected_month)
+        return render('student_fee_plan_generate.html',pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,previews=previews,filter_choices=app.extensions['record_helpers']['choices'](),heads=all_heads,today=date.today().isoformat(),selected_month=selected_month)
     app.register_blueprint(bp)
