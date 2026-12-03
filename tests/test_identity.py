@@ -109,7 +109,10 @@ class IdentityTests(unittest.TestCase):
         self.assertNotIn('Private Campus A',self.client.get('/workspace/core/admission-options').json['campuses'])
 
     def test_public_landing_and_every_workspace_entry_is_gated(self):
-        self.assertIn(b'More time for', self.client.get('/').data)
+        landing = self.client.get('/').data
+        self.assertIn(b'Run your institute.', landing)
+        self.assertIn(b'href="/auth/institute"', landing)
+        self.assertNotIn(b'/vendor/login', landing)
         for path in ['/workspace/dashboard', '/records/student', '/records/files/1', '/workspace/certificates', '/admissions', '/hrm', '/attendance', '/exams', '/settings']:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 302, path)

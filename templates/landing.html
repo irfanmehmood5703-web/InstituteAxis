@@ -1,4 +1,23 @@
 {% extends 'public_base.html' %}
+{% set title = 'Education management' %}
+{% macro signin_url() %}{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}{% endmacro %}
+{% set modules = [
+  ('admissions', 'Admissions', 'Follow enquiries, enrol students and manage family records and certificates.', 'Inquiries', 'Student records'),
+  ('fees', 'Fees & finance', 'Set fee plans, issue challans, record payments and review outstanding balances.', 'Fee plans', 'Collection reports'),
+  ('attendance', 'Attendance', 'Record student and staff attendance and review absences across campuses.', 'Daily registers', 'QR attendance'),
+  ('academics', 'Exams & academics', 'Prepare date sheets, manage marks and publish results for families.', 'Exam schedules', 'Progress reports'),
+  ('staff', 'Staff & payroll', 'Manage employee records, leave, salary plans and payroll approvals.', 'Staff records', 'Salary reports'),
+  ('updates', 'Communication', 'Share class diary updates and notices, and review the SMS sending log.', 'Class diary', 'Notices')
+] %}
+
+{% macro demo_button(class_name='landing-action landing-action-outline') %}
+  {% if config.PUBLIC_DEMO_ENABLED %}
+  <form method="post" action="{{ url_for('identity.demo') }}">
+    <input type="hidden" name="_csrf" value="{{ record_csrf }}">
+    <button class="{{ class_name }}" type="submit">Open the test demo <span class="landing-arrow" aria-hidden="true"></span></button>
+  </form>
+  {% endif %}
+{% endmacro %}
 
 {% block public_head %}
 <link rel="stylesheet" href="{{ asset_url('landing.css') }}">
@@ -9,13 +28,15 @@
 <header class="landing-header">
   <div class="landing-shell landing-nav">
     <a class="landing-brand" href="{{ url_for('home') }}">
-      <img src="{{ asset_url('instituteaxis-mark.svg') }}" alt="" width="34" height="34">
+      <img src="{{ asset_url('instituteaxis-mark.svg') }}" alt="" width="36" height="36">
       <span>Institute<strong>Axis</strong></span>
     </a>
     <nav class="landing-nav-links" aria-label="Main navigation">
-      <a class="landing-feature-link" href="#school-workspace">Features</a>
-      <a class="landing-action landing-action-compact" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in <span aria-hidden="true">→</span></a>
+      <a href="#school-workspace">Platform</a>
+      <a href="#workflow">How it works</a>
+      <a href="#connected">Apps</a>
     </nav>
+    <a class="landing-action landing-action-compact" href="{{ signin_url() }}">Sign in <span class="landing-arrow" aria-hidden="true"></span></a>
   </div>
 </header>
 {% endblock %}
@@ -24,74 +45,112 @@
 <section class="landing-intro" aria-labelledby="landing-title">
   <div class="landing-shell landing-intro-grid">
     <div class="landing-intro-copy">
-      <p class="landing-tagline">Complete Education Management System</p>
-      <h1 id="landing-title">More time for<br><em>what matters.</em></h1>
-      <p class="landing-description">Manage admissions, fees, attendance, exams and payroll in one organised institute workspace.</p>
+      <p class="landing-tagline"><span></span> Complete Education Management System</p>
+      <h1 id="landing-title">Run your institute.<br><em>See the whole day.</em></h1>
+      <p class="landing-description">Bring admissions, fees, attendance, exams and payroll into one workspace for schools, colleges and academies.</p>
       <div class="landing-actions">
-        <a class="landing-action" href="{{ start_url ~ '?next=sign-in' if start_url else url_for('identity.institute') }}">Sign in to your institute <span aria-hidden="true">→</span></a>
-        {% if config.PUBLIC_DEMO_ENABLED %}
-        <form method="post" action="{{ url_for('identity.demo') }}">
-          <input type="hidden" name="_csrf" value="{{ record_csrf }}">
-          <button class="landing-action landing-action-outline" type="submit">Explore the test demo</button>
-        </form>
-        {% endif %}
+        <a class="landing-action" href="{{ signin_url() }}">Sign in to your institute <span class="landing-arrow" aria-hidden="true"></span></a>
+        {{ demo_button() }}
       </div>
-      <p class="landing-sign-in-note">Have your Institute Code ready when you sign in.</p>
+      <p class="landing-sign-in-note">Have your Institute Code ready to sign in.</p>
     </div>
-    <figure class="landing-visual landing-photo">
-      <img src="{{ asset_url('instituteaxis-landing.webp') }}" alt="An education administrator working at her desk" width="1200" height="800" fetchpriority="high">
+    <figure class="landing-visual">
+      <div class="landing-photo">
+        <img src="{{ asset_url('instituteaxis-landing.webp') }}" alt="An education administrator working at her desk" width="1200" height="800" fetchpriority="high">
+      </div>
+      <figcaption class="landing-preview">
+        <div class="landing-preview-heading">
+          <strong>Institute overview</strong>
+          <span>Sample data</span>
+        </div>
+        <dl class="landing-preview-metrics">
+          <div><dt>Attendance today</dt><dd>96%</dd></div>
+          <div><dt>Fees received today</dt><dd>Rs 24,500</dd></div>
+        </dl>
+        <div class="landing-preview-foot">
+          <span>Admissions to review</span><strong>4 applications</strong>
+        </div>
+      </figcaption>
     </figure>
   </div>
+  <div class="landing-shell landing-quick-links" aria-label="Explore the platform">
+    {% for key, name, description, first, second in modules %}
+    <a href="#module-{{ key }}">{{ name }} <span class="landing-arrow landing-arrow-down" aria-hidden="true"></span></a>
+    {% endfor %}
+  </div>
 </section>
-<section class="landing-shell landing-workspace" id="school-workspace" aria-labelledby="workspace-title">
-  <h2 id="workspace-title">Run your institute from one workspace.</h2>
+
+<section class="landing-shell landing-section" id="school-workspace" aria-labelledby="workspace-title">
+  <div class="landing-section-heading">
+    <h2 id="workspace-title">The tools to run<br>your institute.</h2>
+    <p>Keep office, classroom and finance work connected across your campuses.</p>
+  </div>
   <div class="landing-card-grid">
-    <article class="landing-card">
-      <span class="landing-card-icon" aria-hidden="true"></span>
-      <h3>Admissions &amp; fees</h3>
-      <p>Manage student records, fee plans, challans, receipts and certificates.</p>
+    {% for key, name, description, first, second in modules %}
+    <article class="landing-card" id="module-{{ key }}">
+      <span class="landing-card-icon landing-card-icon-{{ key }}" aria-hidden="true"></span>
+      <h3>{{ name }}</h3>
+      <p>{{ description }}</p>
+      <ul class="landing-card-tools" aria-label="{{ name }} tools"><li>{{ first }}</li><li>{{ second }}</li></ul>
     </article>
-    <article class="landing-card">
-      <span class="landing-card-icon landing-card-icon-attendance" aria-hidden="true"></span>
-      <h3>Exams &amp; attendance</h3>
-      <p>Record daily attendance and prepare date sheets, marks and progress reports.</p>
-    </article>
-    <article class="landing-card">
-      <span class="landing-card-icon landing-card-icon-payroll" aria-hidden="true"></span>
-      <h3>Staff &amp; payroll</h3>
-      <p>Manage employee records, salary plans and attendance deductions.</p>
-    </article>
+    {% endfor %}
   </div>
-  {% if config.PUBLIC_DEMO_ENABLED %}
-  <p class="landing-demo-note">Use fictional records in the public demo.</p>
-  {% endif %}
 </section>
-<section class="landing-roles" aria-labelledby="landing-roles-title">
-  <div class="landing-shell landing-roles-grid">
-    <div class="landing-roles-copy">
-      <h2 id="landing-roles-title">Keep your institute connected.</h2>
-      <p>Parents, teachers and institute leaders each have access to the information and tools they need.</p>
+
+<section class="landing-workflow" id="workflow" aria-labelledby="workflow-title">
+  <div class="landing-shell landing-workflow-grid">
+    <div>
+      <h2 id="workflow-title">From first enquiry<br>to the next term.</h2>
+      <p>See how everyday work moves from the office to the classroom and back to your dashboard.</p>
+      {% if config.PUBLIC_DEMO_ENABLED %}{{ demo_button() }}<p class="landing-demo-note">Use fictional records in the public demo.</p>{% endif %}
     </div>
-    <div class="landing-role-list">
-      <details name="landing-roles" open>
-        <summary>Parent portal</summary>
-        <p>View your child's attendance, class diary, institute notices and published results.</p>
+    <div class="landing-workflow-list">
+      <details name="institute-workflow" open>
+        <summary>Enrol a student</summary>
+        <p>Record the enquiry, add the student and family, and assign the campus, class and fee plan.</p>
       </details>
-      <details name="landing-roles">
-        <summary>Teacher workspace</summary>
-        <p>See assigned classes and timetables, mark attendance, and enter diary updates and exam marks.</p>
+      <details name="institute-workflow">
+        <summary>Issue a challan and collect fees</summary>
+        <p>Generate a challan, record the amount paid, and see the receipt and outstanding balance.</p>
       </details>
-      <details name="landing-roles">
-        <summary>Institute administration</summary>
-        <p>Manage campus access, review fee collection and approve salary plans from the institute workspace.</p>
+      <details name="institute-workflow">
+        <summary>Track attendance and results</summary>
+        <p>Mark the daily register, review absences, and publish exam results when they’re ready.</p>
+      </details>
+      <details name="institute-workflow">
+        <summary>Review your institute’s activity</summary>
+        <p>Open campus reports for collections, attendance and payroll from the owner workspace.</p>
       </details>
     </div>
   </div>
+</section>
+
+<section class="landing-shell landing-section landing-roles" id="connected" aria-labelledby="landing-roles-title">
+  <div class="landing-section-heading">
+    <h2 id="landing-roles-title">Your institute,<br>connected.</h2>
+    <p>Give owners, teachers and families the tools they need for their part of the day.</p>
+  </div>
+  <div class="landing-card-grid">
+    <article class="landing-role-card"><h3>Owner App</h3><p>Review collection and attendance, switch campus views, and open finance and staff reports.</p></article>
+    <article class="landing-role-card"><h3>Teacher App</h3><p>Open assigned classes and timetables, mark attendance, and enter diary updates and exam marks.</p></article>
+    <article class="landing-role-card"><h3>Parent App</h3><p>View your child’s attendance, fee information, class diary, notices and published results.</p></article>
+  </div>
+  <p class="landing-app-note">Ask your institute for its Android app links. Additional tools include the SMS, QR Attendance and Gate apps.</p>
 </section>
 {% endblock %}
 
 {% block public_footer %}
 <footer class="landing-footer">
-  <div class="landing-shell">InstituteAxis · Complete Education Management System</div>
+  <div class="landing-shell landing-footer-inner">
+    <div>
+      <a class="landing-brand" href="{{ url_for('home') }}"><img src="{{ asset_url('instituteaxis-mark.svg') }}" alt="" width="30" height="30"><span>Institute<strong>Axis</strong></span></a>
+      <p>Complete Education Management System</p>
+    </div>
+    <nav aria-label="Footer navigation">
+      <a href="#school-workspace">Platform</a>
+      <a href="#connected">Apps</a>
+      <a href="{{ signin_url() }}">Institute sign in <span class="landing-arrow" aria-hidden="true"></span></a>
+    </nav>
+  </div>
 </footer>
 {% endblock %}

@@ -45,7 +45,7 @@ class GateTrialTests(unittest.TestCase):
         self.seed()
         client = app.test_client()
         landing = client.get('/')
-        self.assertIn(b'Explore the test demo', landing.data)
+        self.assertIn(b'Open the test demo', landing.data)
         with client.session_transaction() as session:
             token = session['record_csrf']
         self.assertEqual(client.post('/auth/demo', data={'_csrf': token}).status_code, 302)
