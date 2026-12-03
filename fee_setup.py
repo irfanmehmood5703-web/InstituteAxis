@@ -246,6 +246,13 @@ def configure_fee_setup(app,db,Student):
                 if not day.isdigit() or not 1<=int(day)<=31:raise ValueError('Due day must be 1–31; shorter months use their last day.')
                 campuses=request.form.getlist('campuses');classes=request.form.getlist('classes')
                 if not campuses or not classes or any(c not in options('campus') for c in campuses) or any(c not in options('class_name') for c in classes):raise ValueError('Choose configured campuses and classes.')
+                if not (row and action=='save'):
+                    Map=app.extensions['institute_setup_models']['mapping']
+                    for campus in campuses:
+                        for cls in classes:
+                            mapping=Map.query.filter_by(campus=campus,class_name=cls).first()
+                            allowed=(mapping.data or {}).get('fee_plans',[]) if mapping else []
+                            if allowed and name not in allowed:raise ValueError('Select a mapped fee plan for '+campus+' / '+cls+'.')
                 if row and action=='save' and (campuses!=[row.campus] or classes!=[row.class_name] or name!=row.name):raise ValueError('Keep an existing schedule name and scope stable. Use Duplicate for another scope/name.')
                 keys=request.form.getlist('head_key');catalog={h['key'] for h in heads()}
                 if not keys or len(keys)!=len(set(keys)) or not set(keys)<=catalog:raise ValueError('Choose unique configured fee heads.')
@@ -299,7 +306,7 @@ def configure_fee_setup(app,db,Student):
 
         ordered_heads=sorted(heads(),key=lambda h: (0, REQUIRED_FEE_HEADS.index(h['key'])) if h['key'] in REQUIRED_FEE_HEADS else (1,h['label'].casefold()))
         editor=[dict(h,**{'line':source.get(h['key'],dict(amount=0,minimum=None,maximum=None,first_only=False,include_first=False,month_override=False,months=[])), 'selected': h['key'] in REQUIRED_FEE_HEADS or h['key'] in source}) for h in ordered_heads]
-        return render_template('fee_schedules.html',title='Fee schedules',rows=FeeSchedule.query.order_by(FeeSchedule.name,FeeSchedule.campus,FeeSchedule.class_name).all(),row=row,defaults=defaults,previous=list(previous.values()),editor=editor,options=options,months=calendar.month_name,annual=annual,label=label,required_heads=REQUIRED_FEE_HEADS)
+        return render_template('fee_schedules.html',title='Fee schedules',rows=FeeSchedule.query.order_by(FeeSchedule.name,FeeSchedule.campus,FeeSchedule.class_name).all(),row=row,defaults=defaults,previous=list(previous.values()),editor=editor,options=options,months=calendar.month_name,annual=annual,label=label,required_heads=REQUIRED_FEE_HEADS,plan_maps=[dict(campus=m.campus,cls=m.class_name,plans=(m.data or {}).get('fee_plans',[])) for m in app.extensions['institute_setup_models']['mapping'].query.all()])
 
     @bp.get('/preview/<int:schedule_id>')
     def preview(schedule_id):
