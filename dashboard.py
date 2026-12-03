@@ -98,6 +98,15 @@ def configure_dashboard(app, db):
         scope = (getattr(g,'school_identity',None) or {}).get('scope','demo')
         scope += ':'+str(session.get('owner_id','demo'))
         stats=app.extensions['operation_helpers']['dashboard'](cover_day=today)
+        if 'collected' in quick:
+            from decimal import Decimal
+            import hashlib
+            historical_owner='owner:'+str(session['owner_id']) if session.get('owner_id') else 'demo:'+hashlib.sha256(session.get('record_csrf','').encode()).hexdigest()
+            Historical=app.extensions['historical_payment_batch_model']
+            allocations=[row for batch in Historical.query.filter_by(owner=historical_owner).all() for row in batch.data.get('receipts',[])]
+            stats['historical_collected']=int(sum((Decimal(row['amount']) for row in allocations),Decimal('0'))*100)
+            stats['historical_count']=len(allocations)
+            stats['combined_collected']=stats['collected']+stats['historical_collected']
         remaining = stats['remaining_months']
         month_remaining = remaining.get(today.strftime('%Y-%m'), 0)
         session_dues = None
