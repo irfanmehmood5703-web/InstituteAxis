@@ -1,6 +1,7 @@
 """Central, opt-in Firebase registration. Client configuration only, never service credentials."""
 import json,os,re,time
-from threading import Thread
+from threading import Thread, Lock
+from pathlib import Path
 from sqlalchemy import text
 from firebase_connection import SECRET
 from firebase_provisioning import FirebaseManagement, ProvisioningError, PROJECT
@@ -36,6 +37,14 @@ def configure_firebase_registry(app,db):
         if len(set(result.values()))!=len(result):raise ValueError('A Firebase project may belong to only one school')
         return result
 
+    def credentials_for(project):
+        if not isinstance(project,str) or not PROJECT.fullmatch(project):
+            raise ValueError('Invalid Firebase project')
+        # A target can grant the central identity access, or use a separately
+        # secured per-project credential. Neither key is exposed to the builder.
+        dedicated=Path('/etc/secrets')/('firebase-'+project+'.json')
+        return dedicated if dedicated.is_file() else SECRET
+
     def reconcile():
         with app.app_context():
             engine=app.extensions['identity_helpers']['control_engine']()
@@ -48,7 +57,6 @@ def configure_firebase_registry(app,db):
                     return
                 try:
                     assignments=configured_assignments()
-                    manager=FirebaseManagement(write=True)
                     for code,project in sorted(assignments.items()):
                         school=School.query.filter_by(code=code,active=True).first()
                         if not school:
@@ -70,6 +78,7 @@ def configure_firebase_registry(app,db):
                             app.logger.warning('Firebase registry %s: four Android apps already registered',code)
                             continue
                         try:
+                            manager=FirebaseManagement(credential_path=credentials_for(project),write=True)
                             configs=manager.ensure_android_apps(project,key)
                             row.configs=configs;row.state='ready';row.updated=time.time()
                             db.session.commit()
@@ -89,12 +98,19 @@ def configure_firebase_registry(app,db):
                     db.session.remove()
                     conn.execute(text('SELECT pg_advisory_unlock(715932801)'))
 
+    started=Lock()
     def start():
-        if os.environ.get('FIREBASE_ENABLE_REGISTRATION')!='1':return
-        Thread(target=reconcile,name='firebase-registry',daemon=True).start()
+        if os.environ.get('FIREBASE_ENABLE_REGISTRATION')!='1' or not started.acquire(blocking=False):return
+        def loop():
+            # Reconcile new assignments and transient failures without a new deployment.
+            while True:
+                try:reconcile()
+                except Exception:app.logger.warning('Firebase registry: reconciliation unavailable')
+                time.sleep(600)
+        Thread(target=loop,name='firebase-registry',daemon=True).start()
 
     def ready(school_key):
         row=db.session.get(Assignment,school_key)
         return row if row and row.state=='ready' and set(row.configs)=={'parents','teacher','owner','sms'} else None
 
-    app.extensions['firebase_registry']=dict(start=start,ready=ready,model=Assignment)
+    app.extensions['firebase_registry']=dict(start=start,ready=ready,model=Assignment,credentials_for=credentials_for)

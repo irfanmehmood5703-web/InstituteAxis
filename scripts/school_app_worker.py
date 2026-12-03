@@ -103,7 +103,7 @@ def inspect_apks(branding,source_sha,upload_face=None):
         artifacts.append(metadata)
     return dict(source_sha=source_sha,artifacts=artifacts)
 
-def build(branding,logo,keyfile,password):
+def build(branding,logo,keyfile,password,firebase_configs=None):
     module=importlib.util.spec_from_file_location('prepare_branding',CLIENTS/'prepare_branding.py');prepare=importlib.util.module_from_spec(module);module.loader.exec_module(prepare)
     prepare.prepare(branding,logo)
     with tempfile.TemporaryDirectory(prefix='schoolflow-brand-') as tmp:
@@ -112,6 +112,9 @@ def build(branding,logo,keyfile,password):
         if branding.get('face_storage'):
             subprocess.run([os.sys.executable,'download_models.py'],cwd=GATE,check=True)
             run_gradle([*args,':app:lintRelease',':app:assembleRelease'],GATE,password)
+        if firebase_configs:
+            config=Path(tmp)/'firebase.json';config.write_text(json.dumps(firebase_configs))
+            args.append('-PschoolFirebaseFile='+str(config))
         for role in ROLES:
             cap=role.capitalize();args.extend([':app:test'+cap+'DebugUnitTest',':app:lint'+cap+'Debug',':app:assemble'+cap+'Debug'])
         run_gradle(args,CLIENTS,password)
@@ -134,7 +137,7 @@ def run_gradle(args,directory,password):
         time.sleep(delay)
 
 def run(base,fixture_token=None):
-    claimed=api(base,'claim',{'source_version':31},token=fixture_token);job=claimed.get('job')
+    claimed=api(base,'claim',{'source_version':32},token=fixture_token);job=claimed.get('job')
     if not job:print('No pending school app builds.');return False
     bid=job['id']
     try:
@@ -144,7 +147,7 @@ def run(base,fixture_token=None):
             if signing['keystore']:key.write_bytes(base64.b64decode(signing['keystore'],validate=True))
             else:make_key(key,signing['password'])
             api(base,bid+'/signing',{'keystore':base64.b64encode(key.read_bytes()).decode()},method='PUT',token=fixture_token)
-            build(branding,base64.b64decode(job['logo'],validate=True),key,signing['password'])
+            build(branding,base64.b64decode(job['logo'],validate=True),key,signing['password'],job.get('firebase_configs'))
             def upload_face(path,metadata):
                 target=api(base,bid+'/face-upload',{'sha256':metadata['sha256'],'size':metadata['size']},token=fixture_token)
                 with path.open('rb') as stream:

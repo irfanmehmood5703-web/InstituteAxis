@@ -179,6 +179,8 @@ from school_apps import configure_school_apps
 configure_school_apps(app,db)
 from firebase_registry import configure_firebase_registry
 configure_firebase_registry(app,db)
+from firebase_push import configure_firebase_push
+configure_firebase_push(app,db)
 from firebase_connection import start_connection_check
 start_connection_check(app)
 from general_tools import configure_general_tools
@@ -300,6 +302,7 @@ with app.app_context():
 if 'gunicorn' in os.path.basename(sys.argv[0]):
     app.extensions['fine_automation_helpers']['start_worker']()
     app.extensions['firebase_registry']['start']()
+    app.extensions['firebase_push']['start']()
 
 if __name__=='__main__':
     app.run(host='0.0.0.0',port=int(os.getenv('PORT',5000)),debug=False)
