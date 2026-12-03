@@ -143,6 +143,14 @@ class SchoolAppTests(unittest.TestCase):
         self.assertIsNone(self.claim().json['job'])
         self.assertEqual(self.claim(self.token(sub=auth.IMMUTABLE_SUBJECT)).status_code,200)
         self.assertEqual(self.claim(self.token(sub=auth.IMMUTABLE_SUBJECT.replace('@349908224/','@999999/'))).status_code,403)
+    def test_oidc_accepts_both_names_for_the_same_repository_during_rename(self):
+        legacy=dict(repository=auth.LEGACY_REPOSITORY,
+                    workflow_ref=auth.WORKFLOW.replace(auth.REPOSITORY,auth.LEGACY_REPOSITORY,1))
+        for subject in (f'repo:{auth.LEGACY_REPOSITORY}:ref:refs/heads/main',
+                        auth.IMMUTABLE_SUBJECT.replace('/InstituteAxis@','/SchoolFlow@')):
+            self.assertEqual(self.claim(self.token(sub=subject,**legacy)).status_code,200)
+            self.assertEqual(self.claim(self.token(sub=subject,repository_id='999999',**legacy)).status_code,403)
+        self.assertEqual(self.claim(self.token(sub=auth.IMMUTABLE_SUBJECT,**legacy)).status_code,403)
     def test_artifacts_are_school_bound_and_public_links_share_no_account_access(self):
         self.prepare();job=self.claim().json['job'];self.complete(job)
         self.assertEqual(self.clients[0].get('/workspace/general/school-apps/parents/download').status_code,200)
