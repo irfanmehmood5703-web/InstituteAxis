@@ -84,6 +84,9 @@ def configure_institute_setup(app, db):
 
     def commit(action,**data):
         if action:db.session.add(Audit(action=action,data={**data,'owner_id':session.get('owner_id')}))
+        if action in (None,'Copy class maps','Undo class map'):
+            activate=app.extensions.get('fee_setup_helpers',{}).get('activate_pending_migrations')
+            if activate:activate()
         try:db.session.commit()
         except (IntegrityError,StaleDataError):
             db.session.rollback();raise ValueError('Another user saved this setup. Reload before retrying.')
