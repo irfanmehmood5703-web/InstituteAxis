@@ -996,14 +996,14 @@ def configure_operations(app, db, Student, Employee):
             return render('challan_print.html',title='Family Challans' if action=='family' else 'Fee Challans',**app.extensions['challan_branding_helpers']['print_context'](rows,action,request.form))
         if action=='freeze' or action=='unfreeze':
             for b in rows: b.frozen=action=='freeze'
-            audit(action,ids=ids);commit();return redirect(url_for('ops.fees',mode='payments'))
+            audit(action,ids=ids);commit();flash('Challans updated successfully.','success');return redirect(url_for('ops.fees',mode='payments'))
         if action=='fine':return app.extensions['late_fee_helpers']['selection'](rows)
         if action=='delete':
             if any(b.paid or b.discount or b.frozen for b in rows): raise ValueError('Paid, discounted or frozen challans cannot be deleted. Reverse receipts first.')
             if request.form.get('confirm')!='yes': raise ValueError('Tick the confirmation box before deleting selected unpaid challans.')
             if any(app.extensions.get('fine_queue_helpers',{}).get('bill_used',lambda bid:False)(b.id) or app.extensions.get('fine_automation_helpers',{}).get('bill_used',lambda bid:False)(b.id) for b in rows):raise ValueError('A selected challan contains posted fine liabilities. Review those charges before deletion; no debt was discarded.')
             for b in rows: db.session.delete(b)
-            audit('Delete unpaid challans',ids=ids);commit();return redirect(url_for('ops.fees',mode='payments'))
+            audit('Delete unpaid challans',ids=ids);commit();flash('Selected unpaid challans deleted successfully.','success');return redirect(url_for('ops.fees',mode='payments'))
         raise ValueError('Choose an available action.')
 
     @bp.route('/reverse-receipts',methods=['GET','POST'])
@@ -1937,7 +1937,7 @@ def configure_operations(app, db, Student, Employee):
                 db.session.rollback();return response
             if obj: obj.data=data;obj.status='Pending'
             else: db.session.add(Workflow(kind='salary-plans',data=data,status='Pending'))
-            audit('Save salary plan',employee=employee_id);commit();flash('Salary plan saved for approval.','success');return redirect(url_for('ops.plans'))
+            audit('Save salary plan',employee=employee_id);commit();flash('Salary plan saved for approval.','success');return redirect(url_for('ops.plans',view=view,**({'edit':edit} if edit else {})))
         return render('salary_plans.html',title='Update Salary Plan' if obj else 'Create Salary Plan',rows=plan_rows(),employee=lambda id:db.session.get(Employee,int(id)),data=obj.data if obj else {},edit=edit,deduction_types=deduction_types,allowances=app.extensions['school_settings_helpers']['items']('allowance'),rule_preview=None,jump_modes=JUMP_MODES,cap_modes=CAP_MODES,policy=policy)
 
     def lecture_amount(entry,month_value):
@@ -2447,7 +2447,7 @@ def configure_operations(app, db, Student, Employee):
                 queue(body,ids,context={'type':'fee-intimation' if fee_mode else 'sms-blaster'})
                 commit()
                 flash('Communication request saved for review. No SMS was sent.','info')
-            return redirect(url_for('ops.messages') if direct else url_for('ops.message_log'))
+            return redirect(url_for('ops.fee_intimation' if fee_mode else 'ops.messages',**{k:request.values.get(k) for k in ('campus','class_name','section','academic_session','search') if request.values.get(k)}))
         return render('messages.html',sms_templates=default_templates,title='Fee Intimation' if fee_mode else 'SMS Blaster',students=students,fee_mode=fee_mode,balances=balances,direct_allowed=direct_allowed,send_token=secrets.token_urlsafe(32))
 
     @bp.route('/messages',methods=['GET','POST'])
@@ -2522,7 +2522,7 @@ def configure_operations(app, db, Student, Employee):
                 app.extensions['fee_ledger_helpers']['post'](receipt);saved.append(b.student_id)
             if not saved: raise ValueError('Enter at least one payment amount.')
             if request.form.get('action')=='send': queue('Fee receipt',list(set(saved)))
-            audit('Family payment' if family_mode else 'Direct payment',students=saved,changes=changes);commit();flash('Payments saved.','success');return redirect(url_for('ops.history'))
+            audit('Family payment' if family_mode else 'Direct payment',students=saved,changes=changes);commit();flash('Payments saved.','success');return redirect(request.path+'?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode({'number':query,'lookup':lookup}))
         return render('batch_payment.html',title='Family-wise Payment' if family_mode else 'Direct Payment',family_mode=family_mode,number=query,lookup=lookup,rows=rows,family_summary=summary,family_options=family_options() if family_mode else [],student=lambda id:db.session.get(Student,id),line_remaining={b.id:payment_particulars(b) for b in rows},token=secrets.token_urlsafe(24))
 
     @bp.route('/setup-demo',methods=['POST'])
