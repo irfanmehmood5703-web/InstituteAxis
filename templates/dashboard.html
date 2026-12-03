@@ -36,6 +36,17 @@
     {% endif %}
     <span class="dashboard-metric-action">View payments <span aria-hidden="true">→</span></span>
   </a>
+  <a class="dashboard-metric" data-tone="finance" href="{{url_for('student_import.historical_payments_history')}}">
+    <span class="dashboard-metric-label">HISTORICAL PAYMENTS</span>
+    <strong>Rs. {{stats.historical_collected|cash}}</strong>
+    <span class="dashboard-metric-detail">{{stats.historical_count}} legacy receipt allocations · Reference only</span>
+    <span class="dashboard-metric-action">View historical payments <span aria-hidden="true">→</span></span>
+  </a>
+  <div class="dashboard-metric" data-tone="finance">
+    <span class="dashboard-metric-label">TOTAL COLLECTION RECORD</span>
+    <strong>Rs. {{stats.combined_collected|cash}}</strong>
+    <span class="dashboard-metric-detail">All-time current system receipts: Rs. {{stats.collected|cash}} · Includes historical reference, not cash balance</span>
+  </div>
   {% endif %}
   {% if session_dues %}
   <a class="dashboard-metric" data-tone="attendance" href="{{session_dues.url}}">
