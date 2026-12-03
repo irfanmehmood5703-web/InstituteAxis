@@ -2,6 +2,11 @@
 import hashlib,hmac,json,secrets
 from flask import abort,g,request,session
 
+def private_school_owner():
+    return bool(session.get('owner_id') and not session.get('staff_id')
+                and not session.get('demo') and not getattr(g,'staff_principal',None)
+                and getattr(g,'school_identity',None))
+
 def actor(app):
     identity=getattr(g,'school_identity',None) or {};staff=getattr(g,'staff_principal',None)
     if staff:return dict(key='staff:'+str(staff.id),label=staff.username,role='Staff',school_id=session.get('institute_id'),school_code=identity.get('code',''),demo=False)

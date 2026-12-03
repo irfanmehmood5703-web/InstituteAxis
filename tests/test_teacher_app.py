@@ -388,8 +388,10 @@ class TeacherAppTests(unittest.TestCase):
             db.session.add(W(kind='automatic-period-reminder',status='Active',data=dict(assignment_id=other.id,assignment=dict(other.data),weekday=1,time='09:31',lead=5)))
         self.tenant(setup)
         self.login('owner@example.invalid')
-        page=self.c.get(root)
+        page=self.c.get(root+'?view=timetable')
         self.assertEqual(page.status_code,200)
+        self.assertIn(b'href="/workspace/core/automatic-reports?view=timetable" aria-current="page"',page.data)
+        self.assertEqual(self.c.get('/workspace/how-to/lecture-timetable').status_code,200)
         self.assertIn(f'value="{self.cid}:Urdu"'.encode(),page.data)
         self.assertNotIn(f'value="{self.cid}:Forbidden subject"'.encode(),page.data)
         data={'_csrf':self.token(),'action':'add','assignment_id':f'{self.cid}:Urdu','weekday':'0','time':'09:00','lead':'5'}
@@ -399,6 +401,8 @@ class TeacherAppTests(unittest.TestCase):
         self.assertEqual(self.c.post(path,data={**data,'assignment_id':str(self.cid),'weekday':'5','time':'11:00'}).status_code,302)
         self.assertEqual(self.c.get('/teacher-app/timetable').status_code,403)
         self.login()
+        self.assertEqual(self.c.get(root+'?view=timetable').status_code,403)
+        self.assertEqual(self.c.get('/workspace/how-to/lecture-timetable').status_code,404)
         home=self.c.get('/teacher-app');self.assertIn(b'Class Timetable',home.data)
         page=self.c.get('/teacher-app/timetable')
         self.assertEqual(page.status_code,200)
@@ -424,7 +428,7 @@ class TeacherAppTests(unittest.TestCase):
             return lecture.id,other.id
         lecture,other=self.tenant(setup)
         self.login('owner@example.invalid')
-        page=self.c.get(root)
+        page=self.c.get(root+'?view=timetable')
         self.assertIn(b'Full Class (all day)',page.data)
         self.assertIn(b'Lecture / Period',page.data)
         data={'_csrf':self.token(),'action':'add_full_class','assignment_id':str(self.cid),'weekdays':['0','1','2','3','4']}
@@ -536,7 +540,7 @@ class TeacherAppTests(unittest.TestCase):
             other=W(kind='teacher-classes',status='Active',data={**row.data,'class_name':'Two','subject':'English'})
             db.session.add(other);db.session.flush();return other.id
         other=self.tenant(setup);self.login('owner@example.invalid')
-        page=self.c.get('/workspace/core/automatic-reports')
+        page=self.c.get('/workspace/core/automatic-reports?view=timetable')
         self.assertEqual(page.status_code,200)
         self.assertIn(b'Teaching days (weekly)',page.data)
         self.assertEqual(page.data.count(b'name="weekdays"'),14)
@@ -573,7 +577,7 @@ class TeacherAppTests(unittest.TestCase):
             other=W(kind='teacher-classes',status='Active',data={**row.data,'class_name':'Two','subject':'English'})
             db.session.add(other);db.session.flush();return other.id
         other=self.tenant(setup);self.login('owner@example.invalid')
-        page=self.c.get('/workspace/core/automatic-reports')
+        page=self.c.get('/workspace/core/automatic-reports?view=timetable')
         self.assertEqual(page.status_code,200)
         self.assertIn(b'data-add-lecture',page.data)
         self.assertIn(b'automatic-reports.js',page.data)
@@ -642,7 +646,7 @@ class TeacherAppTests(unittest.TestCase):
         full=next(id for id,status,d in initial if d['mode']=='full-class')
         history=next(id for id,status,d in initial if d.get('subject')=='History')
         edit=f'{path}/{history}/edit'
-        page=self.c.get(root);self.assertEqual(page.status_code,200)
+        page=self.c.get(root+'?view=timetable');self.assertEqual(page.status_code,200)
         self.assertEqual(page.data.count(b'Edit weekly'),3)
         self.assertIn(b'11:30 PM',page.data);self.assertIn(b'10:30 AM',page.data)
         def review(url):
@@ -699,7 +703,7 @@ class TeacherAppTests(unittest.TestCase):
                 db.session.add(Map(campus='Campus A',class_name=cls,active=True,data=dict(sections=[section],academic_session='2027')))
             return str(staff.employee_id)
         eid=self.tenant(setup);self.login('owner@example.invalid')
-        page=self.c.get(root);self.assertEqual(page.status_code,200)
+        page=self.c.get(root+'?view=timetable');self.assertEqual(page.status_code,200)
         for field in (b'lecture_teacher',b'lecture_campus',b'lecture_class',b'lecture_section',b'lecture_subject'):
             self.assertIn(b'name="'+field+b'"',page.data)
         self.assertIn(b'Two',page.data);self.assertIn(b'Nine',page.data)

@@ -38,8 +38,14 @@ class StudentImportTests(unittest.TestCase):
     def undo(self,batch):return self.c.post(self.path+'/'+batch.id+'/undo',data=dict(_csrf=self.csrf,version=str(batch.version)))
     def test_template_is_private_download_uses_configured_names_and_text_cells(self):
         r=self.c.get(self.path+'/template.xlsx');self.assertEqual(r.status_code,200)
-        wb=load_workbook(io.BytesIO(r.data),data_only=False);headers=[c.value for c in wb['Students'][1]];self.assertIn('Student Name',headers);self.assertIn('Actual — Tuition Fee',headers)
-        self.assertIn('Demo Campus',str(list(wb['Instructions'].values)));wb.close();self.assertEqual(Student.query.count(),0)
+        with io.BytesIO(r.data) as content:
+            wb=load_workbook(content,data_only=False)
+            headers=wb['Students'][1]
+            self.assertEqual([cell.value for cell in headers],['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class','Opening arrears — Tuition Fee'])
+            self.assertTrue(all(cell.data_type=='s' for cell in headers))
+            self.assertIn('Demo Campus',str(list(wb['Instructions'].values)))
+            wb.close()
+        self.assertEqual(Student.query.count(),0)
     def test_upload_mapping_and_review_never_create_students_or_fee_plans(self):
         batch=self.upload();self.assertEqual(Student.query.count(),0);self.assertEqual(self.P.query.count(),0)
         page=self.review(batch);self.assertIn(b'No students or fees have been imported',page.data);self.assertIsNotNone(self.confirmation(batch));self.assertEqual(Student.query.count(),0)
@@ -62,10 +68,22 @@ class StudentImportTests(unittest.TestCase):
         mapping=dict(batch.data['mapping'] and {'map_'+str(i):v for i,v in enumerate(batch.data['mapping'])});mapping.update(map_0='name',map_1='gender')
         page=self.review(batch,**mapping,cell_0_1='F');self.assertNotIn(b'<script>Student',page.data);self.assertIn(b'&lt;script&gt;',page.data);self.confirmation(batch)
         self.assertEqual(self.apply(batch).status_code,302);self.assertEqual(Student.query.one().name,'Fictional <script>Student</script>')
-    def test_bad_fee_amount_bounds_discount_nan_and_missing_schedule(self):
+    def test_bad_fee_amount_bounds_discount_and_nan_block_import(self):
         for changes in [{'amount::Tuition Fee':'2000'},{'amount::Tuition Fee':'6000'},{'discount::Tuition Fee':'3501'},{'arrears::Tuition Fee':'NaN'}]:
             row=self.rows()[0];row.update(changes);batch=self.upload([row]);page=self.review(batch);self.assertNotIn(b'name="confirmation"',page.data);self.assertEqual(Student.query.count(),0)
-        self.schedule.name='Changed';db.session.commit();batch=self.upload();page=self.review(batch);self.assertIn(b'Configure a fee schedule',page.data)
+    def test_missing_schedule_keeps_opening_arrears_pending_without_posting_fees(self):
+        db.session.delete(self.schedule);db.session.commit()
+        row=self.rows()[0];row['arrears::Tuition Fee']='100'
+        batch=self.upload([row]);page=self.review(batch)
+        self.assertIn(b'Fee Schedule Pending',page.data)
+        self.assertEqual(Student.query.count(),0)
+        self.assertEqual(self.apply(batch).status_code,302)
+        student=Student.query.one()
+        details=app.extensions['record_helpers']['raw_many']('student',[student])[student.id]
+        self.assertTrue(details['migration_fee_schedule_pending'])
+        self.assertEqual(details['migration_pending_arrears'],{'Tuition Fee':10000})
+        self.assertEqual(self.P.query.count(),0)
+        self.assertEqual(self.ops['bill'].query.count(),0)
     def test_stale_settings_after_review_require_new_confirmation(self):
         batch=self.upload();self.review(batch);token=self.confirmation(batch)
         self.schedule.lines=[dict(self.schedule.lines[0],amount=400000)];db.session.commit()

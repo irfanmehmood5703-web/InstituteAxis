@@ -2,6 +2,7 @@
 from flask import Blueprint, abort, g, render_template, request, session, url_for
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
+from workspace_actor import private_school_owner
 
 
 def configure_how_to(app):
@@ -18,6 +19,8 @@ def configure_how_to(app):
             for section, items in groups:
                 for title, key in items:
                     if key.startswith('general-') and not private_owner:
+                        continue
+                    if key == 'lecture-timetable' and not private_school_owner():
                         continue
                     # Every menu item must have reviewed instructions. Missing
                     # content is excluded rather than replaced with filler.

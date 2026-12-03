@@ -11,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from school_clock import SCHOOL_TIMEZONE
-from workspace_actor import csrf
+from workspace_actor import csrf,private_school_owner
 
 REPORTS=(
     ('fee-received','Fee Collection','daily','20:00'),
@@ -36,8 +36,7 @@ def period(now,frequency,clock):
 def configure_automatic_reports(app,db,Student,Employee):
     bp=Blueprint('automatic_reports',__name__,url_prefix='/workspace/core/automatic-reports')
     Setting=app.extensions['school_settings_models']['setting'];ops=app.extensions['ops_models']
-    def owner():
-        return bool(session.get('owner_id') and not session.get('staff_id') and not session.get('demo') and not getattr(g,'staff_principal',None) and getattr(g,'school_identity',None))
+    app.add_template_global(private_school_owner)
     def settings():
         row=db.session.get(Setting,KEY)
         data=row.data if row else {}
@@ -118,7 +117,7 @@ def configure_automatic_reports(app,db,Student,Employee):
             out.append(dict(key='auto-report:'+key,revision=rule['frequency']+':'+str(start),title=label,detail=str(start)+' to '+str(end)+' · '+summary(key,start,end),url=url_for('automatic_reports.index')))
         return out
     def events(now=None):
-        if not owner():return []
+        if not private_school_owner():return []
         return due_reports(now)
     def capture(now=None):
         now=now or datetime.now(SCHOOL_TIMEZONE)
@@ -175,7 +174,7 @@ def configure_automatic_reports(app,db,Student,Employee):
             db.session.commit()
     @bp.post('/whatsapp')
     def whatsapp():
-        if not owner():abort(403)
+        if not private_school_owner():abort(403)
         csrf();app.extensions['admission_capacity']['lock']()
         row,cfg=wa_config()
         if request.form.get('version')!=str(row.version if row else 0):abort(409,'Settings changed. Reload first.')
@@ -280,7 +279,7 @@ def configure_automatic_reports(app,db,Student,Employee):
         return sorted(out,key=lambda group:(group['teacher'].casefold(),not group['full'],group['rows'][0].data.get('time',''),group['campus'],group['class_name'],group['section'],group['subject']))
     @bp.route('/periods/<int:pid>/edit',methods=['GET','POST'])
     def edit_period(pid):
-        if not owner():abort(403)
+        if not private_school_owner():abort(403)
         csrf()
         if request.method=='POST':app.extensions['admission_capacity']['lock']()
         rows=period_rows()
@@ -398,7 +397,7 @@ def configure_automatic_reports(app,db,Student,Employee):
         return sorted(alerts,key=lambda p:(p['due_at'],p['starts_at'],p['campus'],p['class_name'],p['section'],p['subject']))[:200]
     @bp.post('/periods')
     def periods():
-        if not owner():abort(403)
+        if not private_school_owner():abort(403)
         csrf();app.extensions['admission_capacity']['lock']()
         action=request.form.get('action')
         if action in ('add','add_full_class'):
@@ -517,7 +516,7 @@ def configure_automatic_reports(app,db,Student,Employee):
         db.session.commit();return redirect(url_for('automatic_reports.index',view='timetable',_anchor='saved-timetable'))
     @bp.route('',methods=['GET','POST'])
     def index():
-        if not owner():abort(403)
+        if not private_school_owner():abort(403)
         if request.method=='POST':
             csrf()
             app.extensions['admission_capacity']['lock']()

@@ -31,13 +31,12 @@ class OperationTests(unittest.TestCase):
         data=dict(employee_id=str(self.e.id),basic=1000000,security_return=0,security_payment=0,incentive_per_lecture=0,annual_increment=0,bonus_amount=0,rules=[dict(status='Absent',allowed=0,type='Abs',amount=10000,frequency='Recursive',jump=0,limit=0)])
         data.update(changes);p=self.m['workflow'](kind='salary-plans',status='Approved',data=data);db.session.add(p);db.session.commit();return p
     def test_all_menu_entries_render_and_keep_order(self):
-        self.assertEqual([len([x for _,items in g for x in items]) for g in MENUS.values()],[5,16,4,9,21,16,12])
+        self.assertEqual([len([x for _,items in g for x in items]) for g in MENUS.values()],[5,16,4,9,22,16,12])
         for groups in MENUS.values():
             for _,items in groups:
                 for _,key in items:
-                    # Owner-only Library/Leaves/Feedback use real institute auth
-                    # and are covered by test_general_api, not this demo fixture.
-                    if key.startswith('general-'):continue
+                    # Owner-only pages are covered by authenticated test fixtures.
+                    if key.startswith('general-') or key=='lecture-timetable':continue
                     r=self.client.get('/workspace/'+key,follow_redirects=True)
                     self.assertEqual(r.status_code,200,key)
         nav=self.client.get('/workspace/dashboard').data.split(b'<nav class="workspace-navigation"',1)[1].split(b'</nav>',1)[0]
@@ -56,6 +55,7 @@ class OperationTests(unittest.TestCase):
             self.assertIn(label,nav)
         self.assertIn(b'<summary>Examination</summary>',nav)
         self.assertNotIn(b'School App Links',sections[b'General'])
+        self.assertNotIn(b'Lecture Timetable',sections[b'Staff Management'])
         tools = nav.rsplit(b'</details>',1)[1]
         self.assertEqual(re.findall(rb'<strong>([^<]+)</strong>',tools),
                          [b'Substitute Teacher / Class Cover',b'Student Follow-up Center',b'School Migration Center',b'School App Links'])
