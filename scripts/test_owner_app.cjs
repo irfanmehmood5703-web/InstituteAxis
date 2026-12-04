@@ -13,6 +13,21 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await page.locator('[data-open="campus-dialog"]').click();await page.getByRole('radio',{name:'North',exact:true}).check();await page.getByRole('button',{name:'Show campus figures'}).click();await page.waitForURL('**/owner-app?campus=North&month=*');await check('campus');
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();await page.waitForURL('**/owner-app/reports?*');await check('reports');await page.screenshot({path:`${output}/reports-${width}.png`});
   await page.getByRole('link',{name:'Ask for a report',exact:true}).click();
+  if (width === 390) await page.setViewportSize({width:320,height:844});
+  const questionField = await page.getByRole('textbox',{name:'Your question'}).boundingBox();
+  const askButton = await page.getByRole('button',{name:'Ask',exact:true}).boundingBox();
+  if (!questionField || !askButton || questionField.width < 200) {
+   throw Error('The report question field is too narrow to type in');
+  }
+  if (width === 390) {
+   if (askButton.y < questionField.y + questionField.height || Math.abs(askButton.width - questionField.width) > 1) {
+    throw Error('The mobile Ask button should sit below the full-width question field');
+   }
+   const headerPosition = await page.locator('.owner-header').evaluate(header => getComputedStyle(header).position);
+   if (headerPosition !== 'static') throw Error('The mobile header should scroll away from the report question');
+   await check('report form at 320px');
+   await page.setViewportSize({width,height:844});
+  }
   await page.getByRole('button',{name:'How many admissions this month?',exact:true}).click();
   await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
   await page.getByRole('textbox',{name:'Your question'}).fill('آج کتنی فیس وصول ہوئی؟');

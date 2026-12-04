@@ -4,7 +4,17 @@
 
 .report-question { margin-top: 12px; }
 .report-question label { display: block; font-weight: 700; }
-.report-question .search { margin-block: 6px 8px; }
+.report-question .search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-block: 6px 8px;
+}
+.report-question .search input { width: 100%; min-height: 48px; }
+.report-question .search .primary { width: auto; margin: 0; }
+@media (max-width: 600px) {
+  body[data-view="ask-reports"] .owner-header { position: static; }
+  .report-question .search { grid-template-columns: minmax(0, 1fr); }
+}
 .report-examples { display: flex; flex-wrap: wrap; gap: 8px; }
 .report-examples button { min-height: 44px; }
 .report-answer {
