@@ -46,10 +46,28 @@ class HowToTests(unittest.TestCase):
         page = self.client.get('/workspace/how-to?q=Classwork')
         self.assertIn(b'Student Diary', page.data)
         self.assertNotIn(b'Read school summaries', page.data)
-        page = self.client.get('/workspace/how-to?q=<script>no-such-guide</script>')
+        page = self.client.get('/workspace/how-to', query_string={'q': '<xqzunknowntag>vzxunmatched</xqzunknowntag>'})
         self.assertIn(b'No matching guides', page.data)
-        self.assertNotIn(b'<script>no-such-guide', page.data)
+        self.assertNotIn(b'<xqzunknowntag>', page.data)
         self.assertEqual(self.client.get('/workspace/how-to?category=Front%20Desk').status_code, 404)
+
+    def test_keyword_search_ranks_migration_and_falls_back_to_matching_words(self):
+        for query in ('Student migration', 'SCHOOL MIGRATION', 'migration student',
+                      'migration xqzunknown', 'student migra', 'مائیگریشن'):
+            with self.subTest(query=query):
+                page = self.client.get('/workspace/how-to', query_string={'q': query, 'fragment': 'results'})
+                self.assertEqual(page.status_code, 200)
+                self.assertNotIn(b'<!doctype', page.data)
+                first = page.data.split(b'<article class="help-card">', 1)[1].split(b'</article>', 1)[0]
+                self.assertIn(b'/workspace/how-to/school-migration', first)
+                self.assertEqual(page.headers['Cache-Control'], 'private, no-store')
+
+    def test_live_fragment_respects_category_and_login(self):
+        params = {'q': 'migration', 'category': 'Finance', 'fragment': 'results'}
+        page = self.client.get('/workspace/how-to', query_string=params)
+        self.assertNotIn(b'/workspace/how-to/school-migration', page.data)
+        app.config['IDENTITY_ENFORCE_IN_TESTS'] = True
+        self.assertEqual(self.client.get('/workspace/how-to', query_string=params).status_code, 302)
 
     def test_sidebar_tool_guides_are_searchable_and_open_the_correct_screen(self):
         for query, slug, endpoint, detail in (

@@ -1,0 +1,7 @@
+<p class="help-result-count" data-help-count role="status">{{articles|length}} {{'guide' if articles|length==1 else 'guides'}}{% if category %} · {{category}}{% endif %}{% if q %} matching “{{q}}”{% endif %}</p>
+    <div class="help-results" data-help-articles tabindex="0" role="region" aria-label="Guide articles">
+      {% for a in articles %}<article class="help-card">
+        <h2><a href="{{url_for('how_to.article',slug=a.slug)}}">{{a.title}} <span aria-hidden="true">↗</span></a></h2>
+        <p>{{a.summary}}</p><small>{{a.category}}</small>
+      </article>{% else %}<div class="help-empty"><h2>No matching guides</h2><p>Try another keyword or choose All articles.</p><a href="{{url_for('how_to.index')}}">Show all guides</a></div>{% endfor %}
+    </div>

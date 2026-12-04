@@ -1,8 +1,61 @@
 """Read-only help for the actual InstituteAxis menu; no school records are loaded."""
-from flask import Blueprint, abort, g, render_template, request, session, url_for
+import re
+from unicodedata import normalize
+
+from flask import Blueprint, abort, g, make_response, render_template, request, session, url_for
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
 from workspace_actor import private_school_owner
+
+
+SEARCH_ALIASES = {
+    'school-migration': 'student migration, student import, unpaid fees, paid fees, opening dues, مائیگریشن, طلبہ کی منتقلی',
+    'setup-institute': 'guided school setup, school campus settings, school and campuses management',
+    'setup-hrm': 'human resources, staff settings, employee setup',
+    'payments': 'fee collection, receive fees, payment receipt',
+    'setup-users': 'staff access, permissions, user roles',
+}
+SEARCH_FILLER = {'a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with'}
+
+
+def search_terms(text):
+    return re.findall(r'[^\W_]+', normalize('NFKC', text).casefold())
+
+
+def search_articles(articles, query):
+    terms = list(dict.fromkeys(word for word in search_terms(query) if word not in SEARCH_FILLER))
+    if not query:
+        return articles
+    if not terms:
+        return []
+
+    ranked = []
+    for article in articles:
+        title = search_terms(article['title'])
+        aliases = search_terms(SEARCH_ALIASES.get(article['slug'], ''))
+        summary = search_terms(article['summary'])
+        details = search_terms(' '.join([article['location'], *article['steps'], *article['fields'], article['note']]))
+        matches = []
+        for term in terms:
+            weight = 0
+            for words, priority in ((title, 10), (aliases, 8), (summary, 4), (details, 2)):
+                if term in words:
+                    weight = max(weight, priority * 2)
+                elif len(term) >= 3 and any(word.startswith(term) for word in words):
+                    weight = max(weight, priority)
+            if weight:
+                matches.append(weight)
+        if matches:
+            phrase = ' '.join(terms)
+            bonus = 8 if phrase in ' '.join(title) else 0
+            ranked.append((len(matches), sum(matches) + bonus, article))
+
+    if not ranked:
+        return []
+    # Prefer every keyword when possible, then fall back to the strongest overlap.
+    coverage = max(match[0] for match in ranked)
+    ranked.sort(key=lambda match: match[1], reverse=True)
+    return [article for count, _, article in ranked if count == coverage]
 
 
 def configure_how_to(app):
@@ -58,9 +111,11 @@ def configure_how_to(app):
         q = request.args.get('q', '').strip()[:160]
         if category and category not in categories:
             abort(404)
-        filtered = [a for a in articles if (not category or a['category'] == category)
-                    and (not q or q.casefold() in ' '.join(
-                        [a['title'], a['summary'], a['location'], *a['steps'], *a['fields']]).casefold())]
+        filtered = search_articles([a for a in articles if not category or a['category'] == category], q)
+        if request.args.get('fragment') == 'results':
+            response = make_response(render_template('how_to_results.html', articles=filtered, category=category, q=q))
+            response.headers['Cache-Control'] = 'private, no-store'
+            return response
         return render_template('how_to.html', title='Help Center', articles=filtered,
                                categories=categories, category=category, q=q,
                                counts={c:sum(a['category']==c for a in articles) for c in categories},
