@@ -2,7 +2,23 @@
 for(const button of document.querySelectorAll('[data-open]'))button.addEventListener('click',()=>document.getElementById(button.dataset.open).showModal());
 for(const button of document.querySelectorAll('[data-close]'))button.addEventListener('click',()=>button.closest('dialog').close());
 for(const input of document.querySelectorAll('[data-submit-month]'))input.addEventListener('change',()=>input.form.requestSubmit());
-const favourites=document.querySelector('[data-favourites]');if(favourites)favourites.addEventListener('click',()=>{const active=document.body.classList.toggle('favourites-only');favourites.textContent=active?'Show all reports':'Favourites';favourites.setAttribute('aria-pressed',String(active));});
+const favourites = document.querySelector('[data-favourites]');
+if (favourites) {
+  const groups = Array.from(document.querySelectorAll('.report-library .report-group'));
+  const empty = document.querySelector('[data-empty-favourites]');
+  favourites.addEventListener('click', () => {
+    const active = favourites.getAttribute('aria-pressed') !== 'true';
+    favourites.setAttribute('aria-pressed', String(active));
+    favourites.querySelector('span').textContent = active ? 'Show all reports' : 'Favourites';
+    for (const group of groups) {
+      for (const item of group.querySelectorAll('[data-favourite]')) {
+        item.hidden = active && item.dataset.favourite !== 'yes';
+      }
+      group.hidden = active && !group.querySelector('[data-favourite="yes"]');
+    }
+    if (empty) empty.hidden = !active || groups.some(group => !group.hidden);
+  });
+}
 const read=document.querySelector('[data-read-notices]');if(read)read.addEventListener('click',async()=>{const items=Array.from(document.querySelectorAll('[data-notice-key]')).map(el=>({key:el.dataset.noticeKey,revision:el.dataset.noticeRevision}));read.disabled=true;try{const response=await fetch(read.dataset.url,{method:'POST',body:new URLSearchParams({_csrf:read.dataset.csrf,items:JSON.stringify(items)})});if(!response.ok)throw Error();location.reload();}catch{document.querySelector('[data-status]').textContent='Could not update notifications. Refresh and try again.';read.disabled=false;}});
 const refreshed = Date.now();
 window.addEventListener('schoolflow:resume', () => {

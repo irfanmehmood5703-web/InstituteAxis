@@ -1,0 +1,120 @@
+{% set attendance = summaries['attendance-donut'] %}
+<section class="dashboard-overview" aria-labelledby="dashboard-title">
+  <div class="section-heading dashboard-heading">
+    <div><p class="dashboard-date">{{owner_today.strftime('%A, %d %B')}}</p><h1 id="dashboard-title">Overview</h1></div>
+    <a class="dashboard-refresh" href="{{owner_link()}}" aria-label="Refresh dashboard" title="Refresh dashboard" data-refresh>{{icon('refresh')}}</a>
+  </div>
+  <div class="brief-strip">
+    {% for key, label, symbol, tone, value, note in [
+      ('paid-amount','Fees collected','wallet','money',summaries['paid-amount'].display,'This month'),
+      ('attendance-donut','Student attendance','students','attendance',attendance.display,attendance.marked ~ ' students marked today'),
+      ('staff-attendance','Staff present or late','staff','staff',staff.get('Present',0)+staff.get('Late',0),staff_marked ~ ' marked · ' ~ staff_unmarked ~ ' unmarked'),
+      ('admission-queries','Admission enquiries','graduation','admissions',summaries['admission-queries'].display,
+        dict(summaries['new-admissions'].chart).get(owner_today.strftime('%Y-%m'),0) ~ ' admissions this month')
+    ] %}
+      <a class="brief-card tone-{{tone}}" href="{{owner_link('owner_app.report',key=key)}}">
+        <span class="brief-card-top"><span class="badge-icon">{{icon(symbol)}}</span>{{icon('arrow')}}</span>
+        <span class="brief-label">{{label}}</span>
+        <strong class="brief-number">{{value}}</strong>
+        <small>{{note}}</small>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section aria-labelledby="quick-actions-title">
+  <div class="section-heading"><h2 id="quick-actions-title">Quick actions</h2></div>
+  <div class="quick-actions">
+    {% for endpoint, label, symbol, tool in [
+      ('owner_app.ask_reports','Ask for a report','mic',none),
+      ('owner_app.approval_list','Approvals','check',none),
+      ('owner_app.open_tool','Ask AI','spark','assistant'),
+      ('owner_app.reminders','Add reminder','calendar',none)
+    ] %}
+      <a class="{{'action-featured' if loop.first}}" href="{{owner_link(endpoint,key=tool) if tool else owner_link(endpoint)}}">
+        <span class="action-icon">{{icon(symbol)}}</span><span>{{label}}{% if endpoint=='owner_app.approval_list' and pending %} <b>{{pending}}</b>{% endif %}</span>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel pnl" aria-labelledby="profit-title">
+  <div class="section-heading"><div><h2 id="profit-title">Profit &amp; loss</h2><p class="muted small">{{owner_month_label}} · Posted ledger</p></div>
+    <div class="month-switch">
+      <a href="{{owner_link(month=previous_month)}}" aria-label="Previous month">{{icon('previous')}}</a>
+      <form method="get"><input type="hidden" name="campus" value="{{owner_campus}}"><input type="month" name="month" value="{{owner_month}}" aria-label="Report month" data-submit-month></form>
+      <a href="{{owner_link(month=next_month)}}" aria-label="Next month">{{icon('arrow')}}</a>
+    </div>
+  </div>
+  <div class="finance-grid">
+    {% for label, amount, points, today_amount, symbol in [
+      ('Income',financial.income,financial.income_line,financial.today_income,'income'),
+      ('Expenses',financial.expense,financial.expense_line,financial.today_expense,'expense')
+    ] %}
+      <article>
+        <h3>{{icon(symbol)}} {{label}}</h3><strong>{{money(amount)}}</strong>
+        <svg viewBox="0 0 260 72" class="sparkline {{symbol}}" role="img" aria-label="Daily posted {{label|lower}}"><polyline points="{{points}}"/></svg>
+        <p><span>Today</span> <b>{{money(today_amount)}}</b></p>
+      </article>
+    {% endfor %}
+  </div>
+  <div class="net-card"><div><span>Net result</span><strong>{{money(financial.net)}}</strong></div>
+    {% if financial.change is not none %}<small>{{financial.change}}% vs previous month</small>{% endif %}
+  </div>
+  <a class="details-link" href="{{owner_link('owner_app.report',key='income-expenses')}}">View income &amp; expenses {{icon('arrow')}}</a>
+</section>
+
+<section aria-labelledby="operations-title">
+  <div class="section-heading"><h2 id="operations-title">School operations</h2></div>
+  <div class="operations-grid">
+    {% for key, symbol in [
+      ('admission-queries','inbox'),('students','students'),('fee-plans','wallet'),
+      ('challans','receipt'),('certificates','certificate'),('fee-reminders','bell'),
+      ('fee-intimation','megaphone'),('sms-blaster','send'),('sms-devices','device')
+    ] %}
+      <a href="{{owner_link('owner_app.open_tool',key=key)}}"><span class="action-icon">{{icon(symbol)}}</span><span>{{tools[key][0]}}</span>{{icon('arrow')}}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="dashboard-secondary">
+  <section class="panel attendance-panel" aria-labelledby="attendance-title">
+    <div class="section-heading"><h2 id="attendance-title">Today’s student attendance</h2></div>
+    <div class="attendance-overview">
+      <div class="attendance-ring" style="--percent:{{attendance.percent or 0}}"><div><strong>{{attendance.display}}</strong><span>Present + late<br>of marked</span></div></div>
+      <dl class="attendance-breakdown">
+        {% for label,value in attendance.chips %}<div><dt><span class="attendance-dot {{label|lower|replace(' ','-')}}"></span>{{label}}</dt><dd>{{value}}</dd></div>{% else %}<div><dt>No attendance entries</dt></div>{% endfor %}
+      </dl>
+    </div>
+    <a class="details-link" href="{{owner_link('owner_app.report',key='attendance-donut')}}">View attendance {{icon('arrow')}}</a>
+  </section>
+  <section class="panel parent-activity">
+    <div class="section-heading"><h2>Parent portal activity</h2></div>
+    <div class="chips">{{chip('Active in 30 days',engagement.recent)}}{{chip('Families',engagement.families)}}{{chip('No recorded sign-in',engagement.never)}}</div>
+    <a class="details-link" href="{{owner_link('owner_app.connect')}}">Open Connect {{icon('arrow')}}</a>
+  </section>
+</div>
+
+<section aria-labelledby="pinned-title">
+  <div class="section-heading"><h2 id="pinned-title">Pinned reports</h2><a href="{{owner_link('owner_app.reports')}}">Browse reports {{icon('arrow')}}</a></div>
+  <div class="card-grid dashboard-report-grid">
+    {% for key in owner_pref.pinned if key in summaries %}{{card(summaries[key])}}{% else %}<p class="empty panel">Pin a report to see it here.</p>{% endfor %}
+  </div>
+</section>
+
+<section aria-labelledby="widgets-title">
+  <div class="section-heading"><h2 id="widgets-title">Dashboard widgets</h2><a href="{{owner_link('owner_app.widgets')}}">Edit widgets</a></div>
+  <details class="widget-list">
+    <summary><span>{{icon('grid')}} {{owner_pref.widgets|length}} selected widgets</span>{{icon('chevron')}}</summary>
+    <div class="card-grid dashboard-report-grid">
+      {% for key in owner_pref.widgets if key in summaries %}{{card(summaries[key])}}{% else %}<p class="empty panel">Choose the summaries you want to see.</p>{% endfor %}
+    </div>
+  </details>
+</section>
+
+<section class="panel subscription">
+  <div class="section-heading"><h2>InstituteAxis account</h2>{% if invoice %}<span class="chip">{{'Payment due' if invoice.remaining else 'Paid'}}</span>{% endif %}</div>
+  <strong>{{money(invoice.remaining) if invoice else 'No invoice issued'}}</strong>
+  {% if invoice %}<p class="small muted">Invoice {{invoice.month}} · Due {{invoice.due}}</p>{% endif %}
+  <a class="details-link" href="{{owner_link('owner_app.open_tool',key='subscription')}}">View subscription {{icon('arrow')}}</a>
+</section>

@@ -1,0 +1,41 @@
+<div class="section-heading library-heading">
+  <h1>Reports</h1>
+  <button class="filter-button" type="button" data-favourites aria-pressed="false">{{icon('star')}} <span>Favourites</span></button>
+</div>
+<a class="report-ask-link" aria-label="Ask for a report" href="{{owner_link('owner_app.ask_reports')}}">
+  <span class="action-icon">{{icon('mic')}}</span>
+  <span><strong>Ask for a report</strong><small>Use your voice or type a question</small></span>
+  {{icon('arrow')}}
+</a>
+
+<form class="search report-search" method="get" role="search">
+  <input type="hidden" name="campus" value="{{owner_campus}}">
+  <input type="hidden" name="month" value="{{owner_month}}">
+  {% if report_group %}<input type="hidden" name="category" value="{{report_group}}">{% endif %}
+  <input name="q" value="{{query}}" placeholder="Search reports" aria-label="Search reports">
+  <button type="submit">{{icon('search')}} <span>Search</span></button>
+</form>
+{% set category_labels = {'Exam & Attendance':'Attendance & exams','HRM':'Staff','Parents & Communication':'Parents & messages'} %}
+<nav class="pill-nav report-filters" aria-label="Report categories">
+  {% for category in [''] + groups %}
+    <a class="{{'active' if category==report_group}}" {% if category==report_group %}aria-current="true"{% endif %}
+       href="{{owner_link('owner_app.reports',category=category or none,q=query or none)}}">{{category_labels.get(category, category) or 'All'}}</a>
+  {% endfor %}
+</nav>
+<div class="report-library">
+  {% for group, keys in report_sections.items() %}
+    <section class="report-group">
+      <div class="section-heading"><h2>{{icon(report_icon(group))}} {{category_labels.get(group, group)}}</h2></div>
+      <div class="card-grid library-grid">
+        {% for key in keys %}
+          <div data-favourite="{{'yes' if key in owner_pref.favourites else 'no'}}">{{card(summaries[key],true)}}</div>
+        {% endfor %}
+      </div>
+    </section>
+  {% else %}
+    <section class="panel empty"><h2>No matching reports</h2><p>Search for another name or browse all reports.</p><a href="{{owner_link('owner_app.reports')}}">Clear filters</a></section>
+  {% endfor %}
+  {% if report_sections %}
+    <section class="panel empty" data-empty-favourites hidden><h2>No favourites in this view</h2><p>Tap the star on a report to save it here.</p></section>
+  {% endif %}
+</div>

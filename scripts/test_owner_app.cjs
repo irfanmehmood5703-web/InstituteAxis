@@ -9,9 +9,29 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   const context=await browser.newContext({viewport:{width,height:844}});const page=await context.newPage();activePage=page;const errors=[];console.log('Owner UI '+width+'px: signing in');page.on('pageerror',e=>errors.push(String(e)));
   await page.goto('http://localhost:5057'+entry);await page.locator('input[name=email]').fill('owner@example.invalid');await page.locator('input[name=password]').fill('Fictional-owner-2026-password');await page.getByRole('button',{name:'Show password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='text')throw Error('Owner password reveal failed');await page.getByRole('button',{name:'Hide password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='password')throw Error('Owner password masking failed');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/owner-app');
   const check=async label=>{if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(label+' overflow '+width);if(errors.length)throw Error(errors.join('\n'));};
+  const dashboard = page.getByRole('region',{name:'Overview'});
+  const metrics = dashboard.locator('.brief-card');
+  if (await metrics.count() !== 4) throw Error('Dashboard should show four linked key metrics');
+  const bounds = await metrics.evaluateAll(cards => cards.map(card => {
+   const r = card.getBoundingClientRect();
+   return {top:r.top,height:r.height,width:r.width,left:r.left,right:r.right};
+  }));
+  if (bounds.some(box => box.left < 0 || box.right > width || Math.abs(box.width-bounds[0].width)>1)) {
+   throw Error('Dashboard metrics should fit the viewport without a carousel');
+  }
+  if (width === 390 && (bounds[0].top !== bounds[1].top || bounds[0].height !== bounds[1].height || bounds[2].top <= bounds[0].top)) {
+   throw Error('Mobile key metrics should align in two columns');
+  }
+  if (!(await page.getByRole('link',{name:'Ask for a report',exact:true}).isVisible())) throw Error('Report shortcut is missing');
   await check('home');await page.screenshot({path:`${output}/home-${width}.png`});
   await page.locator('[data-open="campus-dialog"]').click();await page.getByRole('radio',{name:'North',exact:true}).check();await page.getByRole('button',{name:'Show campus figures'}).click();await page.waitForURL('**/owner-app?campus=North&month=*');await check('campus');
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();await page.waitForURL('**/owner-app/reports?*');await check('reports');await page.screenshot({path:`${output}/reports-${width}.png`});
+  await page.getByRole('navigation',{name:'Report categories'}).getByRole('link',{name:'Finance',exact:true}).click();
+  if (await page.locator('.report-group').count() !== 1) throw Error('Report category filter should show only Finance');
+  await page.getByRole('textbox',{name:'Search reports'}).fill('unmatched report query');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.getByRole('heading',{name:'No matching reports',exact:true}).waitFor();
+  await page.getByRole('link',{name:'Clear filters',exact:true}).click();
   await page.addInitScript(() => {
    window.SpeechRecognition = class {
     start() {

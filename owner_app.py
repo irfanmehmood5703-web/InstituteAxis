@@ -69,7 +69,19 @@ EXTRA_REPORTS=[
  ('class-diaries','HRM','Class Diaries','diary','Saved subject diaries and attachments.'),
 ]
 REPORT_KEYS=set(KEYS)|{r[0] for r in EXTRA_REPORTS}
-APP_VERSION=3
+OWNER_REPORT_LABELS = {
+    'attendance-donut': 'Student Attendance',
+    'staff-attendance': 'Staff Attendance',
+    'paid-amount': 'Fees Collected This Month',
+    'unpaid-amount': 'Outstanding Fee Amount',
+    'daily-profit': 'Daily Profit & Loss',
+}
+REPORT_CATALOG = [
+    *((key, group, label) for key, group, label, _ in WIDGETS),
+    *((key, group, label) for key, group, label, _, _ in EXTRA_REPORTS),
+]
+REPORT_GROUPS = list(dict.fromkeys(group for _, group, _ in REPORT_CATALOG))
+APP_VERSION=4
 
 def configure_owner_app(app,db,Student,Employee):
     bp=Blueprint('owner_app',__name__,url_prefix='/owner-app')
@@ -120,7 +132,7 @@ def configure_owner_app(app,db,Student,Employee):
     @bp.context_processor
     def context():
         pref,row=preference()
-        return dict(owner_link=link,owner_campus=g.owner_campus,owner_campuses=g.owner_campuses,owner_month=g.owner_month,owner_pref=pref,owner_revision=row.version if row else 0,money=cents,tools=TOOLS,app_version=APP_VERSION,owner_now=datetime.now(ZoneInfo('Asia/Karachi')).isoformat(),owner_today=school_today(),previous_month=(g.owner_start-timedelta(days=1)).strftime('%Y-%m'),next_month=(g.owner_start+timedelta(days=32)).replace(day=1).strftime('%Y-%m'),owner_name=(g.school_identity or {}).get('name','Your school'))
+        return dict(owner_link=link,owner_campus=g.owner_campus,owner_campuses=g.owner_campuses,owner_month=g.owner_month,owner_month_label=g.owner_start.strftime('%B %Y'),owner_pref=pref,owner_revision=row.version if row else 0,money=cents,tools=TOOLS,app_version=APP_VERSION,owner_now=datetime.now(ZoneInfo('Asia/Karachi')).isoformat(),owner_today=school_today(),previous_month=(g.owner_start-timedelta(days=1)).strftime('%Y-%m'),next_month=(g.owner_start+timedelta(days=32)).replace(day=1).strftime('%Y-%m'),owner_name=(g.school_identity or {}).get('name','Your school'))
     def people(active=False):
         q=db.session.query(Student,D).outerjoin(D,D.student_id==Student.id)
         if active:q=q.filter(Student.status=='Active')
@@ -153,7 +165,8 @@ def configure_owner_app(app,db,Student,Employee):
                     if month in months and r.created_at.date()<=school_today():months[month]+=1
                 s.update(value=sum(months.values()),rows=[[k,v] for k,v in months.items()],chart=list(months.items()),note='Actual creation months of school feedback submissions and legacy workflows.')
         for key,s in result.items():
-            s.update(key=key,label=next(r[2] for r in WIDGETS if r[0]==key),group=next(r[1] for r in WIDGETS if r[0]==key),chips=[])
+            _, group, label = next(row for row in REPORT_CATALOG if row[0] == key)
+            s.update(key=key,label=OWNER_REPORT_LABELS.get(key,label),group=group,chips=[])
             s['display']=cents(s['value']) if s['unit']=='money' else (str(s['value'])+'%' if s['unit']=='percent' and s['value'] is not None else f"{s['value']:,}" if isinstance(s['value'],(int,float)) else 'Not available')
             s['preview_chart']=s['chart'][:12]
         # Explicit denominators: unmarked records are never counted as absent.
@@ -235,7 +248,20 @@ def configure_owner_app(app,db,Student,Employee):
         inv=app.extensions['client_subscription_models']['invoice'].query.filter_by(institute_id=session['institute_id']).order_by(app.extensions['client_subscription_models']['invoice'].month.desc()).first()
         return render('home',summaries=data,financial=finance_data,engagement=engagement(),pending=pending,staff=staff,staff_marked=len(marks),staff_unmarked=len(today_staff)-len(marks),invoice=inv)
     @bp.get('/reports')
-    def reports():return render('reports',summaries=summaries(),catalog=[*WIDGETS,*[(k,g,l,'') for k,g,l,_,_ in EXTRA_REPORTS]],groups=list(dict.fromkeys(r[1] for r in [*WIDGETS,*EXTRA_REPORTS])),query=request.args.get('q','').strip().casefold())
+    def reports():
+        query = request.args.get('q', '').strip()[:120]
+        category = request.args.get('category', '')
+        category = category if category in REPORT_GROUPS else ''
+        report_sections = defaultdict(list)
+        for key, group, label in REPORT_CATALOG:
+            titles = (label, OWNER_REPORT_LABELS.get(key, label))
+            if (not category or category == group) and any(query.casefold() in title.casefold() for title in titles):
+                report_sections[group].append(key)
+        selected = [key for keys in report_sections.values() for key in keys]
+        return render(
+            'reports', summaries=summaries(selected) if selected else {},
+            report_sections=report_sections, groups=REPORT_GROUPS, report_group=category, query=query,
+        )
     @bp.route('/reports/ask', methods=['GET', 'POST'])
     def ask_reports():
         from owner_report_questions import QUICK_QUESTIONS, SUMMARY_KEYS, answer_report, report_selection
@@ -424,6 +450,10 @@ def configure_owner_app(app,db,Student,Employee):
         else:db.session.add(Preference(actor='owner:'+str(session['owner_id']),data=value))
         db.session.add(ops['audit'](action='Update owner app preferences',data=dict(owner_id=session['owner_id'],action=action,key=key)));db.session.commit()
         target={'pin':'owner_app.reports','favourite':'owner_app.reports','widgets':'owner_app.home','reminder':'owner_app.reminders','done':'owner_app.reminders'}[action]
+        if action in ('pin', 'favourite'):
+            category = request.form.get('report_category', '')
+            return redirect(link(target, category=category if category in REPORT_GROUPS else None,
+                                 q=request.form.get('report_query', '').strip()[:120] or None))
         return redirect(link(target))
     @bp.get('/open/<key>')
     def open_tool(key):
