@@ -72,7 +72,7 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
    let speechAttempts = 0;
    window.prompt = (message, language) => {
     if (message !== 'schoolflow:report-dictation' || language !== 'ur-PK') throw Error('Unexpected native dictation request');
-    const detail = speechAttempts++ ? 'آج کتنی فیس آئی ہے؟' : '';
+    const detail = speechAttempts++ ? 'اج کوئی فیس ائی ہے' : '';
     setTimeout(() => window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail})),0);
     return 'started';
    };
@@ -90,7 +90,7 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
    window.dispatchEvent(new Event('schoolflow:resume'));
    Date.now = now;
   });
-  if (await question.inputValue() !== 'آج کتنی فیس آئی ہے؟' || !(await answer.innerText()).includes('1,000.25')) {
+  if (await question.inputValue() !== 'اج کوئی فیس ائی ہے' || !(await answer.innerText()).includes('1,000.25')) {
    throw Error('Urdu speech should automatically load the selected campus report');
   }
   if (!(await answer.evaluate(result => document.querySelector('[data-report-dictation]')
@@ -105,6 +105,12 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await question.fill('How many admissions this month?');
   await page.getByRole('button',{name:'Ask',exact:true}).click();
   await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
+  await page.getByRole('button',{name:'How do I import students?',exact:true}).click();
+  await page.locator('.report-guide').getByRole('heading',{name:'School Migration Center',exact:true}).waitFor();
+  if (!(await page.getByRole('link',{name:'Open full guide',exact:true}).getAttribute('href')).endsWith('/how-to/school-migration')) {
+   throw Error('The Help Center answer must link to its source');
+  }
+  await check('Help Center answer');
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();
   if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('favourite was not saved');
   if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');await page.reload();if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('pin lost after refresh');

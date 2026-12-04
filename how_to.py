@@ -9,10 +9,12 @@ from workspace_actor import private_school_owner
 
 
 SEARCH_ALIASES = {
-    'school-migration': 'student migration, student import, unpaid fees, paid fees, opening dues, مائیگریشن, طلبہ کی منتقلی',
-    'setup-institute': 'guided school setup, school campus settings, school and campuses management',
+    'school-migration': 'student migration, student import, import students, unpaid fees, paid fees, opening dues, مائیگریشن, طلبہ کی منتقلی',
+    'setup-institute': 'guided school setup, set up campus, school campus settings, school and campuses management, اسکول سیٹ اپ کیمپس بنائیں',
     'setup-hrm': 'human resources, staff settings, employee setup',
-    'payments': 'fee collection, receive fees, payment receipt',
+    'payments': 'fee collection, receive fees, payment receipt, فیس وصول فیس کی وصولی',
+    'student-attendance': 'mark student attendance, طلبہ حاضری بچوں کی حاضری',
+    'sms-blaster': 'send SMS, send text message, ایس ایم ایس بھیجیں پیغام بھیجیں',
     'setup-users': 'staff access, permissions, user roles',
 }
 SEARCH_FILLER = {'a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with'}
@@ -47,7 +49,7 @@ def search_articles(articles, query):
                 matches.append(weight)
         if matches:
             phrase = ' '.join(terms)
-            bonus = 8 if phrase in ' '.join(title) else 0
+            bonus = 8 if any(f' {phrase} ' in f' {" ".join(words)} ' for words in (title, aliases)) else 0
             ranked.append((len(matches), sum(matches) + bonus, article))
 
     if not ranked:

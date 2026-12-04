@@ -4,6 +4,8 @@ import re
 
 from flask import url_for
 
+from how_to import search_articles, search_terms
+
 from whatsapp_report_names import URDU_REPORT_TITLES
 from whatsapp_reports import (
     REPORTS, SUMMARIES, WEB_REPORTS, dates, normalized, pkr, prefers_urdu,
@@ -16,7 +18,21 @@ QUICK_QUESTIONS = (
     'How many admissions this month?',
     'Student attendance today',
     'Staff attendance today',
+    'آج کوئی فیس آئی ہے؟',
+    'آج طلبہ کی حاضری کتنی ہے؟',
 )
+GUIDE_QUESTIONS = (
+    'How do I import students?',
+    'How do I set up a campus?',
+    'فیس کیسے وصول کریں؟',
+)
+GUIDE_WORDS = {'how', 'do', 'i', 'can', 'please', 'tell', 'me', 'to', 'way', 'help', 'about', 'question', 'questions',
+               'کیسے', 'کریں', 'کرنا', 'کرنی', 'بتائیں', 'طریقہ', 'کیا', 'ہے', 'کا', 'کی'}
+GUIDE_MARKERS = (
+    'how do', 'how can', 'how to', 'steps to', 'show me how', 'guide for', 'kaise', 'kayse', 'tareeqa',
+    'کیسے', 'کہاں', 'طریقہ', 'طریقے', 'رہنمائی', 'کیوں', 'نظر نہیں', 'not showing', 'not working',
+)
+
 SUMMARY_KEYS = {'fee-received', 'admissions-count', 'student-attendance', 'staff-attendance'}
 ATTENDANCE_URDU = {
     'Present': 'حاضر',
@@ -56,21 +72,60 @@ def localized(urdu, english, translation):
 
 
 def report_selection(question, today):
+    text = f' {normalized(question)} '
+    if any(f' {marker} ' in text for marker in GUIDE_MARKERS):
+        return '', False, None
+
     chosen = select_report(question)
     if not chosen or chosen[0] == 'catalogue':
+        words = set(text.split())
+        fee = words & {'فیس', 'fees', 'fee'}
+        receipt = words & {'آئی', 'ائی', 'آیی', 'آی', 'آتا', 'وصول', 'ملی',
+                           'جمع', 'موصول', 'آئیں', 'آئی', 'aayi', 'ayi', 'aai',
+                           'received', 'collected', 'paid', 'payments', 'receipts'}
+        dues = words & {'بقایاجات', 'بقایا', 'نادہندگان', 'due', 'dues', 'outstanding', 'unpaid'}
+        attendance = words & {'حاضری', 'حاضر', 'غیرحاضر', 'absent', 'present', 'attendance'}
+        timed_count = words & {'آج', 'اج', 'کل', 'کتنے', 'کتنی', 'today', 'yesterday', 'this', 'many'}
+        if fee and receipt and not dues:
+            chosen = 'fee-received', True
+        elif attendance and words & {'طلبہ', 'بچے', 'بچوں', 'student', 'students', 'children'}:
+            chosen = 'student-attendance', True
+        elif attendance and words & {'ملازمین', 'سٹاف', 'اسٹاف', 'اساتذہ', 'staff', 'teachers', 'employees'}:
+            chosen = 'staff-attendance', True
+        elif timed_count and words & {'داخلہ', 'داخلے', 'admission', 'admissions'}:
+            chosen = 'admissions-count', True
+    if not chosen:
         return '', False, None
     key, summary = chosen
     period = question_period(question, today) if summary and key in SUMMARY_KEYS else None
     return key, summary, period
 
 
-def answer_report(app, key, summary, period, urdu, campus):
-    if not key:
+def guide_answer(app, question, urdu):
+    articles = app.extensions['how_to_catalogue']()
+    keywords = ' '.join(word for word in search_terms(question) if word not in GUIDE_WORDS)
+    guides = search_articles(articles, keywords) if keywords else []
+    if not guides:
         return dict(urdu=urdu, message=localized(
             urdu,
-            'Try a suggested question or enter the name of a report.',
-            'نیچے دی گئی مثالوں میں سے ایک منتخب کریں یا رپورٹ کا نام لکھیں۔',
+            'Try a suggested question, name a report, or tell us which task you need help with.',
+            'نیچے سے سوال منتخب کریں، رپورٹ کا نام بتائیں یا وہ کام لکھیں جس کی رہنمائی چاہیے۔',
         ))
+
+    guide, *others = guides[:3]
+    return dict(
+        urdu=urdu,
+        title=localized(urdu, 'Help Center guidance', 'ہیلپ سینٹر کی رہنمائی'),
+        guide=guide,
+        url=url_for('how_to.article', slug=guide['slug']),
+        related=[(item['title'], url_for('how_to.article', slug=item['slug'])) for item in others],
+    )
+
+
+def answer_report(app, key, summary, period, urdu, campus):
+    if key == 'catalogue':
+        return dict(urdu=urdu, title=localized(urdu, 'Available reports', 'دستیاب رپورٹس'),
+                    url=url_for('owner_app.reports', campus=campus))
 
     target = SUMMARIES[key][2] if summary else key
     if not summary or key not in SUMMARY_KEYS:
@@ -114,6 +169,11 @@ def answer_report(app, key, summary, period, urdu, campus):
             (localized(urdu, 'Discounts', 'رعایت'), pkr(discount, urdu)),
             (localized(urdu, 'Receipts', 'رسیدیں'), count),
         ]
+        if not count:
+            result['message'] = localized(
+                urdu, 'No fee receipts were recorded in this period.',
+                'اس مدت میں فیس کی کوئی رسید درج نہیں ہوئی۔',
+            )
     else:
         kind = 'student' if key == 'student-attendance' else 'staff'
         counts = helpers['attendance_counts'](kind, start, end, campus)

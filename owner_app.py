@@ -264,7 +264,9 @@ def configure_owner_app(app,db,Student,Employee):
         )
     @bp.route('/reports/ask', methods=['GET', 'POST'])
     def ask_reports():
-        from owner_report_questions import QUICK_QUESTIONS, SUMMARY_KEYS, answer_report, report_selection
+        from owner_report_questions import (
+            GUIDE_QUESTIONS, QUICK_QUESTIONS, SUMMARY_KEYS, answer_report, guide_answer, report_selection,
+        )
         from whatsapp_reports import REPORTS, SUMMARIES, WEB_REPORTS, prefers_urdu
 
         question = ''
@@ -276,12 +278,13 @@ def configure_owner_app(app,db,Student,Employee):
                 abort(422, 'Enter a report question of up to 240 characters.')
             key, summary, period = report_selection(question, today)
             urdu = prefers_urdu(question)
-            if key and (period or not summary or key not in SUMMARY_KEYS):
+            if key and key != 'catalogue' and (period or not summary or key not in SUMMARY_KEYS):
                 filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
                 if period:
                     filters.update(date_from=period[0].isoformat(), date_to=period[1].isoformat())
                 return redirect(link('owner_app.ask_reports', **filters), code=303)
-            answer = answer_report(app, key, summary, period, urdu, g.owner_campus)
+            answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
+                      if key else guide_answer(app, question, urdu))
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
             if key not in (SUMMARIES if summary else REPORTS.keys() | WEB_REPORTS.keys()):
@@ -290,7 +293,8 @@ def configure_owner_app(app,db,Student,Employee):
             answer = answer_report(
                 app, key, summary, period, request.args.get('lang') == 'ur', g.owner_campus,
             )
-        return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS)
+        return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS,
+                      guide_examples=GUIDE_QUESTIONS)
 
     def report_period(today):
         values = [request.args.get(name, '') for name in ('date_from', 'date_to')]

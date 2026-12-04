@@ -1,7 +1,7 @@
 <a class="text-button" href="{{owner_link('owner_app.reports')}}">← Reports</a>
 <section class="panel report-question">
   <h1>Ask for a report</h1>
-  <p class="muted">Ask in English or Urdu. The campus selector above sets the scope for your answer.</p>
+  <p class="muted">Ask for school figures or for help using InstituteAxis in English or Urdu. Reports use the campus selected above.</p>
   <form method="post" action="{{owner_link('owner_app.ask_reports')}}">
     {{csrf()}}
     <label for="report-question">Your question</label>
@@ -30,14 +30,33 @@
             <dl>{% for label, value in answer.rows %}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
           {% endif %}
           {% if answer.message %}<p>{{answer.message}}</p>{% endif %}
-          {% if answer.url %}<a class="details-link" href="{{answer.url}}">{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}} {{icon('arrow')}}</a>{% endif %}
+          {% if answer.guide %}
+            <div lang="en" dir="ltr" class="report-guide">
+              <h3>{{answer.guide.title}}</h3>
+              <ol>{% for step in answer.guide.steps[:4] %}<li>{{step}}</li>{% endfor %}</ol>
+            </div>
+          {% endif %}
+          {% if answer.url %}
+            <a class="details-link" href="{{answer.url}}">{% if answer.guide %}{{'مکمل گائیڈ کھولیں' if answer.urdu else 'Open full guide'}}{% else %}{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}}{% endif %} {{icon('arrow')}}</a>
+          {% endif %}
+          {% if answer.related %}
+            <ul class="report-guide-links" lang="en" dir="ltr">{% for title, link in answer.related %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>
+          {% endif %}
         </section>
       {% endif %}
     </div>
-    <div class="report-examples" aria-label="Suggested questions">
+    <h2>What can I ask?</h2>
+    <div class="report-examples" aria-label="Questions about school figures">
       {% for example in examples %}
-        <button class="chip" name="example" value="{{example}}" formnovalidate>{{example}}</button>
+        <button class="chip" name="example" value="{{example}}" dir="auto" formnovalidate>{{example}}</button>
       {% endfor %}
     </div>
+    <h3>How to use InstituteAxis</h3>
+    <div class="report-examples" aria-label="Help Center questions">
+      {% for example in guide_examples %}
+        <button class="chip" name="example" value="{{example}}" dir="auto" formnovalidate>{{example}}</button>
+      {% endfor %}
+    </div>
+    <p><a href="{{owner_link('owner_app.reports')}}">Browse reports</a> · <a href="{{url_for('how_to.index')}}">Help Center</a></p>
   </form>
 </section>
