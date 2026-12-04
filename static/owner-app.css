@@ -15,6 +15,24 @@
   body[data-view="ask-reports"] .owner-header { position: static; }
   .report-question .search { grid-template-columns: minmax(0, 1fr); }
 }
+.report-dictation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 10px;
+}
+.report-dictation[hidden] { display: none; }
+.report-dictation select, .report-dictation button { min-height: 44px; font: inherit; }
+.report-dictation select {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  color: var(--ink);
+}
+.report-dictation p { flex-basis: 100%; margin: 0; }
+.report-dictation p:empty { display: none; }
 .report-examples { display: flex; flex-wrap: wrap; gap: 8px; }
 .report-examples button { min-height: 44px; }
 .report-answer {

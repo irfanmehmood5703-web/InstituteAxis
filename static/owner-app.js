@@ -4,5 +4,70 @@ for(const button of document.querySelectorAll('[data-close]'))button.addEventLis
 for(const input of document.querySelectorAll('[data-submit-month]'))input.addEventListener('change',()=>input.form.requestSubmit());
 const favourites=document.querySelector('[data-favourites]');if(favourites)favourites.addEventListener('click',()=>{const active=document.body.classList.toggle('favourites-only');favourites.textContent=active?'Show all reports':'Favourites';favourites.setAttribute('aria-pressed',String(active));});
 const read=document.querySelector('[data-read-notices]');if(read)read.addEventListener('click',async()=>{const items=Array.from(document.querySelectorAll('[data-notice-key]')).map(el=>({key:el.dataset.noticeKey,revision:el.dataset.noticeRevision}));read.disabled=true;try{const response=await fetch(read.dataset.url,{method:'POST',body:new URLSearchParams({_csrf:read.dataset.csrf,items:JSON.stringify(items)})});if(!response.ok)throw Error();location.reload();}catch{document.querySelector('[data-status]').textContent='Could not update notifications. Refresh and try again.';read.disabled=false;}});
-let refreshed=Date.now();window.addEventListener('schoolflow:resume',()=>{if(Date.now()-refreshed>60000&&!document.querySelector('dialog[open]')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.querySelector('[data-tool-frame]'))location.reload();});
+let refreshed=Date.now();window.addEventListener('schoolflow:resume',()=>{if(Date.now()-refreshed>60000&&!document.querySelector('dialog[open]')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.querySelector('[data-tool-frame], [data-report-dictation][aria-busy=true]'))location.reload();});
 for(const frame of document.querySelectorAll('[data-tool-frame]'))frame.addEventListener('load',()=>{try{const doc=frame.contentDocument;const resize=()=>frame.style.height=Math.max(500,doc.documentElement.scrollHeight)+'px';resize();new ResizeObserver(resize).observe(doc.body);}catch{/* Authentication and same-origin policy remain authoritative. */}});
+
+const dictation = document.querySelector('[data-report-dictation]');
+if (dictation) {
+  const input = document.getElementById('report-question');
+  const language = document.getElementById('report-speech-language');
+  const speak = dictation.querySelector('[data-report-speak]');
+  const status = dictation.querySelector('[data-report-voice-status]');
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let active = false;
+
+  function setListening(listening) {
+    active = listening;
+    speak.disabled = listening;
+    language.disabled = listening;
+    dictation.setAttribute('aria-busy', String(listening));
+  }
+
+  function finish(transcript, message) {
+    setListening(false);
+    if (!transcript?.trim()) {
+      status.textContent = message || 'No speech was captured. Try again or type your question.';
+      return;
+    }
+    input.value = transcript.trim().slice(0, input.maxLength);
+    status.textContent = 'Review your question, then tap Ask.';
+  }
+
+  function keyboardDictation() {
+    setListening(false);
+    status.textContent = 'Use your keyboard’s microphone to dictate, or type your question.';
+    input.focus();
+  }
+
+  window.addEventListener('schoolflow:report-dictation-result', event => {
+    if (active) finish(event.detail);
+  });
+  speak.addEventListener('click', () => {
+    if (active) return;
+    if (!document.body.hasAttribute('data-native-report-dictation') && !SpeechRecognition) {
+      keyboardDictation();
+      return;
+    }
+    status.textContent = 'Listening through your device’s speech service…';
+    setListening(true);
+    if (document.body.hasAttribute('data-native-report-dictation')) {
+      if (window.prompt('schoolflow:report-dictation', language.value) !== 'started') keyboardDictation();
+      return;
+    }
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = language.value;
+      let transcript = '';
+      let error = '';
+      recognition.onresult = event => { transcript = event.results[0][0].transcript; };
+      recognition.onerror = () => {
+        error = 'Dictation is unavailable. Check microphone access or type your question.';
+      };
+      recognition.onend = () => finish(transcript, error);
+      recognition.start();
+    } catch {
+      keyboardDictation();
+    }
+  });
+  dictation.hidden = false;
+}

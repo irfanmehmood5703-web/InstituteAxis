@@ -12,6 +12,16 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await check('home');await page.screenshot({path:`${output}/home-${width}.png`});
   await page.locator('[data-open="campus-dialog"]').click();await page.getByRole('radio',{name:'North',exact:true}).check();await page.getByRole('button',{name:'Show campus figures'}).click();await page.waitForURL('**/owner-app?campus=North&month=*');await check('campus');
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();await page.waitForURL('**/owner-app/reports?*');await check('reports');await page.screenshot({path:`${output}/reports-${width}.png`});
+  await page.addInitScript(() => {
+   window.SpeechRecognition = class {
+    start() {
+     setTimeout(() => {
+      this.onresult({results:[[{transcript:this.lang === 'en-PK' ? 'How many fees collected today?' : 'آج کتنی فیس وصول ہوئی؟'}]]});
+      this.onend();
+     },0);
+    }
+   };
+  });
   await page.getByRole('link',{name:'Ask for a report',exact:true}).click();
   if (width === 390) await page.setViewportSize({width:320,height:844});
   const questionField = await page.getByRole('textbox',{name:'Your question'}).boundingBox();
@@ -30,7 +40,24 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   }
   await page.getByRole('button',{name:'How many admissions this month?',exact:true}).click();
   await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
-  await page.getByRole('textbox',{name:'Your question'}).fill('آج کتنی فیس وصول ہوئی؟');
+  const question = page.getByRole('textbox',{name:'Your question'});
+  const voiceLanguage = page.getByRole('combobox',{name:'Voice language'});
+  const speak = page.getByRole('button',{name:'Speak',exact:true});
+  await voiceLanguage.selectOption('en-PK');
+  await speak.click();
+  await page.waitForFunction(() => document.getElementById('report-question').value === 'How many fees collected today?');
+  await page.evaluate(() => {
+   document.body.setAttribute('data-native-report-dictation','');
+   window.prompt = (message, language) => {
+    if (message !== 'schoolflow:report-dictation' || language !== 'ur-PK') throw Error('Unexpected native dictation request');
+    setTimeout(() => window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail:'آج کتنی فیس وصول ہوئی؟'})),0);
+    return 'started';
+   };
+  });
+  await voiceLanguage.selectOption('ur-PK');
+  await speak.click();
+  await page.waitForFunction(() => document.getElementById('report-question').value === 'آج کتنی فیس وصول ہوئی؟');
+  if (!(await question.isVisible())) throw Error('Dictation should populate the editable question');
   await page.getByRole('button',{name:'Ask',exact:true}).click();
   const answer = page.locator('.report-answer');
   if (await answer.getAttribute('dir') !== 'rtl' || !(await answer.innerText()).includes('1,000.25')) {

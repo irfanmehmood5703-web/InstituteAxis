@@ -10,6 +10,8 @@ import android.os.Looper;
 import com.schoolflow.mobile.OpeningScreen;
 import com.schoolflow.mobile.ReadinessPolicy;
 import android.print.PrintManager;
+import android.speech.RecognizerIntent;
+import org.json.JSONObject;
 import android.webkit.*;
 import android.widget.*;
 import com.schoolflow.mobile.PullToRefresh;
@@ -21,7 +23,8 @@ final class PortalScreen {
  private final Activity a;private WebView web;private TextView status;private OpeningScreen opening;
  private final Handler ui=new Handler(Looper.getMainLooper());private Runnable pageTimeout;
  private long navigation;private boolean waitingForProbe,firstPage=true,initialRetry;
- private static final int MICROPHONE_PERMISSION=91,LOCATION_PERMISSION=92;
+ private static final int MICROPHONE_PERMISSION=91,LOCATION_PERMISSION=92,REPORT_DICTATION=93;
+ private long reportDictationNavigation=-1;
  private GeolocationPermissions.Callback location;private String locationOrigin,locationPage;
  private PermissionRequest microphone;private boolean foreground,loading;
  private ValueCallback<Uri[]> files;private String downloadUrl;private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -47,7 +50,9 @@ final class PortalScreen {
    @Override public void onReceivedError(WebView view,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame()&&!waitingForProbe)unavailable("School unavailable. Check your internet and try again.",firstPage);}
   });
   web.setWebChromeClient(new WebChromeClient(){
-   @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}EditText field=new EditText(a);field.setText(value==null?"":value);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5000)});new AlertDialog.Builder(a).setMessage(message).setView(field).setPositiveButton("Save",(d,w)->result.confirm(field.getText().toString())).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
+   @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){if("schoolflow:report-dictation".equals(message)){
+    result.confirm(startReportDictation(url,value)?"started":"unavailable");return true;
+   }if(!EndpointPolicy.allowed(url)){result.cancel();return true;}EditText field=new EditText(a);field.setText(value==null?"":value);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5000)});new AlertDialog.Builder(a).setMessage(message).setView(field).setPositiveButton("Save",(d,w)->result.confirm(field.getText().toString())).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("OK",(d,w)->result.confirm()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("Confirm",(d,w)->result.confirm()).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){if(files!=null)files.onReceiveValue(null);files=callback;try{a.startActivityForResult(params.createIntent(),41);}catch(ActivityNotFoundException e){files.onReceiveValue(null);files=null;status.setText("No file chooser installed.");}return true;}
@@ -121,6 +126,9 @@ final class PortalScreen {
      boolean initial=firstPage;firstPage=false;finishNavigation();
      if(initial)((MainActivity)a).openingComplete();
      web.evaluateJavascript("window.print=function(){window.location.assign('"+EndpointPolicy.BASE+"/mobile/print-current');};",null);
+     if(EndpointPolicy.reportQuestions(BuildConfig.ROLE,url)){
+      web.evaluateJavascript("document.body.setAttribute('data-native-report-dictation','');",null);
+     }
      CookieManager.getInstance().flush();
      String path=android.net.Uri.parse(url).getPath();if(path!=null&&(path.endsWith("/login")||path.endsWith("/auth/institute")))NoticeJob.clear(a);else NoticeJob.schedule(a);
     }
@@ -156,7 +164,36 @@ final class PortalScreen {
   });
  }
  private void printPage(){if(!foreground||a.isFinishing()||a.isDestroyed())return;String label=a.getString(com.schoolflow.clients.R.string.app_name);((PrintManager)a.getSystemService(Context.PRINT_SERVICE)).print(label,web.createPrintDocumentAdapter(label),null);}
- void result(int code,int result,Intent data){if(code==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}
+ private boolean startReportDictation(String page,String language){
+  if(!foreground||loading||a.isFinishing()||a.isDestroyed()||reportDictationNavigation!=-1
+      ||!EndpointPolicy.reportQuestions(BuildConfig.ROLE,page)||!page.equals(web.getUrl())
+      ||!("ur-PK".equals(language)||"en-PK".equals(language)))return false;
+  Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,language);
+  intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+  intent.putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak your report question");
+  try{
+   a.startActivityForResult(intent,REPORT_DICTATION);
+   reportDictationNavigation=navigation;
+   return true;
+  }catch(ActivityNotFoundException|SecurityException unavailable){return false;}
+ }
+ private void finishReportDictation(int result,Intent data){
+  long startedOn=reportDictationNavigation;
+  reportDictationNavigation=-1;
+  if(startedOn!=navigation||a.isFinishing()||a.isDestroyed()
+      ||!EndpointPolicy.reportQuestions(BuildConfig.ROLE,web.getUrl()))return;
+  java.util.ArrayList<String> results=result==Activity.RESULT_OK&&data!=null
+      ?data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS):null;
+  String transcript=results==null||results.isEmpty()||results.get(0)==null?"":results.get(0);
+  String quoted=JSONObject.quote(transcript.substring(0,Math.min(transcript.length(),240)))
+      .replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+  web.evaluateJavascript("window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail:"+quoted+"}));",null);
+ }
+ void result(int code,int result,Intent data){
+  if(code==REPORT_DICTATION){finishReportDictation(result,data);return;}
+  if(code==41&&files!=null){files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));files=null;}
   if(code==42&&result==Activity.RESULT_OK&&data!=null&&data.getData()!=null&&downloadUrl!=null){Uri target=data.getData();String url=downloadUrl;downloadUrl=null;String cookies=CookieManager.getInstance().getCookie(url);io.execute(()->{HttpURLConnection conn=null;try{conn=(HttpURLConnection)new URL(url).openConnection();conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(20000);conn.setReadTimeout(30000);if(cookies!=null)conn.setRequestProperty("Cookie",cookies);if(conn.getResponseCode()!=200)throw new IOException();try(InputStream in=conn.getInputStream();OutputStream out=a.getContentResolver().openOutputStream(target)){if(out==null)throw new IOException();byte[] buffer=new byte[8192];int n;long total=0;while((n=in.read(buffer))!=-1){total+=n;if(total>25*1024*1024)throw new IOException();out.write(buffer,0,n);}}a.runOnUiThread(()->status.setText("File saved."));}catch(Exception e){a.runOnUiThread(()->status.setText("Download failed. Sign in again and retry."));}finally{if(conn!=null)conn.disconnect();}});}
  }
  private void denyLocation(){if(location!=null){GeolocationPermissions.Callback pending=location;String origin=locationOrigin;location=null;locationOrigin=null;locationPage=null;pending.invoke(origin,false,false);}}

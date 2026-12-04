@@ -22,6 +22,15 @@
              required dir="auto" placeholder="How much fee was collected today?">
       <button class="primary">Ask</button>
     </div>
+    <div class="report-dictation" data-report-dictation hidden>
+      <label for="report-speech-language">Voice language</label>
+      <select id="report-speech-language">
+        <option value="ur-PK" lang="ur">اردو</option>
+        <option value="en-PK" lang="en">English</option>
+      </select>
+      <button class="chip" type="button" data-report-speak>Speak</button>
+      <p class="muted small" data-report-voice-status role="status"></p>
+    </div>
     <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
     <div class="report-examples" aria-label="Suggested questions">
       {% for example in examples %}

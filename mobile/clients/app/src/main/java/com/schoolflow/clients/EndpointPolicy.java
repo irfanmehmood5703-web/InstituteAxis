@@ -5,6 +5,10 @@ final class EndpointPolicy {
  static boolean allowed(String value){
   try{URI u=new URI(value);return "https".equals(u.getScheme())&&"schoolflow-phase1.onrender.com".equals(u.getHost())&&u.getRawUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);}catch(Exception e){return false;}
  }
+ static boolean reportQuestions(String role, String value){
+  return "owner".equals(role) && allowed(value)
+      && "/owner-app/reports/ask".equals(URI.create(value).getRawPath());
+ }
  static boolean external(String value){
   try{URI u=new URI(value);
    if("https".equals(u.getScheme()))return u.getHost()!=null&&u.getRawUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);
