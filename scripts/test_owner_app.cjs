@@ -102,6 +102,12 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await page.waitForURL('**/workspace/reports/fees/daily-fees?*campus=North*');
   await page.goBack();
   await page.locator('.report-answer').waitFor();
+  await question.fill('اج کتنے بچے پریزنٹ تھے');
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  await page.getByRole('heading',{name:'طلبہ کی حاضری',exact:true}).waitFor();
+  if (!(await page.locator('.report-answer').textContent()).includes('حاضر')) {
+   throw Error('Mixed-language attendance should show the selected campus counts');
+  }
   await question.fill('How many admissions this month?');
   await page.getByRole('button',{name:'Ask',exact:true}).click();
   await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
@@ -111,6 +117,17 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
    throw Error('The Help Center answer must link to its source');
   }
   await check('Help Center answer');
+  await question.fill('Show me the trial balance for this month');
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  const reportPreview = page.locator('.report-inline-preview');
+  await reportPreview.waitFor();
+  const previewUrl = new URL(await reportPreview.getAttribute('src'), page.url());
+  if (!previewUrl.pathname.endsWith('/trial') || previewUrl.searchParams.get('campus') !== 'North') {
+   throw Error('Embedded report did not keep the selected campus');
+  }
+  await page.frameLocator('.report-inline-preview').getByRole('heading',{name:'Trial Balance',exact:true}).first().waitFor();
+  await check('inline Trial Balance');
+
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();
   if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('favourite was not saved');
   if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');await page.reload();if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('pin lost after refresh');

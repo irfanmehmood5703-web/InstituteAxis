@@ -2,9 +2,14 @@
 from datetime import timedelta
 import re
 
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from flask import url_for
 
 from how_to import search_articles, search_terms
+from reports import ATTENDANCE_REPORTS, FEE_REPORTS
+from module_catalog import TITLES
+from owner_app import EXTRA_REPORTS, OWNER_REPORT_LABELS, TOOLS
 
 from whatsapp_report_names import URDU_REPORT_TITLES
 from whatsapp_reports import (
@@ -19,7 +24,7 @@ QUICK_QUESTIONS = (
     'Student attendance today',
     'Staff attendance today',
     'آج کوئی فیس آئی ہے؟',
-    'آج طلبہ کی حاضری کتنی ہے؟',
+    'آج کتنے بچے پریزنٹ تھے؟',
 )
 GUIDE_QUESTIONS = (
     'How do I import students?',
@@ -34,6 +39,33 @@ GUIDE_MARKERS = (
 )
 
 SUMMARY_KEYS = {'fee-received', 'admissions-count', 'student-attendance', 'staff-attendance'}
+REPORT_LINKS = {**REPORTS, **WEB_REPORTS, 'ledger-home': 'Ledger'}
+EXTRA_REPORT_PATHS = {key: TOOLS[tool][1] for key, _, _, tool, _ in EXTRA_REPORTS}
+for _key in sorted(FEE_REPORTS | ATTENDANCE_REPORTS):
+    REPORT_LINKS.setdefault(_key, TITLES.get(_key, _key.replace('-', ' ').title()))
+
+REPORT_KEYWORDS = {
+    'fee-reminder': 'fees reminder فیس یاد دہانی بقایاجات کا نوٹس',
+    'staff-attendance-sheet': 'staff employee attendance sheet register ملازمین حاضری شیٹ رجسٹر',
+    'fee-defaulters': 'fees overdue not paid فیس بقایا نادہندگان',
+    'family-defaulters': 'family household unpaid fees خاندان وار بقایا',
+    'ledger-trial': 'trial balance ٹرائل بیلنس',
+    'finance-cash': 'cash position cash report نقد کیش',
+    'performance-bands': 'exam grade bands grades distribution نتائج گریڈ',
+    'salary-report': 'payroll wages salaries staff salary report تنخواہ پے رول',
+    'roll-slips': 'roll number slip رول نمبر سلپ',
+}
+REPORT_FILLER = GUIDE_WORDS | {
+    'show', 'give', 'need', 'want', 'my', 'our', 'which', 'what', 'list', 'report', 'reports', 'much', 'many', 'please', 'all',
+    'today', 'yesterday', 'last', 'previous', 'this', 'current', 'week', 'month', 'for', 'the', 'in', 'on',
+    'دکھائیں', 'دکھاؤ', 'دیں', 'مجھے', 'رپورٹ', 'رپورٹس', 'آج', 'اج', 'کل', 'اس', 'پچھلے', 'گزشتہ',
+    'ہفتے', 'ماہ', 'مہینے', 'کی', 'کے', 'میں', 'سے', 'تک', 'چاہیے',
+}
+REPORT_PERIOD_WORDS = {
+    'today', 'yesterday', 'tomorrow', 'week', 'month', 'year', 'last', 'previous', 'next',
+    'آج', 'اج', 'کل', 'گزشتہ', 'پچھلے', 'اگلے', 'ماہ', 'مہینے', 'ہفتے', 'ہفتہ', 'سال',
+}
+
 ATTENDANCE_URDU = {
     'Present': 'حاضر',
     'Late': 'تاخیر سے حاضر',
@@ -84,11 +116,16 @@ def report_selection(question, today):
                            'جمع', 'موصول', 'آئیں', 'آئی', 'aayi', 'ayi', 'aai',
                            'received', 'collected', 'paid', 'payments', 'receipts'}
         dues = words & {'بقایاجات', 'بقایا', 'نادہندگان', 'due', 'dues', 'outstanding', 'unpaid'}
-        attendance = words & {'حاضری', 'حاضر', 'غیرحاضر', 'absent', 'present', 'attendance'}
+        attendance = words & {
+            'حاضری', 'حاضر', 'غیرحاضر', 'hazri', 'hazir', 'ghairhazir',
+            'absent', 'present', 'attendance', 'پریزنٹ', 'پریزینٹ', 'پرزنٹ',
+            'ابسنٹ', 'ایبسنٹ', 'ابسینٹ',
+        }
         timed_count = words & {'آج', 'اج', 'کل', 'کتنے', 'کتنی', 'today', 'yesterday', 'this', 'many'}
         if fee and receipt and not dues:
             chosen = 'fee-received', True
-        elif attendance and words & {'طلبہ', 'بچے', 'بچوں', 'student', 'students', 'children'}:
+        elif attendance and words & {'طلبہ', 'طلبا', 'بچے', 'بچوں', 'بچہ', 'بچی', 'بچیاں', 'bache', 'bachay',
+                                    'سٹودنٹس', 'سٹوڈنٹس', 'اسٹوڈنٹس', 'student', 'students', 'children'}:
             chosen = 'student-attendance', True
         elif attendance and words & {'ملازمین', 'سٹاف', 'اسٹاف', 'اساتذہ', 'staff', 'teachers', 'employees'}:
             chosen = 'staff-attendance', True
@@ -99,6 +136,63 @@ def report_selection(question, today):
     key, summary = chosen
     period = question_period(question, today) if summary and key in SUMMARY_KEYS else None
     return key, summary, period
+
+
+def report_matches(question):
+    query = ' '.join(word for word in search_terms(question)
+                     if word not in REPORT_FILLER and not word.isdecimal())
+    if not query or any(f' {marker} ' in f' {normalized(question)} ' for marker in GUIDE_MARKERS):
+        return []
+    catalogue = [
+        dict(slug=key,
+             title=' '.join(dict.fromkeys((label, OWNER_REPORT_LABELS.get(key, label),
+                                           URDU_REPORT_TITLES.get(key, '')))),
+             summary=REPORT_KEYWORDS.get(key, ''), location=key.replace('-', ' '), steps=[], fields=[], note='')
+        for key, label in REPORT_LINKS.items()
+    ]
+    return [item['slug'] for item in search_articles(catalogue, query)[:5]]
+
+
+def requested_report_period(question, today):
+    if re.search(r'\b[0-9]{4}-[0-9]{2}-[0-9]{2}\b', question) or (
+        set(search_terms(question)) & REPORT_PERIOD_WORDS
+    ):
+        return question_period(question, today)
+    return None
+
+
+def report_name(key, urdu):
+    title = REPORT_LINKS[key]
+    return URDU_REPORT_TITLES.get(key, title) if urdu else title
+
+
+def detailed_report_url(app, key, period, campus, month=None):
+    if key in FEE_REPORTS | ATTENDANCE_REPORTS:
+        endpoint = 'reports.fees' if key in FEE_REPORTS else 'reports.attendance'
+        path = url_for(endpoint, view=key)
+    elif key in EXTRA_REPORT_PATHS:
+        path = EXTRA_REPORT_PATHS[key]
+    elif key == 'ledger-home':
+        path = app.extensions['workspace_menu_url'](key)
+    else:
+        path = report_target(app, key, None)
+    if not path:
+        return None
+
+    parts = urlsplit(path)
+    params = dict(parse_qsl(parts.query, keep_blank_values=True))
+    params['campus'] = campus
+    if month and parts.path.startswith('/owner-app/'):
+        params['month'] = month
+    if period:
+        start, end = period
+        if parts.path.startswith('/owner-app/'):
+            params['month'] = end.strftime('%Y-%m')
+        elif parts.path in ('/workspace/hrm-reports/salary-report', '/workspace/hrm-reports/lecture-report'):
+            params.update({'from': start.strftime('%Y-%m'), 'to': end.strftime('%Y-%m')})
+        else:
+            params.update({'from': start.isoformat(), 'to': end.isoformat()})
+    return urlunsplit(parts._replace(query=urlencode(params)))
 
 
 def guide_answer(app, question, urdu):
@@ -122,23 +216,21 @@ def guide_answer(app, question, urdu):
     )
 
 
-def answer_report(app, key, summary, period, urdu, campus):
-    if key == 'catalogue':
-        return dict(urdu=urdu, title=localized(urdu, 'Available reports', 'دستیاب رپورٹس'),
-                    url=url_for('owner_app.reports', campus=campus))
+def preview_url(url):
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    return urlunsplit(parts._replace(query=urlencode([*query, ('report_preview', '1')])))
 
+
+def answer_report(app, key, summary, period, urdu, campus, widget_summary=None, month=None):
     target = SUMMARIES[key][2] if summary else key
     if not summary or key not in SUMMARY_KEYS:
-        english_title = SUMMARIES[key][1] if summary else WEB_REPORTS.get(key, REPORTS.get(key, key))
-        title = URDU_REPORT_TITLES.get(target, english_title) if urdu else english_title
-        url = report_target(app, target, None)
-        if target in REPORTS and target not in WEB_REPORTS:
-            url = url_for('owner_app.report', key=target, campus=campus)
-        return dict(urdu=urdu, title=title, url=url, message=localized(
-            urdu,
-            'Open the report to review its available date and campus filters.',
-            'تاریخ اور کیمپس کے دستیاب فلٹر دیکھنے کے لیے رپورٹ کھولیں۔',
-        ))
+        title = URDU_REPORT_TITLES.get(target, SUMMARIES[key][0]) if summary and urdu else (
+            SUMMARIES[key][1] if summary else report_name(target, urdu))
+        url = detailed_report_url(app, target, period, campus, month)
+        if widget_summary:
+            return dict(urdu=urdu, title=title, url=url, widget=widget_summary)
+        return dict(urdu=urdu, title=title, url=url, preview_url=preview_url(url) if url else None)
 
     urdu_title, english_title, _ = SUMMARIES[key]
     result = dict(urdu=urdu, title=localized(urdu, english_title, urdu_title))
@@ -177,8 +269,11 @@ def answer_report(app, key, summary, period, urdu, campus):
     else:
         kind = 'student' if key == 'student-attendance' else 'staff'
         counts = helpers['attendance_counts'](kind, start, end, campus)
-        result['rows'] = [(ATTENDANCE_URDU.get(status, status) if urdu else status, count)
-                          for status, count in counts.items()]
+        if counts:
+            displayed_counts = {status: counts.get(status, 0) for status in ('Present', 'Absent', 'Late')}
+            displayed_counts.update(counts)
+            result['rows'] = [(localized(urdu, status, ATTENDANCE_URDU.get(status, status)), count)
+                              for status, count in displayed_counts.items()]
         result['message'] = localized(
             urdu,
             'Counts reflect saved attendance entries.' if counts else 'No attendance entries were saved for this period.',

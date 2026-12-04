@@ -96,7 +96,10 @@ def configure_owner_app(app,db,Student,Employee):
     @app.context_processor
     def client_context():
         binding=app.extensions.get('mobile_client_helpers',{}).get('binding',lambda:None)()
-        return dict(is_owner_client=bool(binding and binding.get('kind')=='owner'))
+        report_preview = (request.args.get('report_preview') == '1' and session.get('owner_id')
+                          and not session.get('staff_id') and not session.get('demo'))
+        return dict(is_owner_client=bool(binding and binding.get('kind')=='owner'),
+                    is_owner_report_preview=bool(report_preview))
     def preference():
         row=db.session.get(Preference,'owner:'+str(session['owner_id']))
         value=dict(widgets=list(KEYS),pinned=['daily-profit','fee-defaulters','attendance-donut'],favourites=[],reminders=[])
@@ -265,9 +268,21 @@ def configure_owner_app(app,db,Student,Employee):
     @bp.route('/reports/ask', methods=['GET', 'POST'])
     def ask_reports():
         from owner_report_questions import (
-            GUIDE_QUESTIONS, QUICK_QUESTIONS, SUMMARY_KEYS, answer_report, guide_answer, report_selection,
+            GUIDE_QUESTIONS, QUICK_QUESTIONS, REPORT_LINKS, SUMMARY_KEYS, answer_report, guide_answer,
+            report_matches, report_name, report_selection, requested_report_period,
         )
-        from whatsapp_reports import REPORTS, SUMMARIES, WEB_REPORTS, prefers_urdu
+        from whatsapp_reports import SUMMARIES, WEB_REPORTS, prefers_urdu
+
+        def selection_url(key, summary, period, urdu):
+            filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
+            if period:
+                filters.update(date_from=period[0].isoformat(), date_to=period[1].isoformat())
+            return link('owner_app.ask_reports', **filters)
+
+        def catalogue_answer(urdu):
+            return dict(urdu=urdu, title='دستیاب رپورٹس' if urdu else 'Available reports',
+                        catalogue=True, choices=[(report_name(key, urdu), selection_url(key, False, None, urdu))
+                                                 for key in sorted(REPORT_LINKS, key=REPORT_LINKS.get)])
 
         question = ''
         answer = None
@@ -278,21 +293,46 @@ def configure_owner_app(app,db,Student,Employee):
                 abort(422, 'Enter a report question of up to 240 characters.')
             key, summary, period = report_selection(question, today)
             urdu = prefers_urdu(question)
-            if key and key != 'catalogue' and (period or not summary or key not in SUMMARY_KEYS):
-                filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
-                if period:
-                    filters.update(date_from=period[0].isoformat(), date_to=period[1].isoformat())
-                return redirect(link('owner_app.ask_reports', **filters), code=303)
-            answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
-                      if key else guide_answer(app, question, urdu))
+            if not key or key == 'catalogue':
+                matches = report_matches(question)
+                if len(matches) == 1:
+                    key, summary = matches[0], False
+                elif matches:
+                    period = requested_report_period(question, today)
+                    answer = dict(urdu=urdu, title='رپورٹ منتخب کریں' if urdu else 'Choose a matching report',
+                                  choices=[(report_name(item, urdu), selection_url(item, False, period, urdu))
+                                           for item in matches])
+            if answer is None:
+                if key and key != 'catalogue' and (period or not summary or key not in SUMMARY_KEYS):
+                    if not period and (not summary or key not in SUMMARY_KEYS):
+                        period = requested_report_period(question, today)
+                    return redirect(selection_url(key, summary, period, urdu), code=303)
+                if key == 'catalogue':
+                    answer = catalogue_answer(urdu)
+                else:
+                    answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
+                              if key else guide_answer(app, question, urdu))
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
-            if key not in (SUMMARIES if summary else REPORTS.keys() | WEB_REPORTS.keys()):
+            if key not in (SUMMARIES if summary else REPORT_LINKS):
                 abort(404)
-            period = report_period(today) if summary and key in SUMMARY_KEYS else None
+            period = report_period(today)
+            target = SUMMARIES[key][2] if summary else key
+            widget = None
+            if (not summary or key not in SUMMARY_KEYS) and target in KEYS and target not in WEB_REPORTS:
+                if period:
+                    g.owner_month = period[1].strftime('%Y-%m')
+                    g.owner_start = period[1].replace(day=1)
+                    month_end = calendar.monthrange(period[1].year, period[1].month)[1]
+                    g.owner_end = min(date(period[1].year, period[1].month, month_end), today)
+                widget = summaries([target])[target]
+                widget.update(context=f'{g.owner_start:%B %Y} · {g.owner_campus or "All campuses"}')
             answer = answer_report(
                 app, key, summary, period, request.args.get('lang') == 'ur', g.owner_campus,
+                widget_summary=widget, month=g.owner_month,
             )
+        elif request.args.get('catalogue') == '1':
+            answer = catalogue_answer(request.args.get('lang') == 'ur')
         return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS,
                       guide_examples=GUIDE_QUESTIONS)
 

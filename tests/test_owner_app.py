@@ -137,6 +137,11 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn('<dt>کل داخلے</dt><dd>1</dd>', ask(self.c, 'آج کتنے داخلے ہوئے؟', 'South'))
         self.assertIn('<dt>Absent</dt><dd>1</dd>', ask(self.c, 'Student attendance today', 'South'))
         self.assertIn('<dt>غیر حاضر</dt><dd>1</dd>', ask(self.c, 'آج کتنے بچے غیر حاضر ہیں؟', 'South'))
+        spoken_attendance = ask(self.c, 'اج کتنے بچے پریزنٹ تھے', 'South')
+        self.assertIn('<dt>حاضر</dt><dd>0</dd>', spoken_attendance)
+        self.assertIn('<dt>غیر حاضر</dt><dd>1</dd>', spoken_attendance)
+        self.assertIn('<dt>حاضر</dt><dd>1</dd>', ask(self.c, 'آج کتنے بچے پریزنٹ تھے؟', 'North'))
+        self.assertIn('<dt>Present</dt><dd>1</dd>', ask(self.c, 'Aaj kitne bachay present thay?', 'North'))
         self.assertIn('No attendance entries were saved', ask(self.c, 'Staff attendance today', 'South'))
         self.assertIn('PKR 0.00', ask(self.c, 'Fee collected yesterday'))
         self.assertIn('Use two dates for a range', ask(self.c, 'Fee collected last Friday'))
@@ -155,6 +160,39 @@ class OwnerAppTests(unittest.TestCase):
         with self.c.session_transaction() as owner_session:
             owner_session['staff_id'] = 99
         self.assertIn(self.c.get(path).status_code, (302, 403))
+
+    def test_report_catalogue_choices_use_real_scoped_inline_reports(self):
+        from owner_report_questions import REPORT_LINKS, detailed_report_url
+        from urllib.parse import parse_qs, urlsplit
+
+        catalogue = self.c.get('/owner-app/reports/ask?catalogue=1&campus=North')
+        self.assertEqual(catalogue.status_code, 200)
+        self.assertIn(f'{len(REPORT_LINKS)} reports'.encode(), catalogue.data)
+        self.assertIn(b'report=staff-attendance-sheet', catalogue.data)
+        with app.test_request_context('/owner-app/reports/ask'):
+            for key in REPORT_LINKS:
+                target = detailed_report_url(app, key, None, 'North')
+                self.assertEqual(parse_qs(urlsplit(target).query)['campus'], ['North'], key)
+                self.assertNotEqual(app.url_map.bind('localhost').match(urlsplit(target).path)[0], 'ops.entry', key)
+
+        frame = self.c.get('/owner-app/reports/ask?report=ledger-trial&campus=North')
+        self.assertEqual(frame.status_code, 200)
+        self.assertIn(b'sandbox="allow-same-origin"', frame.data)
+        self.assertIn(b'campus=North&amp;report_preview=1', frame.data)
+        actual = self.c.get('/workspace/finance/ledger/report/trial?campus=North&report_preview=1')
+        self.assertEqual(actual.status_code, 200)
+        self.assertNotIn(b'class="workspace-navigation"', actual.data)
+
+        widget = self.c.get('/owner-app/reports/ask?report=active-students&campus=South')
+        self.assertIn(b'OWNER-A pupil', widget.data)
+        self.assertNotIn(b'OWNER-B pupil', widget.data)
+        with self.c.session_transaction() as session:
+            token = session['record_csrf']
+        ambiguous = self.c.post('/owner-app/reports/ask', data={
+            '_csrf': token, 'question': 'show me fees reports', 'campus': 'North',
+        })
+        self.assertIn(b'Choose a matching report', ambiguous.data)
+        self.assertNotIn(b'report-inline-preview', ambiguous.data)
 
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)

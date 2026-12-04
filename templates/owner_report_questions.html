@@ -30,6 +30,28 @@
             <dl>{% for label, value in answer.rows %}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
           {% endif %}
           {% if answer.message %}<p>{{answer.message}}</p>{% endif %}
+          {% if answer.choices %}
+            {% if answer.catalogue %}<details open><summary>{{answer.choices|length}} {{'رپورٹس' if answer.urdu else 'reports'}}</summary>{% endif %}
+            <ul class="report-guide-links">{% for title, link in answer.choices %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>
+            {% if answer.catalogue %}</details>{% endif %}
+          {% endif %}
+          {% if answer.widget %}
+            <p>{{answer.widget.display}} · {{answer.widget.unit}}</p>
+            <p class="small">{{answer.widget.context}}</p>
+            {% if answer.widget.note %}<p>{{answer.widget.note}}</p>{% endif %}
+            {% if answer.widget.rows %}
+              <div class="report-table" tabindex="0" role="region" aria-label="{{answer.title}}">
+                <table>
+                  <thead><tr>{% for column in answer.widget.headers %}<th scope="col">{{column}}</th>{% endfor %}</tr></thead>
+                  <tbody>{% for row in answer.widget.rows[:10] %}<tr>{% for cell in row %}<td>{{cell if cell is not none else 'Not recorded'}}</td>{% endfor %}</tr>{% endfor %}</tbody>
+                </table>
+              </div>
+              {% if answer.widget.rows|length > 10 %}<p class="small">Showing 10 of {{answer.widget.rows|length}} rows. Open the full report for the rest.</p>{% endif %}
+            {% endif %}
+          {% endif %}
+          {% if answer.preview_url %}
+            <iframe class="report-inline-preview" title="{{answer.title}}" src="{{answer.preview_url}}" loading="lazy" sandbox="allow-same-origin"></iframe>
+          {% endif %}
           {% if answer.guide %}
             <div lang="en" dir="ltr" class="report-guide">
               <h3>{{answer.guide.title}}</h3>
@@ -57,6 +79,6 @@
         <button class="chip" name="example" value="{{example}}" dir="auto" formnovalidate>{{example}}</button>
       {% endfor %}
     </div>
-    <p><a href="{{owner_link('owner_app.reports')}}">Browse reports</a> · <a href="{{url_for('how_to.index')}}">Help Center</a></p>
+    <p><a href="{{owner_link('owner_app.ask_reports',catalogue='1')}}">Browse reports</a> · <a href="{{url_for('how_to.index')}}">Help Center</a></p>
   </form>
 </section>
