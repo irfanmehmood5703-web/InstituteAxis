@@ -60,7 +60,7 @@ class HowToTests(unittest.TestCase):
                 self.assertNotIn(b'<!doctype', page.data)
                 first = page.data.split(b'<article class="help-card">', 1)[1].split(b'</article>', 1)[0]
                 self.assertIn(b'/workspace/how-to/school-migration', first)
-                self.assertEqual(page.headers['Cache-Control'], 'private, no-store')
+                self.assertEqual(page.headers['Cache-Control'], 'no-store')
 
     def test_live_fragment_respects_category_and_login(self):
         params = {'q': 'migration', 'category': 'Finance', 'fragment': 'results'}

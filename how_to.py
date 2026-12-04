@@ -2,7 +2,7 @@
 import re
 from unicodedata import normalize
 
-from flask import Blueprint, abort, g, make_response, render_template, request, session, url_for
+from flask import Blueprint, abort, g, render_template, request, session, url_for
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
 from workspace_actor import private_school_owner
@@ -113,9 +113,7 @@ def configure_how_to(app):
             abort(404)
         filtered = search_articles([a for a in articles if not category or a['category'] == category], q)
         if request.args.get('fragment') == 'results':
-            response = make_response(render_template('how_to_results.html', articles=filtered, category=category, q=q))
-            response.headers['Cache-Control'] = 'private, no-store'
-            return response
+            return render_template('how_to_results.html', articles=filtered, category=category, q=q)
         return render_template('how_to.html', title='Help Center', articles=filtered,
                                categories=categories, category=category, q=q,
                                counts={c:sum(a['category']==c for a in articles) for c in categories},
