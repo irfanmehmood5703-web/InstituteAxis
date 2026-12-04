@@ -141,8 +141,24 @@ public class GateDeviceTest {
     assertEquals(appName,activity.getApplicationInfo().loadLabel(activity.getPackageManager()).toString());
     assertNotNull(textView(root,appName));
     assertEquals(0,activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE);
-    View confirmation=textView(root,"Confirm identity & mark");assertNotNull(confirmation);assertFalse(confirmation.isEnabled());
-    View connection=textView(root,"Connection");assertNotNull(connection);connection.performClick();assertFalse(activity.isFinishing());
+    assertNotNull(textView(root,"Start IN scanner"));
+    View checkOut=textView(root,"OUT · Check out");
+    assertNotNull(checkOut);
+    checkOut.performClick();
+    assertNotNull(textView(root,"Start OUT scanner"));
+
+    View confirmation=textView(root,"Confirm identity & mark");
+    assertNotNull(confirmation);
+    assertEquals(View.GONE,confirmation.getVisibility());
+    View mode=textView(root,"Switch to Face Attendance");
+    assertNotNull(mode);
+    mode.performClick();
+    assertEquals(View.VISIBLE,confirmation.getVisibility());
+    assertFalse(confirmation.isEnabled());
+    View connection=textView(root,"Connection settings");
+    assertNotNull(connection);
+    connection.performClick();
+    assertFalse(activity.isFinishing());
    });
   }
  }
