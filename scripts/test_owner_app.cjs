@@ -57,7 +57,15 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await voiceLanguage.selectOption('ur-PK');
   await speak.click();
   await page.waitForFunction(() => document.getElementById('report-question').value === 'آج کتنی فیس وصول ہوئی؟');
-  if (!(await question.isVisible())) throw Error('Dictation should populate the editable question');
+  await page.evaluate(() => {
+   const now = Date.now;
+   Date.now = () => now() + 61000;
+   window.dispatchEvent(new Event('schoolflow:resume'));
+   Date.now = now;
+  });
+  if (!(await question.isVisible()) || await question.inputValue() !== 'آج کتنی فیس وصول ہوئی؟') {
+   throw Error('The editable transcript should survive Android resuming');
+  }
   await page.getByRole('button',{name:'Ask',exact:true}).click();
   const answer = page.locator('.report-answer');
   if (await answer.getAttribute('dir') !== 'rtl' || !(await answer.innerText()).includes('1,000.25')) {
