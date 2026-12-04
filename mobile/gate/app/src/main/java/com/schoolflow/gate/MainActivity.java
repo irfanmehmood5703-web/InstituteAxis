@@ -14,6 +14,7 @@ import org.json.*;
 import org.opencv.android.*;
 import org.opencv.core.Mat;
 import com.schoolflow.mobile.PullToRefresh;
+import com.schoolflow.mobile.AttendanceUi;
 import com.schoolflow.mobile.OpeningScreen;
 import com.schoolflow.mobile.PasswordVisibility;
 
@@ -28,8 +29,11 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
  private final Map<String,Long> confirmedAt=new HashMap<>();
  private Vault vault;private volatile FaceEngine engine;private OpeningScreen opening;
  private volatile List<RecognitionPolicy.Identity> known=Collections.emptyList();
- private JavaCameraView camera;private TextView status,personText,detail;
- private Button start,confirm,qrModeButton;private Spinner direction;
+ private AttendanceUi style;
+ private JavaCameraView camera;private TextView status,statusTitle,personText,detail,gateLabel,previewLabel;
+ private LinearLayout statusCard,faceTools,previewPlaceholder;
+ private Button start,confirm,qrModeButton,cancelRetry;
+ private AttendanceUi.Direction direction;
  private volatile boolean running=false,visible=false,connected=false,clockOK=false;
  private volatile String marks="";
  /** Publish each camera result atomically; never mix a new identity with an
@@ -51,37 +55,104 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(Color.rgb(39,39,42));v.setPadding(dp(8),dp(7),dp(8),dp(7));return v;}
  private Button button(String value,Runnable action){Button b=new Button(this);b.setText(value);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
- private void show(String value){ui.post(()->{if(!isFinishing())status.setText(value);});}
+ private void show(String value){ui.post(()->{if(!isFinishing()&&!isDestroyed())renderStatus(value);});}
+ private void renderStatus(String value){
+  boolean pending=false;
+  try{pending=vault!=null&&vault.pending()!=null;}catch(Exception ignored){}
+  cancelRetry.setVisibility(pending?View.VISIBLE:View.GONE);
+  if(value.startsWith("Gate connected ·")){
+   gateLabel.setText(value);
+   if (!pending && status.length()==0) style.status(statusTitle,status,statusCard,"Ready for your first scan.",false);
+   return;
+  }
+  if(!connected||!clockOK)gateLabel.setText("Gate not verified");
+  style.status(statusTitle,status,statusCard,value,pending);
+ }
  private void resetFace(){observation=new Observation(null,null,0,false);stable.reset();ui.post(()->{if(confirm!=null)confirm.setEnabled(false);});}
  private boolean contactValid(){return connected&&clockOK&&SystemClock.elapsedRealtime()-lastContact<80000;}
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
-  getWindow().setStatusBarColor(Color.rgb(23,107,74));
-  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.rgb(250,250,250));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
-  TextView title=text(getString(R.string.app_name),23);title.setTextColor(Color.WHITE);title.setBackgroundColor(Color.rgb(23,107,74));root.addView(title);
+  style=new AttendanceUi(this);style.colorSystemBars();
+  LinearLayout root=style.column();root.setBackgroundColor(AttendanceUi.CANVAS);
+  root.setOnApplyWindowInsetsListener((v,insets)->{
+   v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+   return insets;
+  });
+  root.addView(style.header(getString(R.string.app_name),BuildConfig.GATE_SCHOOL_CODE.isEmpty()
+      ?"School gate":BuildConfig.GATE_SCHOOL_CODE));
   if(BuildConfig.DEBUG)root.addView(text("Fictional trial only · "+EndpointPolicy.BASE,12));
-  LinearLayout toolbar=new LinearLayout(this);toolbar.addView(button("Connection",()->protect(this::connectionDialog)));toolbar.addView(button("Enroll face",()->protect(this::enrollmentDialog)));toolbar.addView(button("Manage faces",()->protect(this::manageDialog)));
-  Button mode=button("QR Attendance",()->switchAttendanceMode(!qrAttendance));
-  qrModeButton=mode;
-  toolbar.addView(mode);
-  start=button("Start camera",()->{if(running)stopCamera();else startCamera();});toolbar.addView(start);
-  direction=new Spinner(this);direction.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"IN","OUT"}));toolbar.addView(direction);direction.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int n,long id){qrCaptureSession++;resetFace();}public void onNothingSelected(android.widget.AdapterView<?> p){}});
-  HorizontalScrollView toolbarScroll=new HorizontalScrollView(this);toolbarScroll.addView(toolbar);root.addView(toolbarScroll);
+
   boolean portrait=getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
   LinearLayout body=new LinearLayout(this);
   body.setOrientation(portrait?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-  camera=new JavaCameraView(this,CameraBridgeViewBase.CAMERA_ID_FRONT);camera.setVisibility(View.VISIBLE);camera.setMaxFrameSize(640,480);camera.setCvCameraViewListener(this);
-  body.addView(camera,portrait?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(0,-1,2));
-  LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-  status=text("Opening protected device storage…",16);personText=text("One clear face at a time.",21);detail=text("Verify the person, then confirm the selected IN or OUT. No certified liveness detection is included. Use fictional identities until physical testing is complete.",14);
-  panel.addView(personText);panel.addView(status);panel.addView(detail);
-  confirm=button("Confirm identity & mark",this::confirmIdentity);confirm.setEnabled(false);panel.addView(confirm);
-  panel.addView(button("Retry connection / pending mark",()->{try{if(vault!=null&&vault.pending()!=null)deliver();else heartbeat();}catch(Exception e){show("Cannot read protected storage.");}}));
-  panel.addView(button("Cancel pending submission",()->protect(this::cancelPending)));
-  body.addView(new PullToRefresh(scroll(panel),()->visible&&vault!=null&&!busy.get(),this::heartbeat),portrait?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(0,-1,1));root.addView(body,new LinearLayout.LayoutParams(-1,0,1));opening=new OpeningScreen(this,root);
+  FrameLayout preview=new FrameLayout(this);
+  preview.setBackgroundColor(AttendanceUi.DEEP);
+  camera=new JavaCameraView(this,CameraBridgeViewBase.CAMERA_ID_FRONT);
+  camera.setVisibility(View.VISIBLE);camera.setMaxFrameSize(640,480);camera.setCvCameraViewListener(this);
+  preview.addView(camera,new FrameLayout.LayoutParams(-1,-1));
+  previewPlaceholder=style.column();
+  previewPlaceholder.setGravity(Gravity.CENTER);
+  previewPlaceholder.setBackgroundColor(AttendanceUi.DEEP);
+  previewPlaceholder.addView(style.scanTarget(0xffa6d8c6),new LinearLayout.LayoutParams(dp(52),dp(52)));
+  previewLabel=style.text("Camera off",15,Color.WHITE,true);
+  previewPlaceholder.addView(previewLabel);
+  preview.addView(previewPlaceholder,new FrameLayout.LayoutParams(-1,-1));
+  LinearLayout.LayoutParams previewSize=portrait?new LinearLayout.LayoutParams(-1,0,0.33f):new LinearLayout.LayoutParams(0,-1,1);
+  body.addView(preview,previewSize);
+
+  LinearLayout panel=style.column();
+  panel.setPadding(dp(14),dp(12),dp(14),dp(18));
+  LinearLayout controls=style.card();
+  controls.addView(style.heading("Mark attendance",17));
+  gateLabel=style.text("Gate not verified",12,AttendanceUi.MUTED,false);
+  style.add(controls,gateLabel,2);
+  direction=style.new Direction();
+  if(saved!=null)direction.setSelection(saved.getString("selected_direction","in"));
+  direction.setOnCheckedChangeListener((group,id)->{qrCaptureSession++;resetFace();updateCameraLabel();});
+  style.add(controls,direction,8);
+  start=style.action("Start camera",true,()->{if(running)stopCamera();else startCamera();});
+  style.add(controls,start,7);
+  detail=style.text("",12,AttendanceUi.MUTED,false);
+  style.add(controls,detail,6);
+  style.add(panel,controls,0);
+
+  statusCard=style.card();
+  statusTitle=style.heading("Attendance status",16);
+  status=style.text("",13,AttendanceUi.MUTED,false);
+  status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  statusCard.addView(statusTitle);
+  style.add(statusCard,status,4);
+  personText=style.text("",14,AttendanceUi.INK,true);
+  style.add(statusCard,personText,4);
+  confirm=style.action("Confirm identity & mark",true,this::confirmIdentity);
+  confirm.setEnabled(false);
+  style.add(statusCard,confirm,7);
+  cancelRetry=style.action("Cancel pending submission",false,()->protect(this::cancelPending));
+  cancelRetry.setVisibility(View.GONE);
+  style.add(statusCard,cancelRetry,6);
+  style.add(panel,statusCard,9);
+
+  LinearLayout settings=style.card();
+  settings.addView(style.heading("Gate tools",16));
+  style.add(settings,style.action("Connection settings",false,()->protect(this::connectionDialog)),6);
+  style.add(settings,style.action("Retry connection or pending scan",false,()->{
+   try{if(vault!=null&&vault.pending()!=null)deliver();else heartbeat();}
+   catch(Exception e){show("Cannot read protected storage.");}
+  }),6);
+  qrModeButton=style.action("Switch attendance mode",false,()->switchAttendanceMode(!qrAttendance));
+  style.add(settings,qrModeButton,6);
+  faceTools=style.column();
+  style.add(faceTools,style.action("Enroll a face",false,()->protect(this::enrollmentDialog)),6);
+  style.add(faceTools,style.action("Manage face enrollments",false,()->protect(this::manageDialog)),6);
+  settings.addView(faceTools);
+  style.add(panel,settings,9);
+  body.addView(new PullToRefresh(scroll(panel),()->visible&&vault!=null&&!busy.get(),this::heartbeat),
+          portrait?new LinearLayout.LayoutParams(-1,0,0.67f):new LinearLayout.LayoutParams(0,-1,1));
+  root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+  opening=new OpeningScreen(this,root);
   switchAttendanceMode(BuildConfig.GATE_SCHOOL_SCOPE.isEmpty());
   opening.awaitReady(EndpointPolicy.BASE,()->{opening.dismiss();if(BuildConfig.CHECK_FOR_UPDATES)AppUpdates.check(this);},()->{});
-  try{vault=new Vault(this);known=vault.people();status.setText(vault.lastResult());}catch(Exception e){status.setText("Protected storage cannot be opened. Attendance is disabled; do not replace it with plaintext.");start.setEnabled(false);return;}
+  try{vault=new Vault(this);known=vault.people();renderStatus(vault.lastResult());}catch(Exception e){renderStatus("Protected storage cannot be opened. Attendance is paused.");start.setEnabled(false);return;}
   initializer.execute(()->{
    try{if(!OpenCVLoader.initLocal())throw new IllegalStateException();engine=new FaceEngine(this);show("Models ready. Connect a private institute gate; set a device screen lock before enrollment.");}
    catch(Exception|LinkageError e){show("Face engine could not start. This device or build needs verification.");}
@@ -96,16 +167,28 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
   qrAttendance=useQr;
   boolean hasRearCamera=getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA);
   camera.setCameraIndex(useQr&&hasRearCamera?CameraBridgeViewBase.CAMERA_ID_BACK:CameraBridgeViewBase.CAMERA_ID_FRONT);
-  qrModeButton.setText(useQr?"Face Attendance":"QR Attendance");
+  qrModeButton.setText(useQr?"Switch to Face Attendance":"Switch to QR Attendance");
+  faceTools.setVisibility(useQr?View.GONE:View.VISIBLE);
+  personText.setVisibility(useQr?View.GONE:View.VISIBLE);
+  updateCameraLabel();
   personText.setText(useQr?"Student, teacher and staff QR attendance":"One clear face at a time.");
-  detail.setText(useQr?"Select IN or OUT, start the camera and present a InstituteAxis identity card. Wait for the result before scanning the next card.":"Verify the person, then confirm the selected IN or OUT. Use fictional identities until physical testing is complete.");
+  detail.setText(useQr?"Present an InstituteAxis student or staff QR card. Wait for the result before scanning another card.":"Verify the person and confirm the selected direction. Use fictional identities until physical testing is complete.");
   confirm.setVisibility(useQr?View.GONE:View.VISIBLE);
  }
  private void startCamera(){
   if(engine==null){show("Wait for the face engine to load.");return;}
-  running=true;resetFace();camera.enableView();getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);start.setText("Stop camera");
+  running=true;resetFace();camera.enableView();getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);updateCameraLabel();
  }
- private void stopCamera(){running=false;qrCaptureSession++;resetFace();if(camera!=null)camera.disableView();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(start!=null)start.setText("Start camera");}
+ private void stopCamera(){running=false;qrCaptureSession++;resetFace();if(camera!=null)camera.disableView();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(start!=null)updateCameraLabel();}
+ private void updateCameraLabel(){
+  if(start==null||previewPlaceholder==null)return;
+  start.setText(running?"Stop camera":qrAttendance?("out".equals(direction.value())?"Start OUT scanner":"Start IN scanner"):"Start face camera");
+  previewPlaceholder.setVisibility(running?View.GONE:View.VISIBLE);
+  previewLabel.setText(qrAttendance?"QR scanner off":"Camera off");
+ }
+ @Override protected void onSaveInstanceState(Bundle state){
+  super.onSaveInstanceState(state);state.putString("selected_direction",direction.value());
+ }
  public void onCameraViewStarted(int width,int height){}
  public void onCameraViewStopped(){resetFace();}
  public Mat onCameraFrame(CameraBridgeViewBase.CvCameraViewFrame frame){
@@ -138,7 +221,7 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
  private boolean canConfirm(){return canConfirm(observation);}
  private boolean canConfirm(Observation frame){
   if(qrAttendance||!visible||!running||!contactValid()||!frame.stable||frame.match==null||SystemClock.elapsedRealtime()-frame.capturedAt>1500||busy.get())return false;
-  String dir=direction.getSelectedItemPosition()==0?"in":"out";
+  String dir=direction.value();
   if(!marks.equals("both")&&!marks.equals(dir))return false;
   try{return vault!=null&&vault.pending()==null;}catch(Exception e){return false;}
  }
@@ -146,7 +229,7 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
   if(!qrAttendance||!visible||!running||session!=qrCaptureSession
       ||SystemClock.elapsedRealtime()-capturedAt>1500||busy.get()||vault==null)return;
   if(!contactValid()){show("Reconnect the registered gate before scanning.");return;}
-  String dir=direction.getSelectedItemPosition()==0?"in":"out";
+  String dir=direction.value();
   if(!marks.equals("both")&&!marks.equals(dir)){
    show("This gate cannot mark the selected IN or OUT direction.");return;
   }
@@ -170,11 +253,11 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
  private void confirmIdentity(){
   Observation frame=observation;
   if(!canConfirm(frame)){show("Keep the same recognized person visible and reconnect if required.");return;}
-  RecognitionPolicy.Match found=frame.match;String dir=direction.getSelectedItemPosition()==0?"in":"out";String key=found.identity.key()+":"+dir;long clock=SystemClock.elapsedRealtime();
+  RecognitionPolicy.Match found=frame.match;String dir=direction.value();String key=found.identity.key()+":"+dir;long clock=SystemClock.elapsedRealtime();
   if(clock-confirmedAt.getOrDefault(key,-30000L)<10000){show("This person/direction was just submitted. Check the result before repeating.");return;}
   new AlertDialog.Builder(this).setTitle("Verify "+found.identity.label).setMessage("Confirm this is "+found.identity.kind+" #"+found.identity.id+" and record "+dir.toUpperCase(Locale.ROOT)+"? A face score is not proof of a live person.").setNegativeButton("Cancel",null).setPositiveButton("Confirm",(dialog,which)->{
    Observation latest=observation;
-   if(!canConfirm(latest)||!latest.match.identity.key().equals(found.identity.key())||!latest.match.identity.binding.equals(found.identity.binding)||!(direction.getSelectedItemPosition()==0?"in":"out").equals(dir)){show("The recognized face changed or disappeared. Try again.");return;}
+   if(!canConfirm(latest)||!latest.match.identity.key().equals(found.identity.key())||!latest.match.identity.binding.equals(found.identity.binding)||!direction.value().equals(dir)){show("The recognized face changed or disappeared. Try again.");return;}
    try{
     JSONObject body=new JSONObject().put("event_id",UUID.randomUUID().toString().replace("-","")).put("qr_token",found.identity.qrToken).put("identity_binding",found.identity.binding).put("direction",dir).put("occurred_at",Instant.now().toString());
     vault.queue(body);confirmedAt.put(key,SystemClock.elapsedRealtime());resetFace();show("Submitting attendance…");deliver();
@@ -201,9 +284,9 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
    String schoolCode=BuildConfig.GATE_SCHOOL_CODE;
    EditText code=input(box,"Private institute code",schoolCode.isEmpty()?(old==null?"":old.getString("code")):schoolCode,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
    if(!schoolCode.isEmpty())code.setEnabled(false);
-   EditText device=input(box,"Registered face gate ID",old==null?"":String.valueOf(old.getInt("device")),InputType.TYPE_CLASS_NUMBER);
+   EditText device=input(box,"Registered gate ID",old==null?"":String.valueOf(old.getInt("device")),InputType.TYPE_CLASS_NUMBER);
    EditText token=input(box,"Device connection key",old==null?"":old.getString("token"),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-   box.addView(text("Use the key from Face Attendance Gates → Connect. Changing institute or gate clears this device’s local face enrollment and pending mark after confirmation.",14));
+   box.addView(text("Use the connection key issued for this gate. Changing institute or gate clears this device’s local face enrollment and pending mark after confirmation.",14));
    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connect "+getString(R.string.app_name)).setView(scroll(box)).setNegativeButton("Cancel",null).setPositiveButton("Save connection",null).create();dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
     try {
      String school=code.getText().toString().trim().toUpperCase(Locale.ROOT),secret=token.getText().toString().trim();int id=Integer.parseInt(device.getText().toString());EndpointPolicy.validate(EndpointPolicy.BASE,school,id,secret);
@@ -281,7 +364,7 @@ public class MainActivity extends CameraActivity implements CameraBridgeViewBase
     connected=state.equals("Pending")||state.equals("Approved");
     if(!clockOK)show("Correct automatic date/time on this device before marking.");
     else if(!connected)show("Gate is "+state+". Attendance is paused.");
-    else show("Gate connected · "+config.getString("code")+" #"+config.getInt("device")+" · "+known.size()+" local identities.");
+    else show("Gate connected · "+config.getString("code")+" #"+config.getInt("device")+(qrAttendance?"":" · "+known.size()+" local identities."));
    }catch(Exception e){connected=false;clockOK=false;show("Connection unavailable. New attendance is paused; no face data was uploaded.");}
    finally{busy.set(false);ui.post(()->confirm.setEnabled(canConfirm()));}
   });

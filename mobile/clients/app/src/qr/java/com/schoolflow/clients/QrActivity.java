@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.content.Intent;
 import android.graphics.Color;
+import android.view.Gravity;
+import com.schoolflow.mobile.AttendanceUi;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -36,8 +38,10 @@ public final class QrActivity extends Activity {
     private OpeningScreen opening;
     private JSONObject data;
     private Vault vault;
-    private TextView status;
-    private Spinner direction;
+    private AttendanceUi ui;
+    private TextView status, statusTitle, gateLabel;
+    private LinearLayout statusCard;
+    private AttendanceUi.Direction direction;
     private Button scan, retry, connect;
     private boolean busy;
     private String scanningDirection;
@@ -49,46 +53,68 @@ public final class QrActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().setStatusBarColor(0xff176b4a);
-        getWindow().setNavigationBarColor(0xff176b4a);
+        ui = new AttendanceUi(this);
+        ui.colorSystemBars();
         if (saved != null) scanningDirection = saved.getString("direction");
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(AttendanceUi.CANVAS);
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(24), dp(20), dp(20));
-        content.setBackgroundColor(0xfff3f8f5);
-        scroll.addView(content);
-        ImageView logo = new ImageView(this);
-        logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        content.addView(logo, new LinearLayout.LayoutParams(dp(54), dp(54)));
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextSize(25);
-        title.setTextColor(0xff164e3d);
-        title.setPadding(0, dp(12), 0, dp(16));
-        content.addView(title);
-        TextView instruction = new TextView(this);
-        instruction.setText("Choose IN or OUT, then scan a student or staff QR card.");
-        content.addView(instruction);
-        direction = new Spinner(this);
-        direction.setContentDescription("Attendance direction");
-        direction.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"IN", "OUT"}));
-        content.addView(direction);
-        scan = button(content, "Scan QR card", this::openScanner);
-        retry = button(content, "Retry pending scan", () -> run(this::deliver));
-        connect = button(content, "Connection settings", this::unlock);
-        button(content, "Test voice / sound", () -> feedback.confirm("", true, false));
-        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        status = new TextView(this);
-        status.setTextColor(Color.DKGRAY);
-        status.setPadding(0, dp(12), 0, 0);
+        LinearLayout page = ui.column();
+        scroll.addView(page);
+        page.addView(ui.header("QR Attendance",
+                BuildConfig.INSTITUTE_CODE.isEmpty() ? "InstituteAxis" : "InstituteAxis · " + BuildConfig.INSTITUTE_CODE));
+
+        LinearLayout content = ui.column();
+        content.setPadding(dp(16), dp(16), dp(16), dp(22));
+        page.addView(content);
+        LinearLayout scanner = ui.card();
+        LinearLayout scanHeading = new LinearLayout(this);
+        scanHeading.setGravity(Gravity.CENTER_VERTICAL);
+        View target = ui.scanTarget(AttendanceUi.GREEN);
+        target.setBackground(ui.shape(0xffe5f2ec, 10, 0));
+        scanHeading.addView(target, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout labels = ui.column();
+        labels.addView(ui.heading("Scan a school card", 18));
+        gateLabel = ui.text("", 12, AttendanceUi.MUTED, false);
+        ui.add(labels, gateLabel, 1);
+        LinearLayout.LayoutParams scanLabels = new LinearLayout.LayoutParams(0, -2, 1);
+        scanLabels.setMarginStart(dp(9));
+        scanHeading.addView(labels, scanLabels);
+        scanner.addView(scanHeading);
+        ui.add(scanner, ui.text("Choose the attendance direction", 13, AttendanceUi.INK, true), 12);
+        direction = ui.new Direction();
+        if (saved != null) direction.setSelection(saved.getString("selected_direction", "in"));
+        ui.add(scanner, direction, 5);
+        scan = ui.action("Scan QR card", true, this::openScanner);
+        ui.add(scanner, scan, 8);
+        direction.setOnCheckedChangeListener((group, id) -> updateScanLabel());
+        updateScanLabel();
+        ui.add(scanner, ui.text("Use a student or staff QR card and wait for the result.", 12, AttendanceUi.MUTED, false), 7);
+        ui.add(content, scanner, 0);
+
+        statusCard = ui.card();
+        statusTitle = ui.heading("Attendance status", 16);
+        status = ui.text("", 13, AttendanceUi.MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content.addView(status);
+        statusCard.addView(statusTitle);
+        ui.add(statusCard, status, 4);
+        retry = ui.action("Retry pending scan", true, () -> run(this::deliver));
+        ui.add(statusCard, retry, 8);
+        ui.add(content, statusCard, 10);
+
+        LinearLayout tools = ui.card();
+        tools.addView(ui.heading("Gate tools", 16));
+        connect = ui.action("Connection settings", false, this::unlock);
+        ui.add(tools, connect, 7);
+        ui.add(tools, ui.action("Test voice and sound", false,
+                () -> feedback.confirm("", true, false)), 6);
+        ui.add(content, tools, 10);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         opening = new OpeningScreen(this, new PullToRefresh(scroll,
                 () -> foreground && scan.isEnabled(),
                 () -> run(() -> {
@@ -102,10 +128,10 @@ public final class QrActivity extends Activity {
         vault = new Vault(this);
         try {
             data = new JSONObject(vault.read());
-            status.setText(data.has("pending") ? "A scan is pending. Retry to confirm its result."
-                    : data.has("device") ? "Gate saved · #" + data.optInt("device") : "Connect a registered school gate.");
+            show(data.has("pending") ? "Retry the saved scan to confirm attendance."
+                    : data.has("device") ? "Latest result will appear after a scan." : "Open Connection settings to register this phone.");
         } catch (Exception error) {
-            status.setText("Protected gate storage could not be opened.");
+            show("Protected gate storage could not be opened.");
         }
         buttons();
         opening.awaitReady(EndpointPolicy.BASE, () -> { opening.dismiss(); openingComplete(); }, this::openingComplete);
@@ -130,36 +156,42 @@ public final class QrActivity extends Activity {
         super.onPause();
     }
 
-    private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
+    private int dp(int value) { return ui.dp(value); }
 
-    private Button button(LinearLayout layout, String label, Runnable action) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setOnClickListener(view -> action.run());
-        layout.addView(button, new LinearLayout.LayoutParams(-1, -2));
-        return button;
+    private void show(String message) {
+        ui.status(statusTitle, status, statusCard, message, data != null && data.has("pending"));
+    }
+
+    private void updateScanLabel() {
+        scan.setText("out".equals(direction.value()) ? "Scan OUT QR" : "Scan IN QR");
     }
 
     private void buttons() {
         boolean idle = data != null && !busy && scanningDirection == null;
-        scan.setEnabled(idle && data.has("device") && !data.has("pending"));
-        retry.setEnabled(idle && data.has("pending"));
+        boolean configured = data != null && data.has("device");
+        boolean pending = data != null && data.has("pending");
+        gateLabel.setText(configured ? "Saved gate #" + data.optString("device") : "No gate configured");
+        scan.setEnabled(idle && configured && !pending);
+        retry.setVisibility(pending ? View.VISIBLE : View.GONE);
+        retry.setEnabled(idle && pending);
+        direction.setEnabled(idle && configured && !pending);
         connect.setEnabled(idle);
     }
 
     private void openScanner() {
-        scanningDirection = direction.getSelectedItemPosition() == 0 ? "in" : "out";
+        if (!scan.isEnabled()) return;
+        scanningDirection = direction.value();
         buttons();
+        String prompt = ("out".equals(scanningDirection) ? "OUT · " : "IN · ") + getString(R.string.qr_scan_prompt);
         new IntentIntegrator(this).setCaptureActivity(QrCaptureActivity.class)
                 .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setOrientationLocked(true).setBeepEnabled(false)
-                .setPrompt(getString(R.string.qr_scan_prompt)).initiateScan();
+                .setPrompt(prompt).initiateScan();
     }
 
     private void unlock() {
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         if (keyguard == null || !keyguard.isDeviceSecure()) {
-            status.setText("Set a screen lock before changing the gate connection.");
+            show("Set a screen lock before changing the gate connection.");
             return;
         }
         Intent unlock = keyguard.createConfirmDeviceCredentialIntent(getString(R.string.app_name), "Unlock to change gate settings.");
@@ -169,6 +201,7 @@ public final class QrActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("direction", scanningDirection);
+        state.putString("selected_direction", direction.value());
     }
 
     @Override protected void onActivityResult(int request, int result, Intent intent) {
@@ -184,7 +217,7 @@ public final class QrActivity extends Activity {
         buttons();
         String token = scanResult.getContents();
         if (token == null || mark == null || data == null) return;
-        if (!token.matches(QR)) { status.setText("Use a InstituteAxis student or staff QR card."); return; }
+        if (!token.matches(QR)) { show("Not marked: Use an InstituteAxis student or staff QR card."); return; }
         run(() -> {
             JSONObject event = new JSONObject().put("event_id", UUID.randomUUID().toString())
                     .put("qr_token", token).put("direction", mark).put("occurred_at", Instant.now().toString());
@@ -340,7 +373,7 @@ public final class QrActivity extends Activity {
     private void run(Work work) {
         if (busy) return;
         busy = true;
-        status.setText("Connecting to the school gate…");
+        show("Checking with the school gate…");
         buttons();
         worker.execute(() -> {
             String message;
@@ -353,7 +386,11 @@ public final class QrActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 busy = false;
-                status.setText(confirmed != null && !confirmed.name().isEmpty() ? confirmed.name() + "\n" + result : result);
+                show(result);
+                if (confirmed != null && !confirmed.name().isEmpty()) {
+                    status.setText(confirmed.name() + "\n" + status.getText());
+                    status.setVisibility(View.VISIBLE);
+                }
                 buttons();
                 // The scanner activity can return a result before onResume.
                 // Retain one confirmed announcement until the activity is visible.

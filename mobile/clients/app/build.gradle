@@ -36,7 +36,7 @@ android {
             applicationId 'com.schoolflow.qr'
             buildConfigField 'String', 'ROLE', '"qr"'
             resValue 'string', 'app_name', 'InstituteAxis QR Attendance'
-            resValue 'string', 'qr_scan_prompt', resourceText(school ? "Scan QR card · ${school.name}" : 'Scan a InstituteAxis QR card')
+            resValue 'string', 'qr_scan_prompt', resourceText(school ? "Scan QR card · ${school.name}" : 'Scan an InstituteAxis QR card')
         }
         sms { dimension 'role'; applicationId 'com.schoolflow.sms'; buildConfigField 'String', 'ROLE', '"sms"'; resValue 'string','app_name','InstituteAxis SMS' }
     }
