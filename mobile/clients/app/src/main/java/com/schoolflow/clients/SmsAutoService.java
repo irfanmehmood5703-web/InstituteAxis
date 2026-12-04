@@ -227,6 +227,8 @@ public final class SmsAutoService extends Service {
         }
     }
 
+    // Only the SMS flavor registers this service. Check its runtime grants before reading SIM data.
+    @SuppressLint("MissingPermission")
     private boolean simAvailable() {
         if (sim < 0 || checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
