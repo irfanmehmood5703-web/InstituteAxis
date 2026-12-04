@@ -1,7 +1,79 @@
-<!doctype html><html lang="en"><head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#145c46"><meta name="referrer" content="no-referrer"><title>{{title}} · {{school_profile.get('name') or school_identity.name}}</title><link rel="stylesheet" href="{{asset_url('parent-app.css')}}"><link rel="stylesheet" href="{{asset_url('teacher-app.css')}}"><script src="{{asset_url('teacher-app.js')}}" defer></script></head><body{% if view in ['subjects','exams','marks','class_exams','class_marks','create_exam','timetable'] or (view=='classes' and request.args.get('feature')=='exam_list') %} class="teacher-exam-compact"{% endif %}>
-{% macro icon(name) %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if name=='home' %}<path d="m3 10 9-7 9 7v11H3zM9 21v-8h6v8"/>{% elif name=='bell' %}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>{% elif name=='classes' %}<path d="m2 8 10-5 10 5-10 5zM6 10v7q6 5 12 0v-7M22 8v8"/>{% elif name=='calendar' %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 17h3"/>{% elif name=='messages' %}<path d="M21 11a9 8 0 0 1-9 8H4l-3 3 2-8a9 8 0 1 1 18-3ZM7 9h10M7 13h7"/>{% else %}<circle cx="12" cy="7" r="4"/><path d="M4 21v-3a8 5 0 0 1 16 0v3"/>{% endif %}</svg>{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta name="schoolflow-document" content="1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#102c29">
+  <meta name="referrer" content="no-referrer">
+  <title>{{title}} · {{school_profile.get('name') or school_identity.name}}</title>
+  <link rel="stylesheet" href="{{asset_url('parent-app.css')}}">
+  <link rel="stylesheet" href="{{asset_url('teacher-app.css')}}">
+  <script src="{{asset_url('teacher-app.js')}}" defer></script>
+</head>
+<body{% if view in ['subjects','exams','marks','class_exams','class_marks','create_exam','timetable'] or (view=='classes' and request.args.get('feature')=='exam_list') %} class="teacher-exam-compact"{% endif %}>
+{% macro icon(name) %}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {% if name=='home' %}<path d="m3 10 9-7 9 7v11H3zM9 21v-8h6v8"/>
+    {% elif name=='bell' %}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
+    {% elif name=='classes' %}<path d="m2 8 10-5 10 5-10 5zM6 10v7q6 5 12 0v-7M22 8v8"/>
+    {% elif name=='calendar' %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 17h3"/>
+    {% elif name=='messages' %}<path d="M20 11a8 8 0 0 1-8 8H5l-2 2 1-5A8 8 0 1 1 20 11ZM8 9h8m-8 4h5"/>
+    {% elif name=='profile' %}<circle cx="12" cy="7" r="3.5"/><path d="M4 21v-3a8 5 0 0 1 16 0v3"/>
+    {% elif name=='settings' %}<path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.3" fill="currentColor"/><circle cx="16" cy="17" r="2.3" fill="currentColor"/>
+    {% elif name=='attendance' %}<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-12 6 3 3 5-6"/>
+    {% elif name=='diary' %}<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 3v18m3-12h5m-5 4h4"/>
+    {% elif name=='assignment' %}<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 14 2.5 2.5L16 11"/>
+    {% elif name=='marks' %}<path d="M5 20h14M7 16v-4m5 4V6m5 10V9"/>
+    {% elif name=='clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    {% elif name=='arrow' %}<path d="m9 5 7 7-7 7"/>
+    {% elif name=='chevron' %}<path d="m5 9 7 7 7-7"/>
+    {% elif name=='back' %}<path d="m11 5-7 7 7 7M4 12h16"/>
+    {% elif name=='wallet' %}<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 10h18M7 15h4"/>
+    {% elif name=='leave' %}<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-12 5h8"/>
+    {% elif name=='notice' %}<path d="M4 9v6h5l9 4V5l-9 4H4Zm5 6 2 6h2l-1-5m6-7 3 1v4l-3 1"/>
+    {% elif name=='location' %}<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>
+    {% elif name=='check' %}<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>
+    {% else %}<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h4"/>{% endif %}
+  </svg>
+{% endmacro %}
 {% macro csrf() %}<input type="hidden" name="_csrf" value="{{record_csrf}}">{% endmacro %}
-{% macro empty(label) %}<div class="empty"><span>✓</span><h3>{{label}}</h3><p>Your school’s saved records will appear here.</p></div>{% endmacro %}
+{% macro empty(label) %}<div class="empty"><h3>{{label}}</h3></div>{% endmacro %}
 {% macro class_label(c) %}{{c.data.class_name}} · {{c.data.section}} · {{c.data.get('subject') or 'Class only'}}{% endmacro %}
-<a class="skip" href="#main-content">Skip to content</a><header class="parent-header"><div class="header-inner"><a class="school-mark" href="{{url_for('teacher_app.home')}}" aria-label="Teacher home">{% if school_has_logo %}<img src="{{url_for('teacher_app.logo')}}" alt="School logo">{% else %}{{(school_profile.get('name') or school_identity.name)[:1]}}{% endif %}</a><div class="header-copy"><p>{{school_profile.get('name') or school_identity.name}}</p><h1>{{title}}</h1><span>{{teacher.name}} · Teacher workspace</span></div><a class="header-action" aria-label="Notifications" href="{{url_for('teacher_app.notifications')}}">{{icon('bell')}}</a><a class="header-action" aria-label="My profile" href="{{url_for('teacher_app.profile')}}">{{icon('profile')}}</a></div></header>
-<nav class="teacher-shortcuts"><a href="{{url_for('teacher_app.settings')}}">Settings & updates</a><a href="{{url_for('teacher_app.profile')}}">My profile</a></nav><main id="main-content" class="parent-main teacher-main">{% include "action_feedback.html" %}{% if cohort is defined %}<div class="class-context"><a href="{{url_for('teacher_app.classes')}}">‹ My classes</a><strong>{% if view in ['class_exams','class_marks','create_exam'] %}{{cohort.data.class_name}} · {{cohort.data.section}}{% else %}{{class_label(cohort)}}{% endif %}</strong><small>{{cohort.data.campus}}</small></div>{% endif %}{% block teacher_content %}{% endblock %}<p class="refresh-note">{{teacher_today.strftime('%d %b %Y')}} · <a href="{{request.url}}">Refresh data</a></p></main><div class="parent-dock"><nav class="bottom-tabs" aria-label="Teacher navigation">{% for key,label,endpoint in [('home','Home','home'),('classes','Classes','classes'),('messages','Messages','tool'),('profile','Profile','profile')] %}<a href="{{url_for('teacher_app.'+endpoint,key='messages') if key=='messages' else url_for('teacher_app.'+endpoint)}}" {% if view==key or key=='classes' and view in ['attendance','diary','materials','subjects','exams','marks','class_exams','class_marks','create_exam','timetable'] or key=='messages' and view=='tool' %}aria-current="page"{% endif %}>{{icon(key)}}<span>{{label}}</span></a>{% endfor %}</nav></div></body></html>
+<a class="skip" href="#main-content">Skip to content</a>
+<header class="parent-header teacher-header">
+  <div class="header-inner">
+    <a class="school-mark" href="{{url_for('teacher_app.home')}}" aria-label="Teacher home">
+      {% if school_has_logo %}<img src="{{url_for('teacher_app.logo')}}" alt="">
+      {% else %}<span aria-hidden="true">{{(school_profile.get('name') or school_identity.name)[:1]}}</span>{% endif %}
+    </a>
+    <div class="header-copy"><p>Teacher App</p><strong>{{school_profile.get('name') or school_identity.name}}</strong></div>
+    <a class="header-action" aria-label="Notifications" href="{{url_for('teacher_app.notifications')}}">{{icon('bell')}}</a>
+    <a class="header-action" aria-label="Settings &amp; updates" href="{{url_for('teacher_app.settings')}}">{{icon('settings')}}</a>
+  </div>
+</header>
+<main id="main-content" class="parent-main teacher-main">
+  {% include "action_feedback.html" %}
+  {% if cohort is defined %}
+    <div class="class-context">
+      <a href="{{url_for('teacher_app.classes')}}">{{icon('back')}} My classes</a>
+      <span><strong>{% if view in ['class_exams','class_marks','create_exam'] %}{{cohort.data.class_name}} · {{cohort.data.section}}{% else %}{{class_label(cohort)}}{% endif %}</strong><small>{{cohort.data.campus}}</small></span>
+    </div>
+  {% endif %}
+  {% if view!='home' %}<h1>{{title}}</h1>{% endif %}
+  {% block teacher_content %}{% endblock %}
+  <p class="refresh-note">{{teacher_today.strftime('%d %b %Y')}} · <a href="{{request.url}}">Refresh data</a></p>
+</main>
+<nav class="parent-dock bottom-tabs teacher-tabs" aria-label="Teacher navigation">
+  {% for key,label,endpoint,symbol,current in [
+    ('home','Home','home','home',view=='home'),
+    ('classes','Classes','classes','classes',view in ['classes','attendance','diary','materials','subjects','exams','marks','class_exams','class_marks','create_exam','absentees','defaulters','fee_access_denied','diaries']),
+    ('timetable','Timetable','timetable','calendar',view in ['timetable','lecture_delivery']),
+    ('messages','Messages','tool','messages',view=='tool' and request.view_args.get('key')=='messages'),
+    ('profile','Profile','profile','profile',view in ['profile','self','staff_attendance','requests','settings'])
+  ] if key!='messages' or teacher_messages_enabled %}
+    <a href="{{url_for('teacher_app.'+endpoint,key='messages') if key=='messages' else url_for('teacher_app.'+endpoint)}}" {% if current %}aria-current="page"{% endif %}><span class="nav-icon">{{icon(symbol)}}</span><span>{{label}}</span></a>
+  {% endfor %}
+</nav>
+</body>
+</html>

@@ -6,10 +6,15 @@ os.environ['DATABASE_URL']='sqlite:///:memory:'
 os.environ.pop('IDENTITY_DATABASE_URL',None);os.environ.pop('SCHOOLFLOW_PRIVATE_STORAGE_QA',None)
 sys.path[:0]=[str(Path(__file__).resolve().parents[1])]
 from tests.test_teacher_app import TeacherAppTests,app,db
+from school_clock import school_today
 fixture=TeacherAppTests();fixture.setUp();fixture.seed()
 # Multiple assigned exam subjects in the same class, with independent totals.
 def seed_award():
     W=fixture.ops['workflow'];assignment=db.session.get(W,fixture.cid)
+    db.session.add(W(kind='automatic-period-reminder',status='Active',data=dict(
+        assignment_id=assignment.id, assignment=dict(assignment.data), weekday=school_today().weekday(),
+        time='23:59', lead=5,
+    )))
     papers=[dict(subject='Math',grading='Marks',total=50)]
     for subject,total in [('English',40),('Urdu',50),('Computer',25),('General Knowledge',50)]:
         db.session.add(fixture.rm['settings'](category='subject',value=subject,class_name='One'))

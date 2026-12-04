@@ -1,0 +1,108 @@
+{% set next_period = teacher_periods|first|default(none) %}
+<section class="teaching-overview" aria-labelledby="teaching-title">
+  <p class="eyebrow">{{teacher_today.strftime('%A, %d %B')}}</p>
+  <h1 id="teaching-title" class="teacher-title">Teaching overview</h1>
+  <p class="teaching-welcome">Assalamu alaikum, <strong>{{teacher.name}}</strong></p>
+  <div class="teaching-summary">
+    <a class="metric teacher-assignment-metric" href="{{url_for('teacher_app.classes')}}">
+      <div class="teaching-summary-top"><span class="teaching-icon">{{icon('classes')}}</span>{{icon('arrow')}}</div>
+      <span>Assigned classes</span><strong>{{assigned_class_count}}</strong>
+      <small>{{full_class_count}} full class{{'es' if full_class_count!=1 else ''}} · {{subject_assignment_count}} subject assignment{{'s' if subject_assignment_count!=1 else ''}}</small>
+    </a>
+    <a class="metric teacher-period-metric" href="{{url_for('teacher_app.timetable')}}">
+      <div class="teaching-summary-top"><span class="teaching-icon">{{icon('clock')}}</span>{{icon('arrow')}}</div>
+      <span>Upcoming periods today</span><strong>{{teacher_periods|length}}</strong>
+      {% if next_period %}<small>Next at {{next_period.time_label}} · {{next_period.subject}}</small>{% else %}<small>No upcoming periods</small>{% endif %}
+    </a>
+  </div>
+</section>
+
+<section class="teaching-section" aria-labelledby="teaching-actions-title">
+  <div class="section-heading"><h2 id="teaching-actions-title">Quick actions</h2></div>
+  <div class="teaching-actions">
+    {% for label,feature,kind,symbol in [
+      ('Mark Attendance','attendance','','attendance'),('Student Diary','diary','','diary'),
+      ('Student Assignments','materials','assignments','assignment'),('Add Marks','exam_list','','marks')
+    ] %}
+      {{teacher_shortcut(label,url_for('teacher_app.classes',feature=feature,kind=kind),symbol,featured=loop.first)}}
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel upcoming-panel" aria-labelledby="today-schedule-title">
+  <div class="section-heading"><h2 id="today-schedule-title">Today’s schedule</h2><a href="{{url_for('teacher_app.timetable')}}">Class Timetable {{icon('arrow')}}</a></div>
+  {% for period in teacher_periods[:3] %}{{period_row(period)}}{% else %}<p class="muted">No upcoming periods for today.</p>{% endfor %}
+  {% if teacher_periods|length>3 %}
+    <details class="teaching-expand">
+      <summary>Show all {{teacher_periods|length}} upcoming periods {{icon('chevron')}}</summary>
+      {% for period in teacher_periods[3:] %}{{period_row(period)}}{% endfor %}
+    </details>
+  {% endif %}
+  <a class="teaching-link" href="{{url_for('teacher_app.lecture_delivery')}}">{{icon('check')}} Lecture Delivery {{icon('arrow')}}</a>
+</section>
+
+<section class="teaching-section" aria-labelledby="classes-preview-title">
+  <div class="section-heading"><h2 id="classes-preview-title">My classes</h2><a href="{{url_for('teacher_app.classes')}}">View all {{icon('arrow')}}</a></div>
+  <div class="children-grid teaching-class-grid">
+    {% for card in cards %}
+      {% set c=card.row %}
+      <section class="panel teaching-class-card">
+        <div class="teaching-class-heading">
+          <span class="teaching-icon">{{icon('classes')}}</span>
+          <div><h3>{{c.data.class_name}} · {{c.data.section}}</h3><p>{{c.data.campus}} · {{card.count}} active students</p></div>
+        </div>
+        {% if card.marked is not none %}<p class="teaching-attendance-note">{{icon('attendance')}} Attendance today <strong>{{card.marked}} / {{card.count}}</strong></p>{% endif %}
+        <p class="teaching-subject">{{c.data.get('subject') or 'Class only'}}</p>
+        {{class_actions(c)}}
+        {% if card.assignments|length>1 %}
+          <details class="teaching-expand">
+            <summary>Other assigned subjects {{icon('chevron')}}</summary>
+            {% for assignment in card.assignments[1:] %}
+              <p class="teaching-subject">{{assignment.data.get('subject') or 'Class only'}}</p>{{class_actions(assignment)}}
+            {% endfor %}
+          </details>
+        {% endif %}
+      </section>
+    {% else %}{{empty('No active classes assigned yet')}}{% endfor %}
+  </div>
+</section>
+
+<section class="teaching-section">
+  <details class="teaching-expand tools-panel">
+    <summary><span>{{icon('document')}} More teaching tools</span>{{icon('chevron')}}</summary>
+    <div class="teaching-actions">
+      {% for label,feature,kind,symbol in [
+        ('Student Notes','materials','notes','diary'),('Vacation Work','materials','vacation','calendar'),
+        ('Absentees Report','absentees','','attendance'),('Fee Defaulters','fee_defaulters','','wallet')
+      ] %}
+        {{teacher_shortcut(label,url_for('teacher_app.classes',feature=feature,kind=kind),symbol,
+          'Access not enabled' if feature=='fee_defaulters' and not teacher_fee_visible else '')}}
+      {% endfor %}
+      {{teacher_shortcut('Diary overview',url_for('teacher_app.diaries'),'diary')}}
+      {{teacher_shortcut('Student leave requests',url_for('teacher_app.student_leaves'),'leave')}}
+      {{teacher_shortcut('My PTM meetings',url_for('teacher_app.meetings'),'messages')}}
+    </div>
+  </details>
+</section>
+
+<section class="teaching-section" aria-labelledby="staff-tools-title">
+  <div class="section-heading"><h2 id="staff-tools-title">My work &amp; requests</h2></div>
+  <div class="teaching-actions">
+    {{teacher_shortcut('Notice Board',url_for('teacher_app.notice_board'),'notice')}}
+    {{teacher_shortcut('Reminders & to-dos',url_for('teacher_app.reminders'),'bell')}}
+    {% if teacher_own('attendance.own','attendance.view') %}
+      {{teacher_shortcut('My attendance',url_for('teacher_app.staff_attendance'),'attendance')}}
+    {% endif %}
+    {% if teacher_own('payroll.self','payroll.view') %}
+      {{teacher_shortcut('Salary report',url_for('teacher_app.own_salary'),'wallet')}}
+    {% endif %}
+    {% if teacher_own('hrm.self_requests') %}
+      {{teacher_shortcut('Apply leave',url_for('teacher_app.own_requests',kind='leave'),'leave')}}
+      {{teacher_shortcut('Advance salary',url_for('teacher_app.own_requests',kind='advance'),'wallet')}}
+    {% endif %}
+    {% if teacher_own('attendance.self') %}
+      {{teacher_shortcut('Geo location attendance',url_for('teacher_app.tool',key='geo'),'location')}}
+    {% endif %}
+    {{teacher_shortcut('My attendance & salary',url_for('teacher_app.own_records'),'document')}}
+  </div>
+</section>

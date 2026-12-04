@@ -293,12 +293,14 @@ class TeacherAppTests(unittest.TestCase):
         self.tenant(assign);self.login()
         page=self.c.get('/teacher-app')
         self.assertEqual(page.status_code,200)
-        summary=re.search(rb'<a class="metric teacher-assignment-metric".*?</a>',page.data).group()
+        summary=re.search(rb'<a class="metric teacher-assignment-metric".*?</a>',page.data,re.S).group()
         self.assertIn(b'<span>Assigned classes</span><strong>2</strong>',summary)
         self.assertIn(b'1 full class',summary)
         self.assertIn(b'2 subject assignments',summary)
         self.assertIn(b'href="/teacher-app/classes"',summary)
         self.assertNotIn(b'Assigned classes / subjects',page.data)
+        self.assertEqual(page.data.count(b'class="panel teaching-class-card"'), 2)
+        self.assertEqual(page.data.count(b'<p class="teaching-subject">History</p>'), 1)
     def test_active_teacher_without_matrix_gets_only_assigned_class_tools(self):
         self.seed()
         def class_only():

@@ -99,20 +99,35 @@ def configure_teacher_app(app,db,Student,Employee):
     def render(view,**values):return render_template('teacher_app.html',view=view,title={'home':'Teacher Home','notice_board':'Notice Board','classes':'My Classes','timetable':'Class Timetable','lecture_delivery':'Lecture Delivery','attendance':'Class Attendance','diary':'Class Diary','materials':'Study Material','marks':'Exam Marks','class_exams':'Award Lists','class_marks':'Class Award List','create_exam':'Create Award List','meetings':'PTM Meetings','profile':'My Profile','error':'Check this form','self':'My Records','staff_attendance':'My Attendance','tool':'Teacher workspace','fee_access_denied':'Fee Defaulters'}.get(view,view.title()),**values)
     @bp.context_processor
     def context():
-        return dict(teacher=g.teacher_employee,teacher_account=g.staff_principal,teacher_today=school_today(),teacher_classes=cohorts(),teacher_periods=app.extensions['automatic_report_helpers']['teacher_periods'](cohorts()) if request.endpoint in ('teacher_app.home','teacher_app.reminders') else [],teacher_can=lambda code,campus:campus in grants(code),teacher_fee_visible=bool(cohorts('fees.view')),teacher_token=secrets.token_urlsafe(32),teacher_study=STUDY,timedelta=timedelta,teacher_own=own_access,teacher_money=lambda n:'Rs '+f'{n/100:,.2f}')
+        return dict(teacher=g.teacher_employee,teacher_account=g.staff_principal,teacher_today=school_today(),teacher_classes=cohorts(),teacher_periods=app.extensions['automatic_report_helpers']['teacher_periods'](cohorts()) if request.endpoint in ('teacher_app.home','teacher_app.reminders') else [],teacher_can=lambda code,campus:campus in grants(code),teacher_fee_visible=bool(cohorts('fees.view')),teacher_messages_enabled=bool(grants('messages.view')),teacher_token=secrets.token_urlsafe(32),teacher_study=STUDY,timedelta=timedelta,teacher_own=own_access,teacher_money=lambda n:'Rs '+f'{n/100:,.2f}')
     @bp.get('')
     def home():
-        classes=cohorts();today=school_today();details=[]
-        for c in classes:
-            rows=roster(c,False);ids=[s.id for s,d in rows];marked=Daily.query.filter_by(kind='student',day=today).filter(Daily.person_id.in_(ids)).count() if c.data['campus'] in grants('attendance.view') else None
-            details.append(dict(row=c,count=len(rows),marked=marked))
-        # Count distinct class/section/campus combinations, not assignment rows.
-        # A full-class teacher may also have several assigned subjects, including
-        # subjects within the same class. Keep the two responsibilities distinct.
-        assigned_sections={(c.data['campus'],c.data['class_name'],c.data['section']) for c in classes}
-        full_classes={(c.data['campus'],c.data['class_name'],c.data['section']) for c in classes if not c.data.get('subject')}
-        subject_assignments={(c.data['campus'],c.data['class_name'],c.data['section'],c.data['subject']) for c in classes if c.data.get('subject')}
-        return render('home',cards=details,assigned_class_count=len(assigned_sections),full_class_count=len(full_classes),subject_assignment_count=len(subject_assignments))
+        classes = cohorts()
+        today = school_today()
+        attendance_campuses = grants('attendance.view')
+        sections = {}
+        for assignment in classes:
+            sections.setdefault(class_key(assignment), []).append(assignment)
+
+        details = []
+        for assignments in sections.values():
+            # Keep every distinct subject while showing each class section once.
+            unique = {}
+            for assignment in assignments:
+                unique.setdefault(assignment.data.get('subject') or '', assignment)
+            assignments = sorted(unique.values(), key=lambda item: bool(item.data.get('subject')))
+            first = assignments[0]
+            rows = roster(first, False)
+            pupil_ids = [student.id for student, _ in rows]
+            marked = None
+            if first.data['campus'] in attendance_campuses:
+                marked = Daily.query.filter_by(kind='student', day=today).filter(Daily.person_id.in_(pupil_ids)).count()
+            details.append(dict(row=first, assignments=assignments, count=len(rows), marked=marked))
+
+        full_classes = {class_key(c) for c in classes if not c.data.get('subject')}
+        subject_assignments = {(*class_key(c), c.data['subject']) for c in classes if c.data.get('subject')}
+        return render('home', cards=details, assigned_class_count=len(sections),
+                      full_class_count=len(full_classes), subject_assignment_count=len(subject_assignments))
     def period_notice(row,day):
         return dict(key='period:'+row['campus']+':'+row['class_name']+':'+row['section']+':'+row['subject']+':'+row['time'],revision=str(day),title='Upcoming period',detail=row['subject']+' · '+row['class_name']+' / '+row['section']+' · '+row['time_label'])
     def employee_notices():
