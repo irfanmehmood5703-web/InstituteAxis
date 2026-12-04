@@ -2,25 +2,13 @@
 <section class="panel report-question">
   <h1>Ask for a report</h1>
   <p class="muted">Ask in English or Urdu. The campus selector above sets the scope for your answer.</p>
-  {% if answer %}
-    <section class="report-answer" aria-label="{{'رپورٹ کا جواب' if answer.urdu else 'Report answer'}}"
-             lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">
-      {% if answer.title %}<h2>{{answer.title}}</h2>{% endif %}
-      {% if answer.period %}<p class="muted"><bdi>{{answer.campus}}</bdi> · <bdi>{{answer.period}}</bdi></p>{% endif %}
-      {% if answer.rows %}
-        <dl>{% for label, value in answer.rows %}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
-      {% endif %}
-      {% if answer.message %}<p>{{answer.message}}</p>{% endif %}
-      {% if answer.url %}<a class="details-link" href="{{answer.url}}">{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}} {{icon('arrow')}}</a>{% endif %}
-    </section>
-  {% endif %}
   <form method="post" action="{{owner_link('owner_app.ask_reports')}}">
     {{csrf()}}
     <label for="report-question">Your question</label>
     <div class="search">
       <input id="report-question" name="question" value="{{question}}" maxlength="240"
              required dir="auto" placeholder="How much fee was collected today?">
-      <button class="primary">Ask</button>
+      <button class="primary" type="submit">Ask</button>
     </div>
     <div class="report-dictation" data-report-dictation hidden>
       <label for="report-speech-language">Voice language</label>
@@ -32,6 +20,20 @@
       <p class="muted small" data-report-voice-status role="status"></p>
     </div>
     <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
+    <div id="report-answer" tabindex="-1">
+      {% if answer %}
+        <section class="report-answer" aria-label="{{'رپورٹ کا جواب' if answer.urdu else 'Report answer'}}"
+                 lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">
+          {% if answer.title %}<h2>{{answer.title}}</h2>{% endif %}
+          {% if answer.period %}<p class="muted"><bdi>{{answer.campus}}</bdi> · <bdi>{{answer.period}}</bdi></p>{% endif %}
+          {% if answer.rows %}
+            <dl>{% for label, value in answer.rows %}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
+          {% endif %}
+          {% if answer.message %}<p>{{answer.message}}</p>{% endif %}
+          {% if answer.url %}<a class="details-link" href="{{answer.url}}">{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}} {{icon('arrow')}}</a>{% endif %}
+        </section>
+      {% endif %}
+    </div>
     <div class="report-examples" aria-label="Suggested questions">
       {% for example in examples %}
         <button class="chip" name="example" value="{{example}}" formnovalidate>{{example}}</button>

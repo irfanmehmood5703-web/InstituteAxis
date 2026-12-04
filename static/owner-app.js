@@ -19,6 +19,9 @@ if (dictation) {
   const language = document.getElementById('report-speech-language');
   const speak = dictation.querySelector('[data-report-speak]');
   const status = dictation.querySelector('[data-report-voice-status]');
+  const form = input.form;
+  const answer = document.getElementById('report-answer');
+  const ask = form.querySelector('button[type="submit"]');
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = false;
 
@@ -28,14 +31,34 @@ if (dictation) {
     language.disabled = listening;
   }
 
-  function finish(transcript, message) {
+  async function finish(transcript, message) {
     setListening(false);
     if (!transcript?.trim()) {
       status.textContent = message || 'No speech was captured. Try again or type your question.';
       return;
     }
     input.value = transcript.trim().slice(0, input.maxLength);
-    status.textContent = 'Review your question, then tap Ask.';
+    status.textContent = 'Getting your report…';
+    ask.disabled = speak.disabled = language.disabled = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        body: new URLSearchParams(new FormData(form)),
+      });
+      if (!response.ok) throw new Error('Report request failed');
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const result = html.querySelector('#report-answer .report-answer');
+      if (!result) throw new Error('No report answer was returned');
+      answer.replaceChildren(result);
+      history.replaceState(history.state, '', response.url);
+      status.textContent = '';
+      answer.focus({preventScroll: true});
+      answer.scrollIntoView({block: 'center'});
+    } catch {
+      status.textContent = 'Could not load the report. Tap Ask to try again.';
+    } finally {
+      ask.disabled = speak.disabled = language.disabled = false;
+    }
   }
 
   function keyboardDictation() {

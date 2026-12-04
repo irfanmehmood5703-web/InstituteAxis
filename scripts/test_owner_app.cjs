@@ -45,37 +45,46 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   const speak = page.getByRole('button',{name:'Speak',exact:true});
   await voiceLanguage.selectOption('en-PK');
   await speak.click();
-  await page.waitForFunction(() => document.getElementById('report-question').value === 'How many fees collected today?');
+  await page.getByRole('heading',{name:'Fee collection',exact:true}).waitFor();
+  if (await question.inputValue() !== 'How many fees collected today?') throw Error('English speech question was lost');
   await page.evaluate(() => {
    document.body.setAttribute('data-native-report-dictation','');
+   let speechAttempts = 0;
    window.prompt = (message, language) => {
     if (message !== 'schoolflow:report-dictation' || language !== 'ur-PK') throw Error('Unexpected native dictation request');
-    setTimeout(() => window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail:'آج کتنی فیس وصول ہوئی؟'})),0);
+    const detail = speechAttempts++ ? 'آج کتنی فیس آئی ہے؟' : '';
+    setTimeout(() => window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail})),0);
     return 'started';
    };
   });
   await voiceLanguage.selectOption('ur-PK');
   await speak.click();
-  await page.waitForFunction(() => document.getElementById('report-question').value === 'آج کتنی فیس وصول ہوئی؟');
+  await page.getByText('No speech was captured.',{exact:false}).waitFor();
+  if (await question.inputValue() !== 'How many fees collected today?') throw Error('Cancelled speech changed the existing question');
+  await speak.click();
+  const answer = page.locator('.report-answer');
+  await page.locator('.report-answer[dir=rtl]').waitFor();
   await page.evaluate(() => {
    const now = Date.now;
    Date.now = () => now() + 61000;
    window.dispatchEvent(new Event('schoolflow:resume'));
    Date.now = now;
   });
-  if (!(await question.isVisible()) || await question.inputValue() !== 'آج کتنی فیس وصول ہوئی؟') {
-   throw Error('The editable transcript should survive Android resuming');
+  if (await question.inputValue() !== 'آج کتنی فیس آئی ہے؟' || !(await answer.innerText()).includes('1,000.25')) {
+   throw Error('Urdu speech should automatically load the selected campus report');
   }
-  await page.getByRole('button',{name:'Ask',exact:true}).click();
-  const answer = page.locator('.report-answer');
-  if (await answer.getAttribute('dir') !== 'rtl' || !(await answer.innerText()).includes('1,000.25')) {
-   throw Error('Urdu fee answer did not use the selected campus');
+  if (!(await answer.evaluate(result => document.querySelector('[data-report-dictation]')
+      .compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+   throw Error('The answer should appear beneath the voice controls');
   }
   await check('report answer');
   await page.getByRole('link',{name:'تفصیلی رپورٹ کھولیں'}).click();
   await page.waitForURL('**/workspace/reports/fees/daily-fees?*campus=North*');
   await page.goBack();
   await page.locator('.report-answer').waitFor();
+  await question.fill('How many admissions this month?');
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();
   if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('favourite was not saved');
   if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');await page.reload();if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('pin lost after refresh');
