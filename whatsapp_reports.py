@@ -44,8 +44,8 @@ SUMMARIES = {
 }
 ALIASES = {
     'fee-received': ('fee collection','fees received','fee received','fee collected','fees collected','fee receipts','fee was collected','fees were collected','fee did we collect','fees did we collect','fees came in','fee came in','fees today','fee today',
-                     'کتنی فیس','فیس کتنی','فیس آئی','فیس وصول','فیس کی وصولی','وصول شدہ فیس','fees aayi','fees ayi','fee ai','fee aayi','fee kitni','कितनी फीस','फीस कितनी'),
-    'admissions-count': ('new admissions','admissions today','admission today','today admissions','کتنے داخلے','نئے داخلے','داخلے ہوئے',
+                     'کتنی فیس','فیس کتنی','فیس آئی','فیس وصول','فیس کی وصولی','وصول شدہ فیس','fees aayi','fees ayi','fee ai','fee aayi','fee kitni','kitni fee','kitni fees','कितनी फीस','फीस कितनी'),
+    'admissions-count': ('new admissions','admissions today','admission today','today admissions','how many admissions','admission count','کتنے داخلے','داخلے کتنے','نئے داخلے','داخلے ہوئے',
                          'داخلہ ہوا','kitne admissions','koi admission','कितने एडमिशन','कोई एडमिशन'),
     'student-attendance': ('student attendance','طلبہ کی حاضری','بچوں کی حاضری','student hazri','छात्र उपस्थिति'),
     'staff-attendance': ('staff attendance','employee attendance','ملازمین کی حاضری','سٹاف کی حاضری','staff hazri'),

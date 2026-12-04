@@ -94,9 +94,9 @@ def configure_owner_app(app,db,Student,Employee):
         values.setdefault('campus',g.owner_campus);values.setdefault('month',g.owner_month)
         return url_for(endpoint,**values)
     def cents(value):return 'Rs '+f'{int(value)/100:,.2f}' if value is not None else 'Not available'
-    def csrf():
+    def csrf(*, write):
         if not session.get('record_csrf') or not hmac.compare_digest(request.form.get('_csrf',''),session['record_csrf']):abort(400,'Reload before saving.')
-        app.extensions['admission_capacity']['lock']()
+        if write:app.extensions['admission_capacity']['lock']()
     @bp.before_request
     def protect():
         if not session.get('owner_id') or session.get('staff_id') or session.get('demo') or not getattr(g,'school_identity',None):abort(403)
@@ -110,7 +110,7 @@ def configure_owner_app(app,db,Student,Employee):
             g.owner_end=min(date(g.owner_start.year,g.owner_start.month,calendar.monthrange(g.owner_start.year,g.owner_start.month)[1]),school_today())
             if g.owner_end<g.owner_start:g.owner_end=g.owner_start
         except ValueError:abort(422,'Choose a valid report month.')
-        if request.method=='POST':csrf()
+        if request.method=='POST':csrf(write=request.endpoint!='owner_app.ask_reports')
     @bp.after_request
     def no_cache(response):response.headers['Cache-Control']='no-store';return response
     @bp.errorhandler(IntegrityError)
@@ -236,21 +236,54 @@ def configure_owner_app(app,db,Student,Employee):
         return render('home',summaries=data,financial=finance_data,engagement=engagement(),pending=pending,staff=staff,staff_marked=len(marks),staff_unmarked=len(today_staff)-len(marks),invoice=inv)
     @bp.get('/reports')
     def reports():return render('reports',summaries=summaries(),catalog=[*WIDGETS,*[(k,g,l,'') for k,g,l,_,_ in EXTRA_REPORTS]],groups=list(dict.fromkeys(r[1] for r in [*WIDGETS,*EXTRA_REPORTS])),query=request.args.get('q','').strip().casefold())
+    @bp.route('/reports/ask', methods=['GET', 'POST'])
+    def ask_reports():
+        from owner_report_questions import QUICK_QUESTIONS, SUMMARY_KEYS, answer_report, report_selection
+        from whatsapp_reports import REPORTS, SUMMARIES, WEB_REPORTS, prefers_urdu
+
+        question = ''
+        answer = None
+        today = school_today()
+        if request.method == 'POST':
+            question = (request.form.get('example') or request.form.get('question', '')).strip()
+            if not 1 <= len(question) <= 240:
+                abort(422, 'Enter a report question of up to 240 characters.')
+            key, summary, period = report_selection(question, today)
+            urdu = prefers_urdu(question)
+            if key and (period or not summary or key not in SUMMARY_KEYS):
+                filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
+                if period:
+                    filters.update(date_from=period[0].isoformat(), date_to=period[1].isoformat())
+                return redirect(link('owner_app.ask_reports', **filters), code=303)
+            answer = answer_report(app, key, summary, period, urdu, g.owner_campus)
+        elif (key := request.args.get('report')):
+            summary = request.args.get('summary') == '1'
+            if key not in (SUMMARIES if summary else REPORTS.keys() | WEB_REPORTS.keys()):
+                abort(404)
+            period = report_period(today) if summary and key in SUMMARY_KEYS else None
+            answer = answer_report(
+                app, key, summary, period, request.args.get('lang') == 'ur', g.owner_campus,
+            )
+        return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS)
+
+    def report_period(today):
+        values = [request.args.get(name, '') for name in ('date_from', 'date_to')]
+        if not any(values):
+            return None
+        try:
+            if not all(re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value) for value in values):
+                raise ValueError()
+            start, end = map(date.fromisoformat, values)
+            if not start <= end <= today or (end - start).days >= 366:
+                raise ValueError()
+            return start, end
+        except ValueError:
+            abort(422, 'Choose a valid report period.')
+
     @bp.get('/whatsapp-report/<key>')
     def whatsapp_report(key):
         from whatsapp_reports import report_target
-        values=[request.args.get(name,'') for name in ('date_from','date_to')]
-        period=None
-        if any(values):
-            try:
-                if not all(re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',value) for value in values):
-                    raise ValueError()
-                start,end=map(date.fromisoformat,values)
-                if not start<=end<=school_today() or (end-start).days>=366:
-                    raise ValueError()
-                period=start,end
-            except ValueError:
-                abort(422,'Choose a valid report period.')
+        period=report_period(school_today())
         target=report_target(app,key,period)
         if not target:
             abort(404)

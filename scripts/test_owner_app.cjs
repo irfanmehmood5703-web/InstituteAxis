@@ -7,11 +7,26 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
  fs.mkdirSync(output,{recursive:true});const entry=fs.readFileSync(process.env.OWNER_UI_ENTRY_FILE||'/tmp/owner-ui-entry.txt','utf8').trim();
  for(const width of [390,1280]){
   const context=await browser.newContext({viewport:{width,height:844}});const page=await context.newPage();activePage=page;const errors=[];console.log('Owner UI '+width+'px: signing in');page.on('pageerror',e=>errors.push(String(e)));
-  await page.goto('http://localhost:5057'+entry);await page.locator('input[name=email]').fill('owner@example.invalid');await page.locator('input[name=password]').fill('Fictional-owner-2026-password');await page.getByRole('button',{name:'Show password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='text')throw Error('Owner password reveal failed');await page.getByRole('button',{name:'Hide password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='password')throw Error('Owner password masking failed');await page.getByRole('button',{name:'Sign in →',exact:true}).click();await page.waitForURL('**/owner-app');
+  await page.goto('http://localhost:5057'+entry);await page.locator('input[name=email]').fill('owner@example.invalid');await page.locator('input[name=password]').fill('Fictional-owner-2026-password');await page.getByRole('button',{name:'Show password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='text')throw Error('Owner password reveal failed');await page.getByRole('button',{name:'Hide password',exact:true}).click();if(await page.locator('input[name=password]').getAttribute('type')!=='password')throw Error('Owner password masking failed');await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/owner-app');
   const check=async label=>{if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(label+' overflow '+width);if(errors.length)throw Error(errors.join('\n'));};
   await check('home');await page.screenshot({path:`${output}/home-${width}.png`});
   await page.locator('[data-open="campus-dialog"]').click();await page.getByRole('radio',{name:'North',exact:true}).check();await page.getByRole('button',{name:'Show campus figures'}).click();await page.waitForURL('**/owner-app?campus=North&month=*');await check('campus');
   await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();await page.waitForURL('**/owner-app/reports?*');await check('reports');await page.screenshot({path:`${output}/reports-${width}.png`});
+  await page.getByRole('link',{name:'Ask for a report',exact:true}).click();
+  await page.getByRole('button',{name:'How many admissions this month?',exact:true}).click();
+  await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
+  await page.getByRole('textbox',{name:'Your question'}).fill('آج کتنی فیس وصول ہوئی؟');
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  const answer = page.locator('.report-answer');
+  if (await answer.getAttribute('dir') !== 'rtl' || !(await answer.innerText()).includes('1,000.25')) {
+   throw Error('Urdu fee answer did not use the selected campus');
+  }
+  await check('report answer');
+  await page.getByRole('link',{name:'تفصیلی رپورٹ کھولیں'}).click();
+  await page.waitForURL('**/workspace/reports/fees/daily-fees?*campus=North*');
+  await page.goBack();
+  await page.locator('.report-answer').waitFor();
+  await page.locator('.bottom-nav').getByRole('link',{name:'Reports',exact:true}).click();
   if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');if(await page.getByRole('button',{name:'Favourite: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('favourite was not saved');
   if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).click();await page.waitForLoadState('networkidle');await page.reload();if(await page.getByRole('button',{name:'Pin to Home: Active Students',exact:true}).getAttribute('aria-pressed')!=='true')throw Error('pin lost after refresh');
   await page.getByRole('button',{name:'Favourites',exact:true}).click();if(!(await page.locator('[data-favourite=yes]').count()))throw Error('no saved favourite');await page.getByRole('button',{name:'Show all reports',exact:true}).click();

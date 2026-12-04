@@ -89,6 +89,58 @@ class OwnerAppTests(unittest.TestCase):
             self.page('/owner-app/open/'+key)
             result=self.c.get(path,follow_redirects=True);self.assertEqual(result.status_code,200,(key,path,result.status_code,result.data[:120]));self.assertNotIn(b'Awaiting reference',result.data)
         self.assertEqual(self.c.get('/owner-app/open/https://evil.invalid').status_code,404)
+    def test_ask_reports_uses_owner_school_campus_language_and_receipt_dates(self):
+        path = '/owner-app/reports/ask'
+        for source in ('/owner-app', '/owner-app/reports'):
+            response, _ = self.page(source + '?campus=North')
+            self.assertIn(b'Ask for a report', response.data)
+            self.assertIn(path.encode(), response.data)
+
+        def ask(client, question, campus='North', field='question'):
+            with client.session_transaction() as owner_session:
+                token = owner_session['record_csrf']
+            response = client.post(path, data={'_csrf': token, 'campus': campus, field: question},
+                                   follow_redirects=True)
+            if response.history:
+                self.assertEqual(response.history[0].status_code, 303)
+                self.assertNotIn('question=', response.history[0].location)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            return response.get_data(as_text=True)
+
+        english = ask(self.c, 'How much fee was collected today?')
+        self.assertIn('PKR 1,000.25', english)
+        self.assertNotIn('PKR 2,000.00', english)
+        self.assertIn('campus=North', english)
+        self.assertIn('daily-fees?from=' + self.today.isoformat(), english)
+        urdu = ask(self.c, 'آج کتنی فیس وصول ہوئی؟', 'South')
+        self.assertIn('2,000.00 روپے', urdu)
+        self.assertIn('lang="ur" dir="rtl"', urdu)
+        self.assertNotIn('1,000.25 روپے', urdu)
+        self.assertIn('PKR 3,000.25', ask(self.c, 'Fee collected today', ''))
+        self.assertIn('<dt>Total admissions</dt><dd>2</dd>',
+                      ask(self.c, 'How many admissions this month?', field='example'))
+        self.assertIn('<dt>کل داخلے</dt><dd>1</dd>', ask(self.c, 'آج کتنے داخلے ہوئے؟', 'South'))
+        self.assertIn('<dt>Absent</dt><dd>1</dd>', ask(self.c, 'Student attendance today', 'South'))
+        self.assertIn('No attendance entries were saved', ask(self.c, 'Staff attendance today', 'South'))
+        self.assertIn('PKR 0.00', ask(self.c, 'Fee collected yesterday'))
+        self.assertIn('Use two dates for a range', ask(self.c, 'Fee collected last Friday'))
+        self.assertIn('Trial Balance', ask(self.c, 'Trial Balance'))
+        self.assertIn('Try a suggested question', ask(self.c, 'Unknown question'))
+
+        other = self.login(1)
+        with self.tenant(1):
+            self.ops['receipt'].query.filter_by(student_id=1, voided=False).one().amount = 77700
+            db.session.commit()
+        self.assertIn('PKR 777.00', ask(other, 'Fee collected today'))
+        self.assertIn('PKR 1,000.25', ask(self.c, 'Fee collected today'))
+        self.assertEqual(self.c.post(path, data={'question': 'Fee collected today'}).status_code, 400)
+        self.assertEqual(self.c.get(path + '?campus=Unknown').status_code, 404)
+        self.assertIn(app.test_client().get(path).status_code, (302, 403))
+        with self.c.session_transaction() as owner_session:
+            owner_session['staff_id'] = 99
+        self.assertIn(self.c.get(path).status_code, (302, 403))
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)
