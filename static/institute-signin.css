@@ -122,3 +122,51 @@
   .institute-signin .auth-intro p:not(.signin-label) { margin-bottom: 12px; }
   .institute-signin .signin-label { margin-bottom: 9px; }
 }
+
+/* A phone in desktop-site mode can report a wider layout viewport while held upright. */
+@media (orientation: portrait) and (max-width: 1100px) {
+  .institute-signin .public-main {
+    flex: 1 0 auto;
+    align-items: stretch;
+  }
+
+  .institute-signin .public-header,
+  .institute-signin .public-footer {
+    width: min(720px, calc(100% - 32px));
+  }
+
+  .institute-signin .auth-layout {
+    width: min(720px, calc(100% - 32px));
+    max-width: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, .75fr) minmax(min-content, 1.25fr);
+    margin: 6px auto 14px;
+  }
+
+  .institute-signin .auth-intro,
+  .institute-signin .auth-card {
+    padding: clamp(20px, 6vw, 58px);
+  }
+
+  .institute-signin .auth-intro h1 {
+    font-size: clamp(32px, 6.4vw, 59px);
+    margin-bottom: 12px;
+  }
+
+  .institute-signin .auth-intro h1 br { display: none; }
+  .institute-signin .auth-intro p:not(.signin-label) { margin-bottom: 14px; }
+
+  .institute-signin .auth-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-self: stretch;
+  }
+
+  .institute-signin .auth-card h2 { font-size: clamp(25px, 4.6vw, 42px); }
+  .institute-signin .auth-card input:not([type="checkbox"]),
+  .institute-signin .auth-card form > button {
+    min-height: clamp(48px, 7vw, 64px);
+    font-size: clamp(16px, 2.4vw, 20px);
+  }
+}
