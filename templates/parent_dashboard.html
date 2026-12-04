@@ -1,0 +1,69 @@
+{% if pview=='home' %}
+  <section class="family-overview" aria-labelledby="family-title">
+    <div class="family-intro">
+      <p class="eyebrow">{{parent_today.strftime('%A, %d %B')}}</p>
+      <h1 id="family-title">Your children</h1>
+      {% if parent_family.data.get('father') %}<p class="welcome">Assalamu alaikum, <strong>{{parent_family.data.get('father')}}</strong></p>{% endif %}
+    </div>
+    <div class="children-grid">
+      {% for card in cards %}
+        {% set child = card.student %}
+        {% set details = card.data %}
+        <article class="panel child-card" aria-labelledby="child-{{child.id}}">
+          <a class="child-heading" href="{{parent_link('student',child.id)}}">
+            {{child_avatar(child,card.photo)}}
+            <div class="child-meta">
+              <h2 id="child-{{child.id}}">{{child.name}}</h2>
+              <p>{{child.class_name}}{% if details.get('section') %} · {{details.section}}{% endif %}{% if details.get('roll_no') %} · Roll {{details.roll_no}}{% endif %}</p>
+              {% if details.get('campus') %}<small>{{details.campus}}</small>{% endif %}
+            </div>
+            <span class="child-open">{{icon('arrow')}}</span>
+          </a>
+          {{child_metrics(card)}}
+        </article>
+      {% else %}{{empty('No active children linked')}}{% endfor %}
+    </div>
+  </section>
+{% else %}
+  <section class="panel child-card child-overview" aria-labelledby="student-title">
+    <div class="child-heading">
+      {{child_avatar(student,card.photo)}}
+      <div class="child-meta"><h1 id="student-title">{{student.name}}</h1>
+        <p>{{student.class_name}}{% if data.get('section') %} · {{data.section}}{% endif %}{% if data.get('roll_no') %} · Roll {{data.roll_no}}{% endif %}</p>
+        {% if data.get('campus') %}<small>{{data.campus}}</small>{% endif %}
+      </div>
+      <a class="profile-link" href="{{parent_link('profile',student.id)}}">Profile {{icon('arrow')}}</a>
+    </div>
+    {{child_metrics(card)}}
+  </section>
+
+  <section class="student-section" aria-labelledby="daily-title">
+    <div class="section-heading"><h2 id="daily-title">Daily school life</h2></div>
+    <div class="parent-shortcuts">
+      {{shortcut('Homework diary',parent_feature(student.id,'diary'),'diary')}}
+      {{shortcut('School notices',parent_feature(student.id,'notice'),'bell')}}
+      {{shortcut('Request leave',parent_link('leave',student.id),'leave')}}
+      {{shortcut('Pickup pass',parent_feature(student.id,'pickup'),'pickup')}}
+    </div>
+  </section>
+
+  <section class="student-section" aria-labelledby="academics-title">
+    <div class="section-heading"><h2 id="academics-title">Academics</h2><a href="{{parent_link('academics',student.id)}}">View all {{icon('arrow')}}</a></div>
+    <div class="parent-shortcuts">
+      {% for key,label,symbol in [
+        ('results','Exams & Results','results'),('dates','Date sheet','calendar'),('rollslip','Roll-No Slip','document'),
+        ('learning','Learning','learning'),('notes','Student notes','diary'),
+        ('assignments','Assignments','assignment'),('vacation','Vacation work','calendar')
+      ] %}{{shortcut(label,parent_link(key,student.id),symbol)}}{% endfor %}
+    </div>
+  </section>
+
+  <section class="student-section" aria-labelledby="support-title">
+    <div class="section-heading"><h2 id="support-title">School services</h2></div>
+    <div class="panel compact">
+      {{menu('Fees & Challans','Payments, discounts and remaining dues',parent_link('fees',student.id),'fees')}}
+      {{menu('PTM Meetings','Meetings and parent feedback',parent_link('ptm',student.id),'ptm')}}
+      {{menu('Complaints & Suggestions','Share a concern or an idea',parent_link('complaints',student.id),'connect')}}
+    </div>
+  </section>
+{% endif %}

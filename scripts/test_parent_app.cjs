@@ -1,6 +1,7 @@
 'use strict';
-const {chromium}=require(process.env.SCHOOLFLOW_PLAYWRIGHT_MODULE||'playwright');const fs=require('fs');const output='/tmp/parent-app-ui';let current;
-(async()=>{fs.mkdirSync(output,{recursive:true});const entry=JSON.parse(fs.readFileSync('/tmp/parent-ui-entry.json','utf8'));const browser=await chromium.launch({headless:true});let storage;
+const {chromium}=require(process.env.SCHOOLFLOW_PLAYWRIGHT_MODULE||'playwright');const fs=require('fs');const output=process.env.PARENT_UI_OUTPUT||'/tmp/parent-app-ui';let current;
+(async()=>{fs.mkdirSync(output,{recursive:true});const entry=JSON.parse(fs.readFileSync('/tmp/parent-ui-entry.json','utf8'));const browser=await chromium.launch({headless:true,...(process.env.SCHOOLFLOW_CHROMIUM_PATH
+ ?{executablePath:process.env.SCHOOLFLOW_CHROMIUM_PATH,args:['--no-sandbox']}:{})});let storage;
 // The school-issued permanent numeric login code starts masked, toggles, and masks again on pause.
 {
  const context=await browser.newContext({viewport:{width:360,height:640}}),page=await context.newPage();current=page;
@@ -17,7 +18,24 @@ const {chromium}=require(process.env.SCHOOLFLOW_PLAYWRIGHT_MODULE||'playwright')
  console.log('PASS Parent school code login with password eye');await context.close();
 }
 for(const width of [390,1280]){const context=await browser.newContext({viewport:{width,height:844},...(storage?{storageState:storage}:{})});const page=await context.newPage();current=page;const errors=[];page.on('pageerror',e=>errors.push(String(e)));const base='http://localhost:5058/parents/PARENT-TEST';if(!storage){await page.goto(base+'/enter');await page.locator('[name=credential]').fill(entry.credential);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.waitForURL(base);storage=await context.storageState()}else await page.goto(base);
-const check=async label=>{if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(label+' overflow '+width);if(errors.length)throw Error(errors.join('\n'))};await check('home');if(!(await page.textContent('body')).includes('Fictional Sibling'))throw Error('Sibling missing');if((await page.textContent('body')).includes('Fictional Child 2'))throw Error('Family leak');await page.screenshot({path:`${output}/home-${width}.png`});await page.locator('.child-heading').first().click();await page.waitForURL('**/app/student?sid=1');await check('student');await page.screenshot({path:`${output}/student-${width}.png`});
+const check=async label=>{if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(label+' overflow '+width);if(errors.length)throw Error(errors.join('\n'))};await check('home');
+await page.getByRole('heading',{name:'Your children',exact:true}).waitFor();
+if (await page.locator('.child-card').count() !== 2) throw Error('Family dashboard should show both active children');
+for (const card of await page.locator('.child-card').all()) {
+ for (const label of ['Attendance today','Pending fees','Latest result']) {
+  if (!await card.getByRole('link',{name:new RegExp(label)}).isVisible()) throw Error('Missing child shortcut: '+label);
+ }
+}
+if (width===390) {
+ await page.setViewportSize({width:320,height:640});
+ await check('home at 320px');
+ await page.setViewportSize({width,height:844});
+}
+if(!(await page.textContent('body')).includes('Fictional Sibling'))throw Error('Sibling missing');if((await page.textContent('body')).includes('Fictional Child 2'))throw Error('Family leak');await page.screenshot({path:`${output}/home-${width}.png`});await page.locator('.child-heading').first().click();await page.waitForURL('**/app/student?sid=1');await check('student');
+await page.getByRole('link',{name:'Homework diary',exact:true}).waitFor();
+const selectedChild=page.locator('.child-switcher a[aria-current=true]');
+if (!await selectedChild.isVisible() || !(await selectedChild.innerText()).includes('Fictional Child')) throw Error('Active child should be visible above the profile');
+await page.screenshot({path:`${output}/student-${width}.png`});
 for(const [tab,key] of [['Academics','academics'],['Attendance','attendance'],['Fees','fees'],['Connect','connect']]){await page.locator('.bottom-tabs').getByRole('link',{name:tab,exact:true}).click();await page.waitForURL(`**/app/${key}?sid=1`);await check(key);await page.screenshot({path:`${output}/${key}-${width}.png`});if(key==='fees'&&!(await page.textContent('body')).includes('Rs 1,400.00'))throw Error('Partial balance missing')}
 await page.getByRole('link',{name:/Request leave Apply/}).click();await page.locator('[name=reason]').fill('Fictional browser leave '+width);await page.getByRole('button',{name:'Send leave request'}).click();await page.waitForLoadState('networkidle');if(!(await page.textContent('body')).includes('Fictional browser leave '+width))throw Error('Leave not saved');await check('leave');
 await page.goto(base+'/app/assignments?sid=1');if(width===390){await page.locator('[name=body]').fill('Fictional browser assignment');await page.getByRole('button',{name:'Submit response'}).click();await page.waitForLoadState('networkidle')}if(!(await page.textContent('body')).includes('Response submitted'))throw Error('Assignment not persisted');await check('assignment');await page.screenshot({path:`${output}/assignments-${width}.png`});
