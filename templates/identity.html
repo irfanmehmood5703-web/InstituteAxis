@@ -6,6 +6,8 @@
 {% endblock %}
 {% block public_body_class %}{% if not app_school_brand %} institute-signin{% endif %}{% endblock %}
 
+{% block public_help %}{% endblock %}
+
 {% block content %}
 {% from 'password_visibility.html' import eye %}
 {% if app_school_brand and app_school_brand.kind == 'teacher' %}
@@ -29,14 +31,15 @@
     {% if not app_school_brand and step in ('institute', 'login') %}
       <ol class="signin-steps" aria-label="Sign-in steps">
         <li{% if step == 'institute' %} aria-current="step"{% endif %}><span>1</span> Institute</li>
-        <li{% if step == 'login' %} aria-current="step"{% endif %}><span>2</span> Account</li>
+        <li{% if step == 'login' %} aria-current="step"{% endif %}><span>2</span> Username &amp; password</li>
       </ol>
     {% endif %}
+    {% include "page_help.html" %}
     {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
     {% if step == 'institute' %}
       {% if app_school_brand %}<p class="eyebrow">Step 1 of 2 · Find your institute</p>{% endif %}
       <h2 id="signin-heading">{{ 'Welcome back' if app_school_brand else 'Find your institute' }}</h2>
-      <p>Enter your Institute Code to continue.</p>
+      <p>Enter your Institute Code, then sign in with your school account.</p>
       <form method="post"{% if start_url %} data-check-signin{% endif %}>
         <input type="hidden" name="_csrf" value="{{ record_csrf }}">
         <label for="code">Institute Code</label>

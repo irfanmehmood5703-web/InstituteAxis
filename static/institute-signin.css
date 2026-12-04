@@ -2,27 +2,39 @@
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
-  background: #f8f9f3;
+  background:
+    radial-gradient(ellipse at 82% 28%, #e3f0e6, transparent 58%),
+    #f8f9f3;
   color: #102e28;
 }
 
 .institute-signin .public-main {
   display: grid;
-  flex: 1;
-  align-items: center;
-  background:
-    radial-gradient(ellipse at 82% 28%, #e3f0e6, transparent 58%),
-    #f8f9f3;
+  align-items: start;
 }
 
-.institute-signin .public-header { gap: 12px; }
+.institute-signin .public-header {
+  width: min(1050px, calc(100% - 32px));
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 15px 0;
+  gap: 12px;
+}
+
+.institute-signin .public-footer {
+  width: min(1050px, calc(100% - 32px));
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 14px 0;
+  text-align: center;
+}
 
 .institute-signin .auth-layout {
   width: min(1050px, calc(100% - 64px));
   grid-template-columns: minmax(0, 1fr) minmax(0, .92fr);
   align-items: stretch;
   gap: 0;
-  margin: clamp(25px, 5vw, 66px) auto;
+  margin: clamp(8px, 2vw, 24px) auto;
   padding: 0;
   overflow: hidden;
   border: 1px solid #d4e3d9;
@@ -103,7 +115,10 @@
 
 @media (max-width: 720px) {
   .institute-signin .auth-layout { width: calc(100% - 32px); grid-template-columns: minmax(0, 1fr); max-width: 500px; }
+  .institute-signin .auth-intro { padding: 18px 22px; }
+  .institute-signin .auth-intro h1 { font-size: clamp(28px, 8vw, 37px); margin-bottom: 9px; }
   .institute-signin .auth-intro h1 br { display: none; }
+  .institute-signin .auth-card { padding: 18px 22px; }
   .institute-signin .auth-intro p:not(.signin-label) { margin-bottom: 12px; }
   .institute-signin .signin-label { margin-bottom: 9px; }
 }
