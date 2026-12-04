@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from app_builder_auth import authenticate_builder,QR_WORKFLOW,LEGACY_REPOSITORY
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-SOURCE_VERSION=34
+SOURCE_VERSION=35
 LAUNCHER_LABELS={
     'parents': 'Parent App',
     'teacher': 'Teacher App',
@@ -319,7 +319,9 @@ def configure_school_apps(app,db):
         ticket=update_ticket().dumps([scope,role,build.sequence])
         link='https://schoolflow-phase1.onrender.com'+url_for('school_apps.mobile_update_download',ticket=ticket,role=role)
         source_version=build.spec.get('source_version',1)
-        if source_version>=34 and role=='qr':
+        if source_version>=35 and role=='sms':
+            whats_new='SMS App redesigned with a simpler outbox and optional background auto-send from the school SIM.'
+        elif source_version>=34 and role=='qr':
             whats_new='QR Attendance redesigned with clearer IN and OUT controls, scan results, and gate tools.'
         elif source_version>=33 and role=='owner':
             whats_new='Speak report questions in Urdu or English from the Owner App.'

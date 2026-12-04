@@ -83,6 +83,11 @@ def configure_sms_batches(app,db,bp,Device,Job,auth,data):
         raw=payload.get('batch')
         if raw is None:
             if Batch.query.filter_by(device_id=device.id,generation=device.generation,active=True).first():abort(409,'A paced run owns this phone queue.')
+            if payload.get('automatic') is True:
+                pace=db.session.get(Pace,device.id)
+                now=time.time()
+                if pace and pace.next_at>now:
+                    return None,dict(job=None,wait_seconds=math.ceil(pace.next_at-now))
             return None,None
         row=owned(device,raw)
         if not row.active:return row,dict(job=None,batch=summary(row),paused=True)

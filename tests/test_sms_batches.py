@@ -80,6 +80,23 @@ class SmsBatchTests(unittest.TestCase):
             job=self.claim(batch).json['job'];self.assertEqual(job['id'],'j'*43);self.assertEqual(self.start(batch,job).status_code,200);self.assertEqual(self.report(job).status_code,200)
             done=self.claim(batch).json;self.assertTrue(done['complete']);self.assertFalse(done['batch']['active']);self.assertEqual(done['batch']['sent'],1)
         self.assertEqual(self.call('heartbeat').json['queued'],1)
+    def test_automatic_claim_observes_pacing_and_picks_up_new_messages(self):
+        self.heartbeat()
+        automatic={'automatic': True}
+        with patch('sms_batches.time.time',return_value=10000):
+            first=self.call('claim',automatic).json['job']
+            self.assertEqual(self.call('start',self.ref(first)).status_code,200)
+            self.assertEqual(self.report(first).status_code,200)
+        self.extra(1)
+        with patch('sms_batches.time.time',return_value=10019):
+            self.assertEqual(self.call('claim',automatic).json,dict(job=None,wait_seconds=1))
+            self.assertEqual(self.call('heartbeat').json['queued'],1)
+        with patch('sms_batches.time.time',return_value=10020):
+            new=self.call('claim',automatic).json['job']
+            self.assertEqual(new['id'],'0'*43)
+            self.assertEqual(self.call('start',self.ref(new)).status_code,200)
+        self.assertEqual(self.tenant(lambda:db.session.get(self.M['job'],first['id']).state),'sent')
+
     def test_early_manual_or_batch_start_cannot_bypass_pacing(self):
         self.heartbeat();self.extra();batch=self.batch(25)
         with patch('sms_batches.time.time',return_value=20000):

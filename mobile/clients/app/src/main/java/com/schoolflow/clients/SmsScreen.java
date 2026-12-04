@@ -18,17 +18,19 @@ import android.view.*;
 import android.widget.*;
 import org.json.*;
 import java.io.*;
-import java.net.*;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** An operator starts a finite approved queue; only its next SMS is dispatched. */
+/** Foreground SIM sender for messages released by the school. */
 final class SmsScreen {
  private final Activity a;private final Vault vault;private OpeningScreen opening;private final ExecutorService io=Executors.newSingleThreadExecutor();
  private final Handler handler=new Handler(Looper.getMainLooper());private final SmsRun run=new SmsRun();
  private JSONObject config=new JSONObject(),job;private TextView status,preview,connection,counts,timer;private EditText code,id,key;private Spinner sims,interval;
- private LinearLayout settings,runMetrics;
+ private LinearLayout settings,runMetrics,manualTools;
+ private Button autoButton,manualButton;
+ private boolean showingAutoSend;
+ private final Runnable monitorAutoSend=this::updateAutoSend;
  private TextView connectionBadge,runBadge;
  private final TextView[] metrics=new TextView[4];
  private ProgressBar activityIndicator;
@@ -144,6 +146,14 @@ final class SmsScreen {
   ScrollView scroll=new ScrollView(a);
   scroll.setFillViewport(true);
   scroll.setBackgroundColor(Color.rgb(241,247,243));
+  a.getWindow().setStatusBarColor(0xff102c29);
+  a.getWindow().setNavigationBarColor(0xff102c29);
+  a.getWindow().getDecorView().setSystemUiVisibility(0);
+  scroll.setOnApplyWindowInsetsListener((view,insets)->{
+   view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+           insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+   return insets;
+  });
   LinearLayout root=new LinearLayout(a);
   root.setOrientation(LinearLayout.VERTICAL);
   root.setPadding(dp(14),dp(12),dp(14),dp(20));
@@ -152,13 +162,17 @@ final class SmsScreen {
       () -> active && refreshButton != null && refreshButton.isEnabled(), this::refresh));
 
   LinearLayout header=card(root);
+  GradientDrawable headerFill=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+          new int[]{0xff102c29,0xff17654f});
+  headerFill.setCornerRadius(dp(18));
+  header.setBackground(headerFill);
   LinearLayout schoolRow=new LinearLayout(a);
   schoolRow.setGravity(Gravity.CENTER_VERTICAL);
   header.addView(schoolRow);
   ImageView logo=new ImageView(a);
   int icon=a.getResources().getIdentifier("school_launcher","mipmap",a.getPackageName());
   logo.setImageResource(icon==0?R.drawable.instituteaxis_icon:icon);
-  logo.setContentDescription("School logo");
+  logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
   logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
   logo.setBackground(box(mint,12,0));
   logo.setPadding(dp(5),dp(5),dp(5),dp(5));
@@ -168,14 +182,16 @@ final class SmsScreen {
   LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(0,-2,1f);
   headingParams.setMarginStart(dp(12));
   schoolRow.addView(heading,headingParams);
-  text(heading,a.getString(R.string.app_name),19,true);
-  text(heading,"School SIM messaging",13,false);
+  text(heading,a.getString(R.string.app_name),22,true).setTextColor(Color.WHITE);
+  text(heading,BuildConfig.INSTITUTE_CODE.isEmpty()?"School messaging":"School messaging · "+BuildConfig.INSTITUTE_CODE,
+          13,false).setTextColor(0xffd1e8da);
   connectionBadge=badge(header,"Not connected");
   connection=text(header,"Connect your registered school phone.",13,false);
+  connection.setTextColor(0xffd1e8da);
 
   LinearLayout overview=card(root);
-  text(overview,"SMS queue",18,true);
-  counts=text(overview,"Queue not checked",22,true);
+  text(overview,"Outbox",19,true);
+  counts=text(overview,"Waiting for connection",20,true);
   runBadge=badge(overview,"Idle");
   runMetrics=new LinearLayout(a);
   runMetrics.setOrientation(LinearLayout.VERTICAL);
@@ -203,12 +219,28 @@ final class SmsScreen {
   activityIndicator.setIndeterminateTintList(ColorStateList.valueOf(green));
   activityIndicator.setVisibility(View.GONE);
   overview.addView(activityIndicator,new LinearLayout.LayoutParams(-1,dp(8)));
-  timer=text(overview,"Ready when your SIM and queue are confirmed.",12,false);
-  status=text(overview,"Preview and queue SMS in InstituteAxis.",14,false);
+  timer=text(overview,"",12,false);
+  status=text(overview,"Connect this phone and choose a sending SIM.",14,false);
   status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  refreshButton=button(overview,"Refresh queue",this::refresh,false);
+  refreshButton=button(overview,"Refresh outbox",this::refresh,false);
 
-  LinearLayout management=card(root);
+  LinearLayout sending=card(root);
+  text(sending,"Send from this phone",19,true);
+  sims=new Spinner(a);
+  addSpinner(sending,sims,"Sending SIM");
+  button(sending,"Check SIM permissions",this::permission,false);
+  autoButton=button(sending,"Enable auto-send",this::toggleAutoSend,true);
+  text(sending,"Auto-send keeps working when you leave the app. Stop it here or from the Android notification. SIM charges apply.",12,false);
+  pause=button(sending,"Pause sending",()->stopRun("Sending paused. A submitted SMS cannot be recalled.",true),false);
+
+  LinearLayout more=card(root);
+  manualButton=button(more,"Review or send manually",this::toggleManualTools,false);
+  manualTools=new LinearLayout(a);
+  manualTools.setOrientation(LinearLayout.VERTICAL);
+  manualTools.setVisibility(View.GONE);
+  root.addView(manualTools,new LinearLayout.LayoutParams(-1,-2));
+
+  LinearLayout management=card(manualTools);
   text(management,"Pending messages",18,true);
   text(management,"Review recipients and select messages to send or delete. Up to 50 pending messages per refresh.",12,false);
   selectionCount=text(management,"0 selected",14,true);
@@ -216,21 +248,16 @@ final class SmsScreen {
   pendingList=new LinearLayout(a);pendingList.setOrientation(LinearLayout.VERTICAL);management.addView(pendingList);
   deleteSelected=button(management,"Delete selected SMS",this::cancelSelected,false);
 
-  LinearLayout sending=card(root);
-  text(sending,"Sending setup",18,true);
-  sims=new Spinner(a);
-  addSpinner(sending,sims,"Sending SIM");
-  button(sending,"Check SIM permissions",this::permission,false);
+  LinearLayout manualSending=card(manualTools);
+  text(manualSending,"Manual sending",18,true);
   interval=new Spinner(a);
   interval.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,
       new String[]{"15 seconds","20 seconds (recommended)","25 seconds"}));
   interval.setSelection(1);
-  addSpinner(sending,interval,"Time between messages");
-  start=button(sending,"Send selected SMS",this::prepareRun,true);
-  pause=button(sending,"Pause sending",()->stopRun("Paused. An SMS already submitted cannot be recalled.",true),false);
-  text(sending,"SIM package charges apply. Keep this app open while sending.",12,false);
+  addSpinner(manualSending,interval,"Time between messages");
+  start=button(manualSending,"Send selected messages",this::prepareRun,true);
 
-  LinearLayout next=card(root);
+  LinearLayout next=card(manualTools);
   text(next,"Message review",18,true);
   preview=text(next,"No message selected.",15,false);
   preview.setBackground(box(mint,10,0));
@@ -253,13 +280,22 @@ final class SmsScreen {
   connect=button(settings,"Connect school phone",this::connect,true);
   root.setAlpha(0f);
   root.animate().alpha(1f).setDuration(200).start();
-  try{config=new JSONObject(vault.read());job=config.optJSONObject("job");code.setText(BuildConfig.INSTITUTE_CODE.isEmpty()?config.optString("code"):BuildConfig.INSTITUTE_CODE);code.setEnabled(BuildConfig.INSTITUTE_CODE.isEmpty());id.setText(config.optString("device"));key.setText(config.optString("key"));int seconds=config.optInt("interval",20);interval.setSelection(seconds==15?0:seconds==25?2:1);settings.setVisibility(config.has("scope")?View.GONE:View.VISIBLE);showJob();if(job!=null)status.setText("Saved message recovered. Started or uncertain messages are never sent again automatically.");}
+  try{config=new JSONObject(vault.read());job=config.optJSONObject("job");code.setText(BuildConfig.INSTITUTE_CODE.isEmpty()?config.optString("code"):BuildConfig.INSTITUTE_CODE);code.setEnabled(BuildConfig.INSTITUTE_CODE.isEmpty());id.setText(config.optString("device"));key.setText(config.optString("key"));int seconds=config.optInt("interval",20);interval.setSelection(seconds==15?0:seconds==25?2:1);settings.setVisibility(config.has("scope")?View.GONE:View.VISIBLE);showJob();if(job!=null){toggleManualTools();status.setText("Saved message recovered. Review it before sending more SMS.");}}
   catch(Exception e){storageFailed=true;status.setText("Private storage unavailable. Contact the school before reconnecting; pending messages must be reviewed.");}
-  loadSims();controls();opening.awaitReady(EndpointPolicy.BASE,()->{opening.dismiss();((MainActivity)a).openingComplete();if(config.has("scope")&&!storageFailed)refresh();},()->((MainActivity)a).openingComplete());
+  loadSims();controls();opening.awaitReady(EndpointPolicy.BASE,()->{opening.dismiss();((MainActivity)a).openingComplete();if(config.has("scope")&&!storageFailed&&!SmsAutoService.running())refresh();},()->((MainActivity)a).openingComplete());
  }
- private void controls(){if(start==null||destroyed)return;boolean free=!busy&&!storageFailed;
+ private void toggleManualTools(){
+  boolean open=manualTools.getVisibility()==View.VISIBLE;
+  manualTools.setVisibility(open?View.GONE:View.VISIBLE);
+  manualButton.setText(open?"Review or send manually":"Hide manual tools");
+ }
+ private void controls(){if(start==null||destroyed)return;boolean autoSend=SmsAutoService.running();boolean free=!busy&&!storageFailed&&!autoSend;
   connect.setEnabled(free&&!run.running()&&job==null);code.setEnabled(free&&!run.running()&&job==null&&BuildConfig.INSTITUTE_CODE.isEmpty());id.setEnabled(free&&!run.running()&&job==null);key.setEnabled(free&&!run.running()&&job==null);
   start.setEnabled(free&&active&&!awaiting&&!run.running()&&job==null&&config.has("scope")&&!selectedIds.isEmpty());pause.setEnabled(config.has("batch")&&!storageFailed);sims.setEnabled(free&&!run.running()&&!awaiting);interval.setEnabled(free&&!run.running()&&!awaiting);
+  autoButton.setText(autoSend?"Turn off auto-send":"Enable auto-send");
+  autoButton.setEnabled(autoSend&&!SmsAutoService.stopping()||free&&active&&!awaiting&&!run.running()&&job==null
+          &&!config.has("batch")&&config.has("scope"));
+  manualButton.setEnabled(!autoSend);
   boolean sending=run.running();
   boolean hasResult=job!=null&&config.has("outcome");
   boolean canReview=job!=null&&"claimed".equals(config.optString("stage"));
@@ -278,23 +314,26 @@ final class SmsScreen {
   selectionCount.setText(selectedIds.size()+" selected of "+pendingChecks.size()+" shown");
   deleteReviewed.setVisibility(canReview&&!sending?View.VISIBLE:View.GONE);deleteReviewed.setEnabled(free&&active&&canReview&&!awaiting&&!config.has("batch"));
   activityIndicator.setVisibility(busy||awaiting?View.VISIBLE:View.GONE);
-  runBadge.setText(sending?"Sending":hasResult?"Result pending":config.has("batch")?"Paused":"Idle");
+  runBadge.setText(sending?"Sending":hasResult?"Result pending":autoSend?"Auto-send on":config.has("batch")?"Paused":"Idle");
+  timer.setVisibility(timer.length()==0?View.GONE:View.VISIBLE);
   connectionBadge.setText(connectionVerified?"Connected":config.has("scope")?"Checking connection":"Not connected");
+  settingsButton.setEnabled(!autoSend);
   settingsButton.setText(settings.getVisibility()==View.VISIBLE?"Hide connection settings":"School connection settings");
  }
  private interface Work {JSONObject perform() throws Exception;}private interface Done {void accept(JSONObject result) throws Exception;}
  private void task(Work work,Done done){if(busy||destroyed||storageFailed)return;busy=true;controls();io.execute(()->{JSONObject result=null;Exception error=null;try{result=work.perform();}catch(Exception e){error=e;}final JSONObject value=result;final Exception failure=error;a.runOnUiThread(()->{if(destroyed)return;busy=false;try{if(failure!=null)throw failure;done.accept(value);}catch(Exception e){connectionVerified=false;run.stop();a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);status.setText("Connection failed or action refused. Sending paused. Saved/uncertain messages are not resent; review the school outbox.");}controls();if(stopping&&!busy)stopRemote();});});}
- private static final class ApiException extends IOException { final int statusCode; ApiException(int code){super("Action refused");statusCode=code;} }
  private JSONObject call(String action,JSONObject body)throws Exception{
-  if(!SchoolBinding.matches(BuildConfig.INSTITUTE_CODE,BuildConfig.SCHOOL_SCOPE,config.optString("code"),config.optString("school_scope",BuildConfig.SCHOOL_SCOPE)))throw new IOException("Wrong school");String did=config.getString("device");if(!did.matches("[1-9][0-9]{0,8}"))throw new IOException();HttpURLConnection c=(HttpURLConnection)new URL(EndpointPolicy.BASE+"/api/sms/devices/"+did+"/"+action).openConnection();
-  try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(20000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("X-Institute-Code",config.getString("code"));c.setRequestProperty("Authorization","Bearer "+config.getString("key"));if(config.has("scope"))c.setRequestProperty("X-Device-Scope",config.getString("scope"));try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}int statusCode=c.getResponseCode();if(statusCode!=200)throw new ApiException(statusCode);try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buffer=new byte[2048];int n;while((n=in.read(buffer))!=-1){if(b.size()+n>524288)throw new IOException();b.write(buffer,0,n);}return new JSONObject(b.toString("UTF-8"));}}finally{c.disconnect();}
+  return SmsDeviceApi.call(config,action,body);
  }
  private void save()throws Exception{vault.save(config.toString());}
- private void acceptHeartbeat(JSONObject h)throws Exception{if(!SchoolBinding.matches(BuildConfig.INSTITUTE_CODE,BuildConfig.SCHOOL_SCOPE,config.getString("code"),h.optString("school_scope")))throw new IOException("Wrong school");if(config.has("scope")&&!h.getString("scope").equals(config.getString("scope")))throw new IOException("Connection rotated");config.put("scope",h.getString("scope")).put("school_scope",h.getString("school_scope"));if(h.optJSONObject("active_batch")!=null)config.put("batch",h.getJSONObject("active_batch").getString("id"));save();connectionVerified=true;connection.setText(h.getString("name")+" · "+h.getString("campus"));if(h.optJSONObject("active_batch")==null)runMetrics.setVisibility(View.GONE);counts.setText(h.optInt("queued")+" queued for this phone");}
- private void connect(){if(busy||job!=null)return;String school=code.getText().toString().trim().toUpperCase(Locale.ROOT),device=id.getText().toString().trim(),secret=key.getText().toString().trim();if(!school.matches("[A-Z0-9][A-Z0-9-]{2,39}")||!device.matches("[1-9][0-9]{0,8}")||!secret.matches("[A-Za-z0-9_-]{43}")){status.setText("Check the institute code, numeric phone ID and connection key.");return;}
-  final JSONObject previous=config;try{config=new JSONObject().put("code",school).put("device",device).put("key",secret);}catch(JSONException e){return;}task(()->{try{return call("heartbeat",new JSONObject());}catch(Exception e){config=previous;throw e;}},h->{acceptHeartbeat(h);settings.setVisibility(View.GONE);status.setText("Connection saved. Select pending messages and choose the school SIM.");loadPending();});
+ private void acceptHeartbeat(JSONObject h)throws Exception{if(!SchoolBinding.matches(BuildConfig.INSTITUTE_CODE,BuildConfig.SCHOOL_SCOPE,config.getString("code"),h.optString("school_scope")))throw new IOException("Wrong school");if(config.has("scope")&&!h.getString("scope").equals(config.getString("scope")))throw new IOException("Connection rotated");config.put("scope",h.getString("scope")).put("school_scope",h.getString("school_scope"));if(h.optJSONObject("active_batch")!=null)config.put("batch",h.getJSONObject("active_batch").getString("id"));save();connectionVerified=true;connection.setText(h.getString("name")+" · "+h.getString("campus"));if(h.optJSONObject("active_batch")==null)runMetrics.setVisibility(View.GONE);showPendingCount(h.optInt("queued"));}
+ private void showPendingCount(int count){
+  counts.setText(count==0?"No messages waiting":count==1?"1 message waiting":count+" messages waiting");
  }
- private void refresh(){task(()->call("heartbeat",new JSONObject()),h->{acceptHeartbeat(h);loadPending();});}
+ private void connect(){if(busy||job!=null||SmsAutoService.running())return;String school=code.getText().toString().trim().toUpperCase(Locale.ROOT),device=id.getText().toString().trim(),secret=key.getText().toString().trim();if(!school.matches("[A-Z0-9][A-Z0-9-]{2,39}")||!device.matches("[1-9][0-9]{0,8}")||!secret.matches("[A-Za-z0-9_-]{43}")){status.setText("Check the institute code, numeric phone ID and connection key.");return;}
+  final JSONObject previous=config;try{config=new JSONObject().put("code",school).put("device",device).put("key",secret);}catch(JSONException e){return;}task(()->{try{return call("heartbeat",new JSONObject());}catch(Exception e){config=previous;throw e;}},h->{acceptHeartbeat(h);settings.setVisibility(View.GONE);status.setText("Connection saved. Choose a SIM and enable auto-send, or send manually.");loadPending();});
+ }
+ private void refresh(){if(SmsAutoService.running())return;task(()->call("heartbeat",new JSONObject()),h->{acceptHeartbeat(h);loadPending();});}
  private void loadPending(){task(()->call("pending",new JSONObject()),response->{
   JSONArray jobs=response.getJSONArray("jobs");Set<String> prior=new HashSet<>(selectedIds);selectedIds.clear();pendingChecks.clear();pendingList.removeAllViews();
   for(int i=0;i<jobs.length();i++){JSONObject item=jobs.getJSONObject(i);String jid=item.getString("id");
@@ -304,7 +343,7 @@ final class SmsScreen {
   }
   if(jobs.length()==0)text(pendingList,"No pending messages.",14,false);
   else if(response.optInt("total")>jobs.length())text(pendingList,"More pending messages are available after these are sent or deleted. Refresh to load the next group.",12,false);
-  counts.setText(response.optInt("total")+" queued for this phone");controls();
+  showPendingCount(response.optInt("total"));controls();
  });}
  private void cancelSelected(){if(selectedIds.isEmpty()||job!=null||busy||run.running())return;final JSONArray ids=new JSONArray(new ArrayList<>(selectedIds));
   new AlertDialog.Builder(a).setTitle("Delete selected SMS?").setMessage(ids.length()+" unsent message(s) will be cancelled. Sent or uncertain messages are not deleted.").setNegativeButton("Keep messages",null).setPositiveButton("Delete selected",(d,w)->{task(()->call("cancel-pending",new JSONObject().put("ids",ids)),response->{selectedIds.clear();status.setText(response.optInt("cancelled")+" pending messages cancelled.");refresh();});}).show();}
@@ -315,16 +354,56 @@ final class SmsScreen {
  private void permission(){if(!permitted())a.requestPermissions(new String[]{Manifest.permission.SEND_SMS,Manifest.permission.READ_PHONE_STATE},13);else loadSims();}
  void permissions(int request){if(request==13){loadSims();controls();}}
  @SuppressWarnings("MissingPermission") private void loadSims(){if(sims==null)return;subscriptionIds.clear();ArrayList<String> labels=new ArrayList<>();if(permitted())try{SubscriptionManager manager=(SubscriptionManager)a.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);List<SubscriptionInfo> available=manager.getActiveSubscriptionInfoList();if(available!=null)for(SubscriptionInfo info:available){subscriptionIds.add(info.getSubscriptionId());labels.add("SIM "+(info.getSimSlotIndex()+1)+" · "+info.getCarrierName());}}catch(Exception e){status.setText("SIM information unavailable. Check phone permissions.");}sims.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,labels));int remembered=config.optInt("sim",-1);if(subscriptionIds.contains(remembered))sims.setSelection(subscriptionIds.indexOf(remembered));if(labels.isEmpty())status.setText("Allow SMS/phone permission and insert an active school SIM.");}
- private boolean selectSim(){if(!permitted()){permission();status.setText("Allow permission, select the school SIM, then tap Send Messages again.");return false;}int pos=sims.getSelectedItemPosition();if(pos<0||pos>=subscriptionIds.size()){status.setText("No active school SIM selected.");return false;}selectedSim=subscriptionIds.get(pos);try{config.put("sim",selectedSim);save();return true;}catch(Exception e){storageFailed=true;controls();return false;}}
+ private boolean selectSim(){if(!permitted()){permission();status.setText("Allow permission, select the school SIM, then choose a send mode.");return false;}int pos=sims.getSelectedItemPosition();if(pos<0||pos>=subscriptionIds.size()){status.setText("No active school SIM selected.");return false;}selectedSim=subscriptionIds.get(pos);try{config.put("sim",selectedSim);save();return true;}catch(Exception e){storageFailed=true;controls();return false;}}
  private String newToken(){byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);}
  private JSONObject batchReference()throws JSONException{return new JSONObject().put("batch",config.getString("batch"));}
  private void prepareRun(){if(!active||busy||job!=null||selectedIds.isEmpty()||!selectSim())return;final JSONArray chosen=new JSONArray(new ArrayList<>(selectedIds));final int seconds=interval.getSelectedItemPosition()==0?15:interval.getSelectedItemPosition()==2?25:20;
   try{config.put("interval",seconds);if(!config.has("batch"))config.put("batch",newToken());save();}catch(Exception e){storageFailed=true;controls();return;}
   // Retire a recovered run explicitly, then obtain a finite queue snapshot.
-  final String old=config.optString("batch");final String fresh=newToken();task(()->{try{call("batch-stop",new JSONObject().put("batch",old));}catch(ApiException e){if(e.statusCode!=404)throw e;}return call("heartbeat",new JSONObject());},h->{acceptHeartbeat(h);if(h.optJSONObject("active_batch")!=null){stopRun("Another run was active. Pausing it; tap Send Messages again.",true);return;}config.put("batch",fresh);save();task(()->call("batch",new JSONObject().put("id",fresh).put("interval",seconds).put("ids",chosen)),response->{JSONObject batch=response.optJSONObject("batch");if(batch==null){config.remove("batch");save();status.setText("No queued SMS. Release approved parent messages from the school software first.");return;}showCounts(batch);if(!active){stopRun("App paused. Tap Send Messages when ready.",true);return;}new AlertDialog.Builder(a).setTitle("Start sending messages?").setMessage(batch.getInt("total")+" queued message(s), one every "+seconds+" seconds, using the selected school SIM. Multipart messages can use several SMS credits. SIM/network charges apply. Keep this app open.").setNegativeButton("Cancel",(d,w)->stopRun("Sending cancelled. Nothing dispatched.",true)).setOnCancelListener(d->stopRun("Sending cancelled. Nothing dispatched.",true)).setPositiveButton("Send Messages",(d,w)->{if(!active)return;run.start(seconds);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);status.setText("Sending run started. You can pause at any time.");controls();tick();}).show();});});
+  final String old=config.optString("batch");final String fresh=newToken();task(()->{try{call("batch-stop",new JSONObject().put("batch",old));}catch(SmsDeviceApi.Refused e){if(e.statusCode!=404)throw e;}return call("heartbeat",new JSONObject());},h->{acceptHeartbeat(h);if(h.optJSONObject("active_batch")!=null){stopRun("Another run was active. Pausing it; tap Send Messages again.",true);return;}config.put("batch",fresh);save();task(()->call("batch",new JSONObject().put("id",fresh).put("interval",seconds).put("ids",chosen)),response->{JSONObject batch=response.optJSONObject("batch");if(batch==null){config.remove("batch");save();status.setText("No queued SMS. Release approved parent messages from the school software first.");return;}showCounts(batch);if(!active){stopRun("App paused. Tap Send Messages when ready.",true);return;}new AlertDialog.Builder(a).setTitle("Start sending messages?").setMessage(batch.getInt("total")+" queued message(s), one every "+seconds+" seconds, using the selected school SIM. Multipart messages can use several SMS credits. SIM/network charges apply. Keep this app open.").setNegativeButton("Cancel",(d,w)->stopRun("Sending cancelled. Nothing dispatched.",true)).setOnCancelListener(d->stopRun("Sending cancelled. Nothing dispatched.",true)).setPositiveButton("Send Messages",(d,w)->{if(!active)return;run.start(seconds);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);status.setText("Sending run started. You can pause at any time.");controls();tick();}).show();});});
+ }
+ private void toggleAutoSend(){
+  if(SmsAutoService.running()){SmsAutoService.disable(a);return;}
+  if(!autoButton.isEnabled()||!selectSim())return;
+  new AlertDialog.Builder(a)
+          .setTitle("Enable background auto-send?")
+          .setMessage("Send waiting and incoming school messages with the selected SIM, even when you leave this app. SIM charges apply.")
+          .setNegativeButton("Cancel",null)
+          .setPositiveButton("Enable",(dialog,which)->{
+           if(!active||!autoButton.isEnabled()||!simPresent())return;
+           SmsAutoService.enable(a);
+           status.setText(SmsAutoService.status());
+           updateAutoSend();
+          }).show();
+ }
+ private void updateAutoSend(){
+  handler.removeCallbacks(monitorAutoSend);
+  if(!active||destroyed)return;
+  boolean running=SmsAutoService.running();
+  if(running){
+   showingAutoSend=true;
+   timer.setText("");
+   counts.setText("Background auto-send");
+   status.setText(SmsAutoService.status());
+  }else if(showingAutoSend){
+   showingAutoSend=false;
+   status.setText(SmsAutoService.status());
+   try{
+    config=new JSONObject(vault.read());
+    job=config.optJSONObject("job");
+    showJob();
+    if(job!=null&&manualTools.getVisibility()!=View.VISIBLE)toggleManualTools();
+    refresh();
+   }catch(Exception error){
+    storageFailed=true;
+    status.setText("The saved send could not be opened. Review the school outbox.");
+   }
+  }
+  controls();
+  handler.postDelayed(monitorAutoSend,1000L);
  }
  private void showCounts(JSONObject batch){
-  counts.setText("Current send run");
+  counts.setText("Manual send run");
   String[] keys={"sent","pending","failed","unknown"};
   for(int i=0;i<keys.length;i++)metrics[i].setText(Integer.toString(batch.optInt(keys[i])));
   if(runMetrics.getVisibility()!=View.VISIBLE)reveal(runMetrics);
@@ -333,7 +412,14 @@ final class SmsScreen {
  private final Runnable nextTick=this::tick;
  private void tick(){handler.removeCallbacks(nextTick);if(!active||!run.running()||destroyed)return;if(busy||awaiting){handler.postDelayed(nextTick,1000);return;}long wait=run.delay(SystemClock.elapsedRealtime());if(wait>0){timer.setText("Next message in "+((wait+999)/1000)+" seconds");handler.postDelayed(nextTick,1000);return;}timer.setText("Checking approved queue…");claim(true);}
  private void claimManual(){if(!active||busy||job!=null)return;if(config.has("batch")){stopRun("Previous run paused. Tap Review next SMS again.",true);return;}claim(false);}
- private void claim(boolean automatic){task(()->call("claim",automatic?batchReference():new JSONObject()),response->{JSONObject b=response.optJSONObject("batch");if(b!=null)showCounts(b);if(response.optBoolean("paused")||response.optBoolean("complete")){run.stop();a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);status.setText(response.optBoolean("complete")?"Run complete. Tap Send Messages again for newly queued SMS.":"Run paused. Review failed or uncertain messages in the school outbox.");config.remove("batch");save();timer.setText("Sending stopped");selectedIds.clear();refresh();return;}int wait=response.optInt("wait_seconds");if(wait>0){run.serverWait(SystemClock.elapsedRealtime(),wait);tick();return;}job=response.optJSONObject("job");if(job==null){if(automatic)stopRun("No pending SMS in this run.",true);else status.setText("No queued SMS for this phone.");return;}config.put("job",job).put("stage","claimed");config.remove("outcome");save();showJob();if(automatic){if(active&&run.running())dispatch();else stopRun("Paused before dispatch.",true);}else status.setText("Review recipient and message, then send using the selected SIM.");});}
+ private void claim(boolean automatic){task(()->call("claim",automatic?batchReference():new JSONObject()),response->{JSONObject b=response.optJSONObject("batch");if(b!=null)showCounts(b);if(response.optBoolean("paused")||response.optBoolean("complete")){
+  run.stop();
+  config.remove("batch");save();timer.setText("");selectedIds.clear();
+  a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  status.setText(response.optBoolean("complete")?"Send run complete.":"Sending paused. Review messages with unclear results.");
+  refresh();
+  return;
+ }int wait=response.optInt("wait_seconds");if(wait>0){run.serverWait(SystemClock.elapsedRealtime(),wait);tick();return;}job=response.optJSONObject("job");if(job==null){if(automatic)stopRun("No pending SMS in this run.",true);else status.setText("No queued SMS for this phone.");return;}config.put("job",job).put("stage","claimed");config.remove("outcome");save();showJob();if(automatic){if(active&&run.running())dispatch();else stopRun("Paused before dispatch.",true);}else status.setText("Review recipient and message, then send using the selected SIM.");});}
  private void confirmManual(){if(job==null||!"claimed".equals(config.optString("stage"))||!selectSim())return;new AlertDialog.Builder(a).setTitle("Send reviewed SMS?").setMessage(job.optString("phone")+"\nYour selected SIM package/network charges apply.").setNegativeButton("Cancel",null).setPositiveButton("Send once",(d,w)->dispatch()).show();}
  private JSONObject reference()throws JSONException{JSONObject r=new JSONObject().put("id",job.getString("id")).put("token",job.getString("token"));if(run.running()&&config.has("batch"))r.put("batch",config.getString("batch"));return r;}
  @SuppressWarnings("MissingPermission") private boolean simPresent(){if(!permitted()||selectedSim<0)return false;try{return ((SubscriptionManager)a.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE)).getActiveSubscriptionInfo(selectedSim)!=null;}catch(Exception e){return false;}}
@@ -343,12 +429,23 @@ final class SmsScreen {
   catch(Exception e){unregister();finishResult("unknown");}
  }
  private void finishResult(String outcome){if(timeout!=null)handler.removeCallbacks(timeout);awaiting=false;if(!"sent".equals(outcome))run.uncertain();try{config.put("outcome",outcome);save();status.setText("Phone result: "+outcome+". Uploading to the school outbox; recipient delivery is not verified.");controls();reportResult();}catch(Exception e){storageFailed=true;stopRun("Result could not be saved. Review phone SMS history; do not resend.",false);}}
- private void reportResult(){if(job==null||awaiting||!config.has("outcome"))return;final String outcome=config.optString("outcome");task(()->call("result",reference().put("state",outcome).put("detail","Android SIM submission; recipient delivery not verified")),response->{config.remove("job");config.remove("stage");config.remove("outcome");job=null;save();showJob();if(!"sent".equals(outcome)){stopRun("Uncertain SMS recorded. Run paused; inspect phone SMS history before continuing.",true);}else if(active&&run.running()){status.setText("SMS submitted. Waiting for the next scheduled message.");tick();}else{status.setText("Phone result saved. This SMS will not be resent.");if(config.has("batch"))stopRun("Run paused. Phone result saved.",true);}});}
+ private void reportResult(){if(job==null||awaiting||!config.has("outcome"))return;final String outcome=config.optString("outcome");task(()->call("result",reference().put("state",outcome).put("detail","Android SIM submission; recipient delivery not verified")),response->{config.remove("job");config.remove("stage");config.remove("outcome");job=null;save();showJob();if(!"sent".equals(outcome)){stopRun("Sending paused. Review the uncertain SMS in the school outbox.",true);}else if(active&&run.running()){status.setText("SMS submitted. Waiting for the next scheduled message.");tick();}else{status.setText("Phone result saved. This SMS will not be resent.");if(config.has("batch"))stopRun("Run paused. Phone result saved.",true);}});}
  private void stopRun(String message,boolean remote){run.stop();handler.removeCallbacks(nextTick);a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(status!=null)status.setText(message);if(timer!=null)timer.setText("Sending paused");if(remote&&config.has("batch")){stopping=true;if(!busy)stopRemote();}controls();}
- private void stopRemote(){if(!stopping||busy||!config.has("batch"))return;stopping=false;task(()->call("batch-stop",batchReference()),response->{if(job!=null&&"claimed".equals(config.optString("stage"))){job=null;config.remove("job");config.remove("stage");config.remove("outcome");showJob();}config.remove("batch");save();JSONObject b=response.optJSONObject("batch");if(b!=null)showCounts(b);});}
+ private void stopRemote(){
+  if(!stopping||busy)return;
+  stopping=false;
+  if(!config.has("batch"))return;
+  task(()->{
+   try{return call("batch-stop",batchReference());}
+   catch(SmsDeviceApi.Refused error){if(error.statusCode==404)return new JSONObject();throw error;}
+  },response->{if(job!=null&&"claimed".equals(config.optString("stage"))){job=null;config.remove("job");config.remove("stage");config.remove("outcome");showJob();}config.remove("batch");save();JSONObject b=response.optJSONObject("batch");if(b!=null)showCounts(b);});}
  private void resolve(){if(job==null||awaiting||busy||run.running())return;new AlertDialog.Builder(a).setTitle("Review uncertain message first").setMessage("Inspect this recipient/message in the phone SMS history and the school outbox. Clearing the local record never resends it. A server-started message is never requeued automatically.").setNegativeButton("Cancel",null).setPositiveButton("Clear reviewed local record",(d,w)->{try{job=null;config.remove("job");config.remove("stage");config.remove("outcome");save();showJob();stopRun("Local record cleared. Tap Send Messages to start a new approved queue.",true);}catch(Exception e){storageFailed=true;controls();}}).show();}
  private void unregister(){if(receiver!=null){try{a.unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}}
- void pause(){active=false;stopRun("Paused because the app is no longer in the foreground. Tap Send Messages to continue.",true);}
- void resume(){active=true;if(job!=null&&"claimed".equals(config.optString("stage"))&&config.has("batch"))stopRun("Paused queue recovered. Tap Send Messages after the connection is checked.",true);controls();}
- void destroy(){destroyed=true;opening.close();run.stop();handler.removeCallbacks(nextTick);if(timeout!=null)handler.removeCallbacks(timeout);unregister();io.shutdownNow();}
+ void pause(){
+  active=false;
+  handler.removeCallbacks(monitorAutoSend);
+  if(run.running()||config.has("batch"))stopRun("Manual sending paused while the app is closed.",true);
+ }
+ void resume(){active=true;updateAutoSend();if(job!=null&&"claimed".equals(config.optString("stage"))&&config.has("batch"))stopRun("Paused queue recovered. Tap Send Messages after the connection is checked.",true);controls();}
+ void destroy(){destroyed=true;opening.close();handler.removeCallbacks(monitorAutoSend);run.stop();handler.removeCallbacks(nextTick);if(timeout!=null)handler.removeCallbacks(timeout);unregister();io.shutdownNow();}
 }
