@@ -138,6 +138,19 @@ def report_selection(question, today):
     return key, summary, period
 
 
+def ambiguous_report_names(question):
+    text = f' {normalized(question)} '
+    if any(f' {marker} ' in text for marker in GUIDE_MARKERS):
+        return []
+    matching = [(normalized(title), key) for key, title in REPORT_LINKS.items()
+                if len(normalized(title)) > 3 and f' {normalized(title)} ' in text]
+    if not matching:
+        return []
+    longest = max(len(title) for title, _ in matching)
+    keys = [key for title, key in matching if len(title) == longest]
+    return keys if len(keys) > 1 else []
+
+
 def report_matches(question):
     query = ' '.join(word for word in search_terms(question)
                      if word not in REPORT_FILLER and not word.isdecimal())
@@ -162,7 +175,11 @@ def requested_report_period(question, today):
 
 
 def report_name(key, urdu):
-    title = REPORT_LINKS[key]
+    title = {
+        'sms-report': 'School SMS Report',
+        'staff-sms': 'Staff SMS Report',
+        'finance-daily-profit': 'Day Wise P & L (Ledger)',
+    }.get(key, OWNER_REPORT_LABELS.get(key, REPORT_LINKS[key]))
     return URDU_REPORT_TITLES.get(key, title) if urdu else title
 
 

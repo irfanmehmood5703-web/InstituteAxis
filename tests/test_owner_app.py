@@ -193,6 +193,12 @@ class OwnerAppTests(unittest.TestCase):
         })
         self.assertIn(b'Choose a matching report', ambiguous.data)
         self.assertNotIn(b'report-inline-preview', ambiguous.data)
+        duplicate = self.c.post('/owner-app/reports/ask', data={
+            '_csrf': token, 'question': 'Show me the SMS Report', 'campus': 'North',
+        })
+        self.assertIn(b'Choose a matching report', duplicate.data)
+        self.assertIn(b'School SMS Report', duplicate.data)
+        self.assertIn(b'Staff SMS Report', duplicate.data)
 
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)

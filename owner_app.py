@@ -269,7 +269,7 @@ def configure_owner_app(app,db,Student,Employee):
     def ask_reports():
         from owner_report_questions import (
             GUIDE_QUESTIONS, QUICK_QUESTIONS, REPORT_LINKS, SUMMARY_KEYS, answer_report, guide_answer,
-            report_matches, report_name, report_selection, requested_report_period,
+            ambiguous_report_names, report_matches, report_name, report_selection, requested_report_period,
         )
         from whatsapp_reports import SUMMARIES, WEB_REPORTS, prefers_urdu
 
@@ -293,8 +293,9 @@ def configure_owner_app(app,db,Student,Employee):
                 abort(422, 'Enter a report question of up to 240 characters.')
             key, summary, period = report_selection(question, today)
             urdu = prefers_urdu(question)
-            if not key or key == 'catalogue':
-                matches = report_matches(question)
+            matches = ambiguous_report_names(question) if not summary else []
+            if matches or not key or key == 'catalogue':
+                matches = matches or report_matches(question)
                 if len(matches) == 1:
                     key, summary = matches[0], False
                 elif matches:
