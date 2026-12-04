@@ -269,6 +269,17 @@ class InstituteSetupTests(unittest.TestCase):
         self.assertEqual(self.post(action='profile',version='1',name='Fictional School Name',remove_logo='1').status_code,302)
         self.assertEqual(self.c.get('/workspace/core/logo').status_code,404)
 
+    def test_saved_slogan_appears_below_the_school_name_and_can_be_cleared(self):
+        first = self.post(action='profile', version='0', name='Fictional School', slogan='Learn & grow')
+        self.assertEqual(first.status_code, 302)
+        for path in ('/workspace/dashboard', '/records/student', '/workspace/examination/awards'):
+            page = self.c.get(path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b'Fictional School</span><span class="school-header-slogan" dir="auto">Learn &amp; grow</span>', page.data)
+        cleared = self.post(action='profile', version='1', name='Fictional School', slogan='')
+        self.assertEqual(cleared.status_code, 302)
+        self.assertNotIn(b'class="school-header-slogan"', self.c.get('/workspace/dashboard').data)
+
     def test_approval_cannot_bypass_disabled_class_map(self):
         self.mapping();self.c.post('/records/student/new',data=self.student(status='Waiting'));sid=Student.query.one().id
         self.mapping(version='1',active='')

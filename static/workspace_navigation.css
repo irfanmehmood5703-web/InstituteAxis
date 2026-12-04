@@ -33,6 +33,15 @@
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
+  .app-header .school-header-slogan {
+    display: block;
+    margin-top: 3px;
+    color: #def3e6;
+    font-size: clamp(.84rem, 1.4vw, 1.08rem);
+    font-weight: 550;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
   .app-header .brand-account {
     grid-area: account;
     justify-self: end;
