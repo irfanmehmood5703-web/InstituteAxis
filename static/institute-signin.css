@@ -1,94 +1,67 @@
 .institute-signin {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  background:
-    radial-gradient(ellipse at 82% 28%, #e3f0e6, transparent 58%),
-    #f8f9f3;
+  background: radial-gradient(ellipse at 82% 22%, #e3f0e6, transparent 60%), #f8f9f3;
   color: #102e28;
 }
 
-.institute-signin .public-main {
-  display: grid;
-  align-items: start;
+.institute-signin .public-header,
+.institute-signin .public-footer,
+.institute-signin .signin-features {
+  width: min(1050px, calc(100% - 32px));
+  box-sizing: border-box;
+  margin-inline: auto;
 }
 
 .institute-signin .public-header {
-  width: min(1050px, calc(100% - 32px));
-  box-sizing: border-box;
-  margin: 0 auto;
-  padding: 15px 0;
-  gap: 12px;
+  margin-block: 0;
+  padding: 14px 0;
 }
 
 .institute-signin .public-footer {
-  width: min(1050px, calc(100% - 32px));
-  box-sizing: border-box;
-  margin: 0 auto;
+  margin-block: 24px 0;
   padding: 14px 0;
   text-align: center;
 }
 
 .institute-signin .auth-layout {
-  width: min(1050px, calc(100% - 64px));
-  grid-template-columns: minmax(0, 1fr) minmax(0, .92fr);
-  align-items: stretch;
-  gap: 0;
-  margin: clamp(8px, 2vw, 24px) auto;
+  display: block;
+  width: min(620px, calc(100% - 32px));
+  box-sizing: border-box;
+  margin: 8px auto clamp(22px, 4vw, 34px);
   padding: 0;
-  overflow: hidden;
-  border: 1px solid #d4e3d9;
-  border-radius: 22px;
-  background: #fff;
-  box-shadow: 0 21px 55px #21473618;
 }
-
-.institute-signin .auth-intro {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: clamp(26px, 5vw, 68px);
-  color: #fff;
-  background:
-    radial-gradient(ellipse at 105% 0%, #286957, transparent 68%),
-    #133c33;
-}
-
-.institute-signin .signin-label {
-  margin: 0 0 17px;
-  color: #cbe8d4;
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: .13em;
-  text-transform: uppercase;
-}
-
-.institute-signin .auth-intro h1 {
-  margin-bottom: 16px;
-  font-size: clamp(37px, 5vw, 63px);
-  line-height: 1.03;
-  letter-spacing: -.055em;
-}
-
-.institute-signin .auth-intro h1 em { color: #d6eec7; font-family: Georgia, "Times New Roman", serif; font-weight: 400; }
-.institute-signin .auth-intro p:not(.signin-label) { color: #d6e8df; font-size: 16px; margin-bottom: 23px; }
-.institute-signin .auth-intro > a { align-self: start; color: #e1f3d8; font-weight: 700; }
 
 .institute-signin .auth-card {
-  align-self: center;
-  min-width: 0;
-  border: 0;
-  border-radius: 0;
-  padding: clamp(24px, 4vw, 54px);
-  box-shadow: none;
+  padding: clamp(16px, 4vw, 30px);
+  border: 1px solid #d4e3d9;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 32px #21473613;
 }
-.institute-signin .auth-card h2 { font-size: clamp(24px, 3.1vw, 35px); line-height: 1.13; overflow-wrap: anywhere; }
+
+.signin-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.institute-signin .signin-heading-row h1 {
+  margin: 0;
+  font-size: clamp(22px, 3.3vw, 34px);
+  line-height: 1.17;
+  letter-spacing: -.03em;
+}
+
+.signin-heading-row .context-help { margin: 0; }
+.signin-heading-row:has(details[open]) .context-help { flex-basis: 100%; }
 .institute-signin .auth-card p { color: #48665b; }
-.institute-signin .auth-card form { margin-block: 20px; gap: 8px; }
-.institute-signin .auth-card label[for="password"] { margin-top: 5px; }
-.institute-signin .auth-card input:not([type="checkbox"]) { min-height: 47px; }
-.institute-signin .auth-card form > button { min-height: 47px; margin-top: 8px; font-size: 14px; }
-.institute-signin .auth-card .signin-options { display: flex; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-block: 5px; font-size: 12px; }
+.institute-signin .auth-card .signin-school-name { margin: 0; color: #173c2e; font-weight: 700; font-size: 1.15rem; }
+.institute-signin .auth-card form { margin-block: 12px 0; gap: 8px; }
+.institute-signin .auth-card input:not([type="checkbox"]) { min-height: 46px; font-size: 16px; }
+.institute-signin .auth-card form > button { min-height: 46px; margin-top: 4px; font-size: 15px; }
+.institute-signin .auth-card .signin-options { display: flex; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-block: 5px; font-size: 13px; }
 .institute-signin .signin-options label { display: inline-flex; align-items: center; gap: 6px; }
 .institute-signin .signin-options input { margin: 0; }
 
@@ -96,77 +69,68 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 0 15px;
-  margin: 0 0 18px;
+  padding: 0 0 10px;
+  margin: 0 0 12px;
   list-style: none;
   border-bottom: 1px solid #e0e9e1;
 }
+
 .institute-signin .signin-steps li {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 5px 9px;
+  padding: 5px 8px;
   color: #486358;
-  font-size: 12px;
-  font-weight: 700;
-}
-.institute-signin .signin-steps li[aria-current="step"] { background: #e8f3e9; color: #174736; border-radius: 6px; }
-.institute-signin .signin-steps span { font-variant-numeric: tabular-nums; }
-
-@media (max-width: 720px) {
-  .institute-signin .auth-layout { width: calc(100% - 32px); grid-template-columns: minmax(0, 1fr); max-width: 500px; }
-  .institute-signin .auth-intro { padding: 18px 22px; }
-  .institute-signin .auth-intro h1 { font-size: clamp(28px, 8vw, 37px); margin-bottom: 9px; }
-  .institute-signin .auth-intro h1 br { display: none; }
-  .institute-signin .auth-card { padding: 18px 22px; }
-  .institute-signin .auth-intro p:not(.signin-label) { margin-bottom: 12px; }
-  .institute-signin .signin-label { margin-bottom: 9px; }
+  font-size: 13px;
+  font-weight: 650;
 }
 
-/* A phone in desktop-site mode can report a wider layout viewport while held upright. */
-@media (orientation: portrait) and (max-width: 1100px) {
-  .institute-signin .public-main {
-    flex: 1 0 auto;
-    align-items: stretch;
-  }
+.institute-signin .signin-steps li[aria-current="step"] {
+  background: #e8f3e9;
+  color: #174736;
+  border-radius: 6px;
+}
 
-  .institute-signin .public-header,
-  .institute-signin .public-footer {
-    width: min(720px, calc(100% - 32px));
-  }
+.signin-features h2 {
+  margin: 0 0 12px;
+  font-size: clamp(21px, 3vw, 29px);
+  letter-spacing: -.025em;
+}
 
-  .institute-signin .auth-layout {
-    width: min(720px, calc(100% - 32px));
-    max-width: none;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(min-content, .75fr) minmax(min-content, 1.25fr);
-    margin: 6px auto 14px;
-  }
+.signin-features ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
 
-  .institute-signin .auth-intro,
-  .institute-signin .auth-card {
-    padding: clamp(20px, 6vw, 58px);
-  }
+.signin-features li {
+  padding: 13px 15px;
+  border: 1px solid #d7e3da;
+  border-radius: 12px;
+  background: #fcfefb;
+}
 
-  .institute-signin .auth-intro h1 {
-    font-size: clamp(32px, 6.4vw, 59px);
-    margin-bottom: 12px;
-  }
+.signin-features h3 {
+  margin: 0 0 4px;
+  color: #174736;
+  font-size: 1rem;
+}
 
-  .institute-signin .auth-intro h1 br { display: none; }
-  .institute-signin .auth-intro p:not(.signin-label) { margin-bottom: 14px; }
+.signin-features p {
+  margin: 0;
+  color: #435f54;
+  font-size: .92rem;
+  line-height: 1.4;
+}
 
-  .institute-signin .auth-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-self: stretch;
-  }
-
-  .institute-signin .auth-card h2 { font-size: clamp(25px, 4.6vw, 42px); }
+@media (orientation: portrait) and (min-width: 760px) and (max-width: 1100px) {
+  .signin-features ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signin-features li { padding: 18px; }
+  .signin-features h3 { font-size: 19px; }
+  .signin-features p { font-size: 17px; }
   .institute-signin .auth-card input:not([type="checkbox"]),
-  .institute-signin .auth-card form > button {
-    min-height: clamp(48px, 7vw, 64px);
-    font-size: clamp(16px, 2.4vw, 20px);
-  }
+  .institute-signin .auth-card form > button { min-height: 52px; font-size: 18px; }
 }

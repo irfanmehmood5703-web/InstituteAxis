@@ -14,32 +14,34 @@
   {% include 'teacher_auth_form.html' %}
 {% else %}
 <div class="auth-layout">
+  {% if app_school_brand %}
   <section class="auth-intro">
-    {% if app_school_brand %}
       {% if app_school_brand.has_logo %}<img src="{{ url_for('mobile_clients.school_logo',scope=app_school_brand.scope) }}" alt="{{ app_school_brand.name }} logo" width="110" height="110" style="object-fit:contain;background:#fff;border-radius:18px;padding:8px;margin-bottom:18px">{% endif %}
       <p class="eyebrow">{{ app_school_brand.kind|title }} App · {{ app_school_brand.code }}</p>
       <h1>{{ app_school_brand.name }}</h1>
       <p>Sign in with your school account.</p>
-    {% else %}
-      <p class="signin-label">Institute workspace</p>
-      <h1>Sign in to <br><em>your institute.</em></h1>
-      <p>Use the Institute Code and account details provided by your institute.</p>
-      <a href="{{ url_for('home') }}">← Back to InstituteAxis</a>
-    {% endif %}
   </section>
+  {% endif %}
   <section class="auth-card" aria-labelledby="signin-heading">
+    {% if not app_school_brand %}
+      <div class="signin-heading-row">
+        <h1 id="signin-heading">{{ 'Password help' if step == 'forgot' else 'Sign in to your institute' }}</h1>
+        {% include "page_help.html" %}
+      </div>
+    {% else %}
+      {% include "page_help.html" %}
+    {% endif %}
     {% if not app_school_brand and step in ('institute', 'login') %}
       <ol class="signin-steps" aria-label="Sign-in steps">
         <li{% if step == 'institute' %} aria-current="step"{% endif %}><span>1</span> Institute</li>
         <li{% if step == 'login' %} aria-current="step"{% endif %}><span>2</span> Username &amp; password</li>
       </ol>
     {% endif %}
-    {% include "page_help.html" %}
     {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
     {% if step == 'institute' %}
       {% if app_school_brand %}<p class="eyebrow">Step 1 of 2 · Find your institute</p>{% endif %}
-      <h2 id="signin-heading">{{ 'Welcome back' if app_school_brand else 'Find your institute' }}</h2>
-      <p>Enter your Institute Code, then sign in with your school account.</p>
+      {% if app_school_brand %}<h2 id="signin-heading">Welcome back</h2>{% endif %}
+      <p>Enter your Institute Code to continue.</p>
       <form method="post"{% if start_url %} data-check-signin{% endif %}>
         <input type="hidden" name="_csrf" value="{{ record_csrf }}">
         <label for="code">Institute Code</label>
@@ -48,7 +50,8 @@
       </form>
     {% elif step == 'login' %}
       {% if app_school_brand %}<p class="eyebrow">School account</p>{% endif %}
-      <h2 id="signin-heading">{{ school.name }}</h2>
+      {% if app_school_brand %}<h2 id="signin-heading">{{ school.name }}</h2>
+      {% else %}<p class="signin-school-name">{{ school.name }}</p>{% endif %}
       <p class="institute-chip">Institute Code: {{ school.code }}</p>
       <form method="post"{% if start_url %} data-check-signin{% endif %}>
         <input type="hidden" name="_csrf" value="{{ record_csrf }}">
@@ -67,13 +70,32 @@
       {% if not app_school_brand %}<a href="{{ url_for('identity.institute') }}">Use a different Institute Code</a>{% endif %}
       <small>Owner and authorised staff accounts can sign in through the website or Android portal clients.</small>
     {% else %}
-      <h2 id="signin-heading">Password help</h2>
+      {% if app_school_brand %}<h2 id="signin-heading">Password help</h2>{% endif %}
       <p>Contact your InstituteAxis administrator to recover your owner account. Your password cannot be viewed or emailed back.</p>
       <p>Email reset delivery is not connected in this test release. An authorised server operator can reset your password after verifying your identity.</p>
       <a class="button" href="{{ url_for('identity.login') }}">Back to sign in</a>
     {% endif %}
   </section>
 </div>
+{% if not app_school_brand and step in ('institute', 'login') %}
+  <section class="signin-features" aria-labelledby="signin-features-heading">
+    <h2 id="signin-features-heading">More tools for running your school</h2>
+    <ul>
+      {% for name, description in [
+        ('Guided school setup', 'Set up campuses, class offerings, academic sessions and fee schedules with a step-by-step checklist.'),
+        ('Student Migration Center', 'Import student records, unpaid balances and payment history from spreadsheets. Review each batch before applying it.'),
+        ('Student 360', 'Open one student profile to review family details, attendance and fee records.'),
+        ('Student Follow-up Center', 'Find repeated absences, record parent calls and keep track of the next follow-up.'),
+        ('Substitute teacher cover', 'See timetable periods that need cover and assign an available substitute teacher.'),
+        ('Ask for a report', 'Ask a school report question in Urdu or English and open the detailed report from the answer.'),
+        ('Purchase and advance requests', 'Review requisitions, approvals, advances, bills and returns in one workflow.'),
+        ('Users and privileges', 'Set staff access by role and campus, and review account activity.')
+      ] %}
+      <li><h3>{{ name }}</h3><p>{{ description }}</p></li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
 {% endif %}
 {% if step == 'login' %}
   <script src="{{ asset_url('password-visibility.js') }}" defer></script>
