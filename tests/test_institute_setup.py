@@ -324,6 +324,24 @@ class InstituteSetupTests(unittest.TestCase):
         db.session.add(Profile(id=1,data=dict(name='Fictional ready school',current_session='2026-27',year_start='2026-04-01',year_end='2027-03-31',ui_mode='light')))
         db.session.add(Campus(name='Campus A',active=True));db.session.add(Map(campus='Campus A',class_name='Class A',active=True,data=dict(sections=['A'],groups=['General'],fee_plans=['Plan A'],academic_session='2026-27')))
         db.session.add(Head(key='Tuition Fee',label='Tuition Fee',timing='monthly',months=[],custom=False));db.session.add(Schedule(name='Plan A',campus='Campus A',class_name='Class A',description='',due_day=10,lines=[dict(key='Tuition Fee',amount=100000)]));db.session.commit()
+    def test_guided_setup_moves_from_school_details_to_campus_and_academic_year(self):
+        path='/workspace/core/institute'
+        home=self.c.get(path).data
+        self.assertIn(b'href="#school-profile" aria-current="step"',home)
+        self.assertIn(b'Get Help',home)
+        self.assertEqual(self.post(action='profile',version='0',name='Fictional onboarding school').status_code,302)
+        self.assertIn(b'href="#campuses" aria-current="step"',self.c.get(path).data)
+        self.assertEqual(self.post(action='campus',version='0',campus='Campus A',active='1').status_code,302)
+        self.assertIn(b'href="#academic-year" aria-current="step"',self.c.get(path).data)
+
+    def test_catalog_save_keeps_return_link_to_guided_setup(self):
+        response=self.c.post('/records/settings?category=class_name&setup=1',
+                             data=dict(_csrf=self.csrf,category='class_name',value='Fictional new class'),
+                             follow_redirects=True)
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b'/workspace/core/institute#option-catalog',response.data)
+        self.assertIn(b'Fictional new class',response.data)
+
     def test_setup_readiness_checks_actual_saved_data_without_writes(self):
         page=self.c.get('/workspace/core/institute');self.assertIn(b'Needs attention',page.data);self.assertEqual(self.models['profile'].query.count(),0)
         self.assertEqual(self.post(action='complete_setup',version='0',setup_review_token=self.setup_token(page)).status_code,422)

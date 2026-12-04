@@ -49,7 +49,7 @@
   </div>
 </header>
 <main id="main-content" class="parent-main">
-  {% include "action_feedback.html" %}
+  {% include "action_feedback.html" %}{% include "page_help.html" %}
   {% if parent_warn %}<p class="notice">Fees are pending. Contact the school office for help.</p>{% endif %}
   {% if pview!='home' %}
     {% if parent_family and parent_selected %}

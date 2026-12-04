@@ -210,6 +210,8 @@ configure_general_portal(app)
 
 from how_to import configure_how_to
 configure_how_to(app)
+from page_help import configure_page_help
+configure_page_help(app)
 from messaging import configure_messaging
 configure_messaging(app,db,Student,Employee)
 from support_desk import configure_support

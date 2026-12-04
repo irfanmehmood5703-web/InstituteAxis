@@ -11,6 +11,13 @@
   </div>
   <time datetime="{{dashboard_date.isoformat()}}"><span>{{dashboard_date.strftime('%A')}}</span>{{dashboard_date.strftime('%d %B %Y').lstrip('0')}}</time>
 </header>
+{% if school_identity and school_identity.scope and not school_identity.demo and session.get('owner_id') and not session.get('staff_id') and not school_profile.get('current_session') and not school_profile.get('setup_activated_at') %}
+<section class="form-card">
+  <h2>Set up your school</h2>
+  <p>Save your school details, add campuses, and set up admissions and fees before entering students.</p>
+  <a class="button" href="{{url_for('institute_setup.index')}}">Start guided setup</a>
+</section>
+{% endif %}
 {% if uncovered_periods is not none %}
 <p><a class="button secondary" href="{{url_for('class_cover.index')}}">Uncovered Periods Today · {{uncovered_periods}}</a></p>
 {% endif %}

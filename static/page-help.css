@@ -1,0 +1,14 @@
+.context-help { display: flex; justify-content: flex-end; margin: 0 0 .75rem; color: #162e27; text-align: start; font-size: .92rem; }
+.context-help details { max-width: 100%; }
+.context-help summary { display: flex; align-items: center; gap: .45rem; width: fit-content; margin-inline-start: auto; padding: .45rem .7rem; border: 1px solid #bed5ca; border-radius: 8px; background: #edf6f1; color: #16523c; cursor: pointer; font-weight: 650; }
+.context-help summary::-webkit-details-marker { display: none; }
+.context-help summary::marker { content: ''; }
+.context-help summary:focus-visible { outline: 2px solid #176b4a; outline-offset: 3px; }
+.context-help-mark { display: grid; place-items: center; width: 1.1rem; height: 1.1rem; border: 1px solid currentColor; border-radius: 50%; font-size: .8rem; }
+.context-help-body { margin-top: .45rem; width: min(100%, 38rem); box-sizing: border-box; padding: .9rem 1rem; background: #f6faf8; border: 1px solid #c7dbd0; border-radius: 10px; }
+.context-help-body h2 { font-size: 1.05rem; margin: 0 0 .4rem; color: #163b2d; }
+.context-help-body p { margin: .4rem 0; line-height: 1.5; }
+.context-help-body ol { margin: .5rem 0; padding-inline-start: 1.3rem; line-height: 1.5; }
+.context-help-body li + li { margin-top: .35rem; }
+.context-help-body a { color: #15583e; }
+@media print { .context-help { display: none !important; } }

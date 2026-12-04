@@ -8,6 +8,21 @@ const assert=(yes,message)=>{if(!yes)throw Error(message);};
  try{
   for(const width of [390,1440]){
    const page=await browser.newPage({viewport:{width,height:width===390?844:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(url);
+   const setupOrder=['school-profile','campuses','option-catalog','academic-year','class-map','fee-setup','setup-readiness'];
+   const actualOrder=await page.locator('.setup-steps a').evaluateAll(links=>links.map(link=>link.hash.slice(1)));
+   assert(actualOrder.join(',')===setupOrder.join(','),'Guided setup steps are out of order');
+   const setupHelp=page.locator('.context-help details');
+   assert(!await setupHelp.evaluate(node=>node.open),'Get Help should start collapsed');
+   await setupHelp.locator('summary').press('Enter');
+   assert((await setupHelp.locator('ol').textContent()).includes('Map the classes'),'Missing page-specific setup help');
+   await page.locator('#option-catalog').getByRole('link',{name:/Classes/}).click();
+   assert((await page.locator('.context-help').textContent()).includes('Choose the category'),'Missing catalog guidance');
+   await page.getByRole('link',{name:'Back to guided setup'}).click();
+   await page.waitForURL('**/institute#option-catalog');
+   await page.goto(base+'/workspace/fees/challans');
+   assert((await page.locator('.context-help').textContent()).includes('Fee')||
+     (await page.locator('.context-help').textContent()).includes('bill'),'Missing fee guidance');
    await page.goto(url+'#class-map');assert(!await page.locator('#class-map form').evaluate(el=>el.checkValidity()),'Unused class editor should be empty and invalid');
    // Reproduce the old response without a fragment: a successful POST lands
    // back at the URL's stale class-map anchor, hiding the saved completion.

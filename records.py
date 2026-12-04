@@ -812,7 +812,8 @@ def configure_records(app, db, Student, Employee):
                     app.extensions['school_settings_helpers']['register_catalog_subject'](value)
                 db.session.commit()
                 flash("Record option added.", "success")
-                return redirect(url_for("records.settings",category=category,**({"class_name":class_name} if class_name else {})))
+                return redirect(url_for("records.settings", category=category,
+                    class_name=class_name or None, setup='1' if request.args.get('setup')=='1' else None))
         return render_template("record_settings.html", title="Record Settings", categories=CATEGORIES,
             choices=setup_choices(), errors=errors,selected_category=selected_category,selected_class=selected_class,
             saved_sessions={r.value:r for r in RecordSettings.query.filter_by(category="academic_session",class_name="").all()},

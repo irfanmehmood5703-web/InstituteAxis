@@ -377,12 +377,12 @@ GUIDES['salary-approvals'] = guide('Review and decide saved salary plans.',
 
 # Exact current Configuration menu, with route parameters instead of copied URLs.
 SETTINGS = [
-    ('setup-institute', 'Institute Setup', 'institute_setup.index', {},
+    ('setup-institute', 'School & Campuses Settings', 'institute_setup.index', {},
      'Set school identity, campuses, catalogues and campus/class mappings.',
-     ['Enter the school name, branding and academic-year/session details.',
-      'Configure campuses, classes, sections, groups and fee-plan names.',
+     ['Save the school identity and add at least one active campus.',
+      'Add classes, sections, groups, sessions and fee-plan names. Then save the current session and academic year dates.',
       'Map the appropriate classes, sections, groups, session and fee plans to each campus.',
-      'Configure fee heads/schedules and review the setup checklist before completing setup.'],
+      'Configure fee heads and each campus/class fee schedule. Review the checklist and complete setup before importing students.'],
      'A catalogue name alone does not create its campus mapping or fee schedule.'),
     ('setup-exam', 'Exam Settings', 'school_settings.index', {'module':'exam'},
      'Configure the examination catalogue, grading and branding.',

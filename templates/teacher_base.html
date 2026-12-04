@@ -53,7 +53,7 @@
   </div>
 </header>
 <main id="main-content" class="parent-main teacher-main">
-  {% include "action_feedback.html" %}
+  {% include "action_feedback.html" %}{% include "page_help.html" %}
   {% if cohort is defined %}
     <div class="class-context">
       <a href="{{url_for('teacher_app.classes')}}">{{icon('back')}} My classes</a>

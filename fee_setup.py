@@ -156,7 +156,7 @@ def configure_fee_setup(app,db,Student):
                 row.label=display;row.timing=timing;row.months=chosen if timing=='months' else []
                 audit('Save fee head',key=key,label=display,timing=timing,months=row.months,before=before)
             else:raise ValueError('Choose Save or Delete.')
-            commit();return redirect(url_for('fee_setup.head_settings'))
+            commit();return redirect(url_for('fee_setup.head_settings',setup='1' if request.args.get('setup')=='1' else None))
         edit=request.args.get('edit','');selected=next((h for h in heads() if h['key']==edit),None)
         return render_template('fee_heads.html',title='Fee heads & billing timing',heads=heads(),selected=selected,timings=TIMINGS,month_names=calendar.month_name)
 
@@ -288,7 +288,7 @@ def configure_fee_setup(app,db,Student):
             commit()
             if action=='delete':flash('Fee Schedule Deleted Successfully.','success')
             else:flash('Fee Schedule Saved Successfully.','success')
-            return redirect(url_for('fee_setup.schedules'))
+            return redirect(url_for('fee_setup.schedules',setup='1' if request.args.get('setup')=='1' else None))
         previous={}
         for w in W.query.filter_by(kind='fee-plans',status='Active').order_by(W.id).all():previous.setdefault((w.data.get('name',''),w.data.get('campus',''),w.data.get('class_name','')),w)
         defaults={};source={x['key']:x for x in row.lines} if row else {}

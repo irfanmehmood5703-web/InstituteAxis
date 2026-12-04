@@ -1,0 +1,16 @@
+{% if page_help is defined %}
+<link rel="stylesheet" href="{{asset_url('page-help.css')}}">
+<div class="context-help">
+  <details>
+    <summary><span class="context-help-mark" aria-hidden="true">?</span> Get Help</summary>
+    <div class="context-help-body">
+      <h2>Help for this page</h2>
+      <p>{{page_help.summary}}</p>
+      <ol>{% for step in page_help.steps %}<li>{{step}}</li>{% endfor %}</ol>
+      {% if page_help.note %}<p>{{page_help.note}}</p>{% endif %}
+      {% if page_help.article %}<a href="{{url_for('how_to.article',slug=page_help.article.slug)}}">Open the {{page_help.article.title}} guide</a>
+      {% elif page_help.workspace %}<a href="{{url_for('how_to.index')}}">Browse Help Center</a>{% endif %}
+    </div>
+  </details>
+</div>
+{% endif %}
