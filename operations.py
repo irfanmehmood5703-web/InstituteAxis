@@ -517,6 +517,7 @@ def configure_operations(app, db, Student, Employee):
             flash('Admission inquiry updated.','success')
             return redirect(url_for('ops.register',kind='queries'))
         if request.method=='POST' and not (kind=='auto-reminders' and request.form.get('action')=='preview_reminders'):
+            if kind in ('advances','security'):app.extensions['admission_capacity']['lock']()
             action=request.form.get('action','save')
             if action in ('approve','reject','delete'):
                 if kind not in ('increments','advances','leave-approvals','lecture-register'): raise ValueError('This record type does not use approval actions.')
@@ -529,6 +530,11 @@ def configure_operations(app, db, Student, Employee):
                     used={row['id'] for salary in Salary.query.all() for row in salary.detail.get('manual_increments',[])}
                     if any(x.id in used for x in rows):raise ValueError('A selected increment is already captured in a salary. Its saved source cannot be cancelled.')
                 for x in rows:
+                    if kind=='advances':
+                        if action in ('reject','delete') and x.data.get('staff_finance_posting'):raise ValueError('A disbursed advance cannot be rejected or deleted. Its ledger entry must be reconciled first.')
+                        if action=='approve' and x.data.get('staff_payment_account') and not x.data.get('staff_finance_posting'):
+                            if x.status!='Pending':raise ValueError('Only pending advances can be disbursed.')
+                            post_staff_money(x)
                     if x.status=='Paid': raise ValueError('Paid records cannot be changed.')
                     x.status={'approve':'Approved','reject':'Rejected','delete':'Voided'}[action]
                 if kind=='leave-approvals' and action=='approve':
@@ -579,6 +585,18 @@ def configure_operations(app, db, Student, Employee):
                         if db.session.get(Workflow,previous.workflow_id).data!=data:raise ValueError('This increment submission was already used with different details. Reload the form.')
                         flash('This increment was already saved. No duplicate was created.','success')
                         return redirect(url_for('ops.register',kind=kind))
+                if kind in ('advances','security'):
+                    staff_finance_owner()
+                    data['staff_payment_account']=staff_cash_account(request.form.get('staff_payment_account')).id
+                    if day(data['date'])>school_today():raise ValueError('Staff payment date cannot be in the future.')
+                    token=request.form.get('staff_money_token','')
+                    if not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',token):raise ValueError('Reload the staff payment form before saving.')
+                    payload=hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
+                    prior=next((x for x in Workflow.query.filter_by(kind=kind).all() if x.data.get('staff_money_token')==token),None)
+                    if prior:
+                        if prior.data.get('staff_money_digest')!=payload:raise ValueError('This form was already used for different payment details. Reload.')
+                        flash('This staff record was already saved. No duplicate payment created.','info');return redirect(url_for('ops.register',kind=kind))
+                    data.update(staff_money_token=token,staff_money_digest=payload)
                 if kind=='security':
                     Employee.query.filter_by(id=int(data['employee_id'])).with_for_update().one()
                     balance=security_balance(data['employee_id'])
@@ -592,6 +610,7 @@ def configure_operations(app, db, Student, Employee):
                     state='Approved' if data.get('approve') else 'Pending'
                     if not int(data['lectures']): raise ValueError('Lectures must be positive.')
                 obj=Workflow(kind=kind,data=data,status=state);db.session.add(obj)
+                if kind=='security':post_staff_money(obj)
                 if kind=='queries':
                     data.update(query_extras())
                     data['query_date']=school_today().isoformat()
@@ -751,7 +770,7 @@ def configure_operations(app, db, Student, Employee):
                 allowed=int(d['allowed'])
                 leave_balances[row.id]=dict(allowed=allowed,used=used,remaining=max(0,allowed-used),excess=max(0,used-allowed),unknown=unknown)
             commit()
-        return render('register.html',leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        return render('register.html',staff_payment_assets=salary_payment_accounts()[0] if kind in ('advances','security') else [],staff_money_token=secrets.token_urlsafe(24),leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():
@@ -2226,7 +2245,7 @@ def configure_operations(app, db, Student, Employee):
         account=Account(code=code,name='Salaries',group_id=group.id,inactive=False,**stamp);db.session.add(account);db.session.flush()
         return account
 
-    def salary_cash_journal(s,posted_day,campus,kind,lines):
+    def salary_cash_journal(s,posted_day,campus,kind,lines,memo=None):
         H=app.extensions['ledger_helpers'];L=app.extensions['ledger_models'];Period=app.extensions['finance_models']['period']
         periods=Period.query.filter(Period.begin<=posted_day,Period.end>=posted_day).all()
         if len(periods)!=1 or periods[0].closed:raise ValueError('Salary payment needs an open Accounting Period for the payment date.')
@@ -2237,11 +2256,81 @@ def configure_operations(app, db, Student, Employee):
         who,key=H['actor']();token=secrets.token_urlsafe(32)
         j=L['journal'](token=token,fingerprint=hashlib.sha256(token.encode()).hexdigest(),day=posted_day,campus=campus,kind=kind,period_id=periods[0].id,actor=who,actor_key=key)
         db.session.add(j);db.session.flush()
-        memo='Salary #'+str(s.id)+' / '+s.month+' (net cash payment)'
+        memo=memo or ('Salary #'+str(s.id)+' / '+s.month+' (payroll payment)')
         db.session.add(L['note'](journal_id=j.id,narration=memo))
         for aid,dr,cr,snap in lines:
             db.session.add(L['line'](journal_id=j.id,account_id=aid,debit=dr,credit=cr,memo=memo,snapshot=snap))
         return j.id
+
+    def staff_finance_account(name,cls,group_name,low,high):
+        F=app.extensions['finance_models'];Account=F['account'];Group=F['group']
+        group=Group.query.filter(db.func.lower(Group.name)==group_name.lower()).first()
+        who,_=app.extensions['ledger_helpers']['actor']()
+        now=datetime.now(timezone.utc)
+        stamp=dict(created_at=now,updated_at=now,created_by=who,updated_by=who)
+        if not group:
+            group=Group(name=group_name,account_class=cls,active=True,**stamp);db.session.add(group);db.session.flush()
+        if not group.active or group.account_class!=cls:raise ValueError('Review Finance group '+group_name+'.')
+        account=Account.query.filter(db.func.lower(Account.name)==name.lower()).first()
+        if account:
+            if account.inactive or account.group_id!=group.id:raise ValueError('Review Finance account '+name+'.')
+            return account
+        used={n for n, in db.session.query(Account.code).all()}
+        code=next((n for n in range(low,high+1) if n not in used),None)
+        if code is None:raise ValueError('No account code is available for '+name+'.')
+        account=Account(code=code,name=name,group_id=group.id,inactive=False,**stamp);db.session.add(account);db.session.flush()
+        return account
+
+    def staff_advance_account():
+        return staff_finance_account('Payroll Advances Receivable','Assets','Current Assets',1000,1999)
+
+    def staff_security_account():
+        return staff_finance_account('Staff Security Payable','Liabilities','Current Liabilities',2100,2999)
+
+    def staff_cash_account(raw):
+        asset=next((a for a in salary_payment_accounts()[0] if str(a.id)==str(raw)),None)
+        if not asset:raise ValueError('Choose an active Cash or Bank account from Finance.')
+        return asset
+
+    def staff_finance_owner():
+        if getattr(g,'staff_principal',None) is not None:abort(403,'Staff financial postings require institute owner access.')
+
+    def staff_linked_security_balance(eid):
+        total=0
+        for row in Workflow.query.filter_by(kind='security').all():
+            v=row.data or {}
+            if str(v.get('employee_id'))==str(eid) and v.get('staff_finance_posting') and row.status!='Voided':
+                total+=(1 if v['type']=='Deposit' else -1)*money(v['amount'])
+        for salary in Salary.query.filter_by(employee_id=int(eid)).all():
+            if salary.paid_date:
+                link=(salary.detail or {}).get('salary_cash_posting') or {}
+                total+=link.get('security_deposit',0)-link.get('security_return',0)
+        return total
+
+    def post_staff_money(row):
+        staff_finance_owner()
+        v=dict(row.data)
+        if v.get('staff_finance_posting'):return
+        asset=staff_cash_account(v.get('staff_payment_account'))
+        posted_day=day(v['date'])
+        if posted_day>school_today():raise ValueError('Staff payment date cannot be in the future.')
+        eid=int(v['employee_id'])
+        campus=details(db.session.get(Employee,eid),'employee').get('campus','')
+        n=money(v['amount']);H=app.extensions['ledger_helpers']
+        if n<=0:raise ValueError('Enter a positive payment amount.')
+        def line(a,d,c):return (a.id,d,c,H['snapshot'](a))
+        if row.kind=='advances':
+            account=staff_advance_account();lines=[line(account,n,0),line(asset,0,n)];kind='staff_advance'
+        elif v['type']=='Deposit':
+            account=staff_security_account();lines=[line(asset,n,0),line(account,0,n)];kind='staff_security'
+        else:
+            if n>staff_linked_security_balance(eid):raise ValueError('This refund includes historical security not linked to Finance. Reconcile the old balance before refunding; nothing was saved.')
+            account=staff_security_account();lines=[line(account,n,0),line(asset,0,n)];kind='staff_security'
+        db.session.flush()
+        jid=salary_cash_journal(row,posted_day,campus,kind,lines,memo='Staff '+row.kind+' #'+str(row.id)+' / '+str(eid))
+        v['staff_finance_posting']=dict(journal_id=jid,amount=n,account_id=account.id,campus=campus)
+        row.data=v
+        audit('Post staff financial transaction',workflow_id=row.id,journal_id=jid)
 
     def post_salary_cash(s):
         if s.paid_date: return
@@ -2254,9 +2343,37 @@ def configure_operations(app, db, Student, Employee):
         expense=salary_expense_account(request.form.get('debit','auto'))
         campus=details(db.session.get(Employee,s.employee_id),'employee').get('campus','')
         H=app.extensions['ledger_helpers'];jid=None
-        if s.net>0:
-            jid=salary_cash_journal(s,paid_day,campus,'salary_payment',[(expense.id,s.net,0,H['snapshot'](expense)),(asset.id,0,s.net,H['snapshot'](asset))])
-        s.detail={**s.detail,'salary_cash_posting':dict(journal_id=jid,campus=campus,amount=s.net)}
+        def line(a,d,c):return (a.id,d,c,H['snapshot'](a))
+        # Only recover advances whose original cash disbursement was posted here.
+        # Older unlinked sources retain their existing net-cash treatment.
+        linked_advance=0;legacy_advance=0
+        for raw,n in (s.detail.get('advances') or {}).items():
+            source=db.session.get(Workflow,int(raw))
+            if source and source.kind=='advances' and str(source.data.get('employee_id'))==str(s.employee_id) and source.data.get('staff_finance_posting'):
+                link=source.data['staff_finance_posting']
+                prior=sum(int((p.detail.get('advances') or {}).get(str(raw),0)) for p in Salary.query.filter_by(employee_id=s.employee_id).all() if p.id!=s.id and p.paid_date)
+                if prior+n>link['amount']:raise ValueError('Advance recovery exceeds its posted disbursement.')
+                linked_advance+=n
+            else:legacy_advance+=n
+        deposit,returned=salary_security(s)
+        available=staff_linked_security_balance(s.employee_id)
+        if available<0:raise ValueError('Review linked staff security balance.')
+        linked_return=min(returned,available+deposit)
+        legacy_return=returned-linked_return
+        expense_amount=s.net+linked_advance+deposit-linked_return
+        if expense_amount<0:raise ValueError('Review salary expense and security refund allocation.')
+        lines=[]
+        if expense_amount:lines.append(line(expense,expense_amount,0))
+        if s.net:lines.append(line(asset,0,s.net))
+        if linked_advance:lines.append(line(staff_advance_account(),0,linked_advance))
+        if deposit or linked_return:
+            security=staff_security_account()
+            if deposit:lines.append(line(security,0,deposit))
+            if linked_return:lines.append(line(security,linked_return,0))
+        journal_total=sum(x[1] for x in lines)
+        if lines:
+            jid=salary_cash_journal(s,paid_day,campus,'salary_payment',lines)
+        s.detail={**s.detail,'salary_cash_posting':dict(journal_id=jid,campus=campus,amount=s.net,journal_total=journal_total,advance_recovery=linked_advance,legacy_advance=legacy_advance,security_deposit=deposit,security_return=linked_return,legacy_security_return=legacy_return)}
         s.paid=s.net;s.paid_date=paid_day;s.credit=asset.name[:120];s.debit=expense.name[:120]
 
     def reverse_salary_cash(s):
@@ -2270,7 +2387,9 @@ def configure_operations(app, db, Student, Employee):
                 original=db.session.get(L['journal'],jid)
                 if not original or original.kind!='salary_payment' or original.campus!=link['campus']:raise ValueError('Salary ledger link requires review.')
                 old=L['line'].query.filter_by(journal_id=jid).order_by(L['line'].id).all()
-                if sum(x.debit for x in old)!=s.net or sum(x.credit for x in old)!=s.net:raise ValueError('Salary ledger amounts require review.')
+                expected=link.get('journal_total',s.net)
+                if sum(x.debit for x in old)!=expected or sum(x.credit for x in old)!=expected:raise ValueError('Salary ledger amounts require review.')
+                if staff_linked_security_balance(s.employee_id)-link.get('security_deposit',0)+link.get('security_return',0)<0:raise ValueError('Cannot reverse a security deposit already refunded through Finance.')
                 reversal=salary_cash_journal(s,school_today(),link['campus'],'salary_reversal',[(x.account_id,x.credit,x.debit,x.snapshot) for x in old])
                 audit('Reverse salary cash posting',salary_id=s.id,journal_id=jid,reversal_id=reversal)
             detail=dict(s.detail);detail.pop('salary_cash_posting',None);s.detail=detail
@@ -2350,7 +2469,7 @@ def configure_operations(app, db, Student, Employee):
                 audit('Salary '+action,ids=ids);commit()
                 if action in ('pay','send'):
                     if newly_paid:
-                        flash(f'Payment recorded successfully: {len(newly_paid)} salary record(s), PKR {amount_paid/100:,.2f}. Net cash expense posted to Finance where applicable.' + (f' {already_paid} already-paid record(s) skipped.' if already_paid else '') + (' Notification request queued.' if action=='send' else ''),'success')
+                        flash(f'Payment recorded successfully: {len(newly_paid)} salary record(s), PKR {amount_paid/100:,.2f}. Salary payment and linked recoveries posted to Finance where applicable.' + (f' {already_paid} already-paid record(s) skipped.' if already_paid else '') + (' Notification request queued.' if action=='send' else ''),'success')
                     else:flash('Selected salaries were already paid. No duplicate payment or expense was created.','info')
                 elif action=='unpay':flash(f'{reversed_count} salary payment(s) reversed. Linked cash expense entries reversed where applicable.','success' if reversed_count else 'info')
                 elif action=='delete':flash(f'{len(ids)} selected unpaid salary record(s) deleted.','success')
