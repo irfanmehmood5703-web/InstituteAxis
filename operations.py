@@ -1037,11 +1037,12 @@ def configure_operations(app, db, Student, Employee):
         if end: rows=[b for b in rows if b.month<=end]
         sid=request.args.get('student_id','');family=request.args.get('family','')
         if sid: rows=[b for b in rows if b.student_id==int(sid)]
-        if family: rows=[b for b in rows if details(db.session.get(Student,b.student_id)).get('family_no','Individual '+str(b.student_id))==family]
         summaries={}
         for b in rows:
             s=db.session.get(Student,b.student_id);d=details(s)
-            item=summaries.setdefault(s.id,dict(student=s,data=d,payable=0,paid=0,discount=0,remaining=0))
+            family_key=d.get('family_no') or f'Individual {s.id}'
+            if family and family_key!=family:continue
+            item=summaries.setdefault(s.id,dict(student=s,data=d,family_key=family_key,payable=0,paid=0,discount=0,remaining=0))
             for k in ('paid','discount','remaining'): item[k]+=getattr(b,k)
             item['payable']+=b.total
         view=request.args.get('view','payment-history');defaulters=request.args.get('defaulters') or 'defaulters' in view or view=='fee-reminder'
@@ -1051,7 +1052,7 @@ def configure_operations(app, db, Student, Employee):
         rows=[b for b in rows if b.student_id in summaries]
         families={}
         for item in summaries.values():
-            key=item['data'].get('family_no') or 'Individual '+str(item['student'].id)
+            key=item['family_key']
             group=families.setdefault(key,dict(students=[],payable=0,paid=0,discount=0,remaining=0))
             group['students'].append(item)
             for k in ('payable','paid','discount','remaining'): group[k]+=item[k]

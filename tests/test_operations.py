@@ -243,6 +243,17 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(self.post('/workspace/family-payment',number='F-TEST',paid_date='2026-10-01',account='Cash',token='family_token_abcdefghijkl',**{f'amount_{b.id}':'100'}).status_code,302)
         self.assertEqual(b.paid,10000)
 
+    def test_payment_history_statement_for_blank_family_number(self):
+        db.session.add(self.rm['student'](student_id=self.s.id,data={'family_no':''}))
+        self.bill()
+        family_key=f'Individual {self.s.id}'
+        grouped=self.client.get('/workspace/history',query_string={'family_view':'1'})
+        self.assertIn(f'Family {family_key}'.encode(),grouped.data)
+        statement=self.client.get('/workspace/history',query_string={'family':family_key,'detail':'1'})
+        self.assertEqual(statement.status_code,200)
+        self.assertIn(b'Test Pupil',statement.data)
+        self.assertIn(b'2026-09',statement.data)
+
 
     def test_sandwich_disabled_including_old_plan_flags(self):
         self.plan(sandwich_leave=True)
