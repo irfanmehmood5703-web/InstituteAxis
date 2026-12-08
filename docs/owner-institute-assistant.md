@@ -55,3 +55,8 @@ work at the same level as a model-enabled feature.
 The ordinary data catalogue does not imply new hardware, banking or delivery
 capabilities. Missing online provider or physical device results are not guessed,
 and this owner-only UI does not create public access to school records.
+### Release gate for a local language model
+
+Run `python scripts/qualify_owner_assistant.py --model /absolute/path/to/verified.gguf` on the intended host, with the optional private inference dependencies installed. This uses in-memory SQLite, a fictional set of questions and the built-in catalogue. It runs the real model with constrained JSON and checks the validated plans against expected periods and actions. It also measures memory and latency. The default ceilings are 512 MiB and 15 seconds; use a lower memory ceiling for a shared 512 MiB instance, so the web server and normal traffic still fit. Treat this as a smoke gate, not a statistical accuracy guarantee.
+
+Do not activate a candidate that fails the gate. A successful run is a prerequisite, not permission to activate it: also test different phrasing and scope restrictions on synthetic data, then test actual report links and the Owner App's Android entry point. Never send rows, customer credentials, report totals, or a raw database connection to the model. A local copy of openly licensed weights does not impose an inference subscription or expiration, but it still requires a capable computer running while the feature should be available.
