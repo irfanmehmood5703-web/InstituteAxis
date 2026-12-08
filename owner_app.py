@@ -82,6 +82,12 @@ REPORT_CATALOG = [
 ]
 REPORT_GROUPS = list(dict.fromkeys(group for _, group, _ in REPORT_CATALOG))
 APP_VERSION=4
+EXPENSE_PAYMENT_TERMS = (
+    'cash','bank','banking','card','cheque','check payment','by check','via check',
+    'online payment','online transfer','digital payment','easypaisa','easy paisa','jazzcash','jazz cash',
+    'naqad','naqd','naqdi','نقد','نقدا','نقدی','کیش','بینک','بنک','کارڈ','چیک سے','آن لائن ادائیگی',
+    'آن لائن ٹرانسفر','ایزی پیسہ','جاز کیش',
+)
 
 def configure_owner_app(app,db,Student,Employee):
     bp=Blueprint('owner_app',__name__,url_prefix='/owner-app')
@@ -275,8 +281,9 @@ def configure_owner_app(app,db,Student,Employee):
         from whatsapp_reports import SUMMARIES, WEB_REPORTS, prefers_urdu
         from owner_report_questions import GUIDE_MARKERS
         from owner_report_intents import (
-            ALIASES, BREAKDOWNS, CLASS_MARKERS, STATUS_WORDS, Intent, has, mentioned_class, mentioned_label, resolve_intent,
-            speech_is_roman_urdu, words, period_in, continuation, admission_count_topic,
+            ALIASES, BREAKDOWNS, CLASS_MARKERS, STATUS_WORDS, EXPENSE_TERMS, INCOME_TERMS,
+            FEE_TERMS, Intent, has, mentioned_class, mentioned_label, resolve_intent,
+            speech_is_roman_urdu, words, period_in, continuation, dataset_candidates,
             spoken_today_conflict, previous_topic_follow_up,
         )
         from owner_report_data import answer as data_answer
@@ -373,17 +380,20 @@ def configure_owner_app(app,db,Student,Employee):
             if not prefers_urdu(question) and has(words(question), ('present', 'absent', 'late')):
                 urdu = False
             question_words = words(question)
-            if (admission_count_topic(question_words) and len(clauses(question))==1
-                    and not has(question_words,GUIDE_MARKERS)):
-                key,summary='admissions-count',True
-            safe_multi=not has(question_words,('campus','کیمپس',*CLASS_MARKERS,
+            topics=dataset_candidates(question)
+            payment_scope=has(question_words,EXPENSE_PAYMENT_TERMS)
+            finance_payment_scope = payment_scope and (
+                key in ('expense-total','income-expense','fee-received')
+                or has(question_words,EXPENSE_TERMS+INCOME_TERMS+FEE_TERMS)
+            )
+            safe_multi=not finance_payment_scope and not has(question_words,('campus','کیمپس',*CLASS_MARKERS,
                          'section','سیکشن','account','اکاؤنٹ','only','صرف','cash','نقد'))
             actions=[]
             if key!='catalogue' and safe_multi:
                 actions=time_comparison(question,today=today) or compound(
                     app,question,today=today,selected_month=g.owner_start)
-            if (not actions and not key and safe_multi and len(clauses(question))==1
-                    and not semantic_dataset(question) and not spoken_report(question)):
+            if (not actions and not key and not topics and safe_multi and len(clauses(question))==1
+                    and not spoken_report(question)):
                 # Preserve curated help matches and known ambiguous report
                 # names while using the full library for new phrasing.
                 guide_query=has(question_words, GUIDE_MARKERS)
@@ -419,12 +429,23 @@ def configure_owner_app(app,db,Student,Employee):
                                   guide_examples=GUIDE_QUESTIONS,has_report_context=(
                                       len(report_actions)==1 or bool(previous and not report_actions)))
             if len(clauses(question))>1 and key!='catalogue':
+                if finance_payment_scope:
+                    session.pop(context_key,None)
+                    previous = None
                 answer=dict(urdu=urdu,message=(
                     'اس سوال کے تمام حصوں کو قابلِ اعتماد رپورٹ سے نہیں ملا سکا۔ براہِ کرم حصے الگ الگ پوچھیں۔' if urdu else
                     'I could not match every part to a reliable report. Please ask the parts separately.'
                 ))
                 return render('ask-reports',question=question,answer=answer,examples=QUICK_QUESTIONS,
                               guide_examples=GUIDE_QUESTIONS,has_report_context=bool(previous))
+            if not has(question_words, GUIDE_MARKERS) and not key and len(topics)>1:
+                session.pop(context_key,None)
+                answer=dict(urdu=urdu,message=(
+                    'سوال میں ایک سے زیادہ رپورٹیں بنتی ہیں۔ بتائیں کون سی رقم یا رپورٹ چاہیے، یا سوال الگ الگ پوچھیں۔' if urdu else
+                    'This could mean more than one report. Name the figure you want, or ask for the reports separately.'
+                ))
+                return render('ask-reports',question=question,answer=answer,examples=QUICK_QUESTIONS,
+                              guide_examples=GUIDE_QUESTIONS,has_report_context=False)
             if not has(question_words, GUIDE_MARKERS) and key != 'catalogue':
                 effective_campus = g.owner_campus
                 scoped, typed_campus = mentioned_label(question, ('campus','کیمپس'), g.owner_campuses)
@@ -434,10 +455,20 @@ def configure_owner_app(app,db,Student,Employee):
                     effective_campus = typed_campus
                 if effective_campus != g.owner_campus:
                     previous = None  # Never carry filters from another campus.
+                if payment_scope and typed_campus:
+                    # A validated campus name is not a payment method (e.g.
+                    # "River Bank campus"), but keep any separate qualifier.
+                    qualifier_text = question_words
+                    for marker in ('campus','کیمپس'):
+                        for phrase in (f'{typed_campus} {marker}',f'{marker} {typed_campus}'):
+                            qualifier_text = re.sub(r'(?<!\S)'+re.escape(words(phrase))+r'(?!\S)',
+                                                    ' ',qualifier_text)
+                    payment_scope = has(words(qualifier_text),EXPENSE_PAYMENT_TERMS)
                 known = spoken_report(question)
                 if known and not summary:
                     key = known
-                intent = resolve_intent(question,today,previous,semantic_dataset(question) or key,g.owner_start)
+                intent = None if known and not summary else resolve_intent(
+                    question,today,previous,semantic_dataset(question) or key,g.owner_start)
                 if intent and scoped and typed_campus is None and not has(
                     question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')
                 ):
@@ -461,14 +492,22 @@ def configure_owner_app(app,db,Student,Employee):
                         class_name = previous.class_name
                 # Do not display a wider monetary result for a narrower
                 # request we cannot interpret reliably.
+                if intent and answer is None and intent.key in ('expense-total','income-expense') and payment_scope:
+                    session.pop(context_key,None)
+                    previous = None  # A follow-up must not revive an unfiltered total.
+                    answer = dict(urdu=urdu,message=(
+                        'ادائیگی کے طریقے کے حساب سے اخراجات کی الگ رقم نہیں نکال سکتا۔ کل خرچ کے لیے ادائیگی کا طریقہ بتائے بغیر پوچھیں۔' if urdu else
+                        'I can’t separate expenses by payment method. For total expenses, ask without specifying a payment method.'
+                    ))
                 if intent and answer is None and (
                     re.search(r'\b(?:section|سیکشن)\s+[\w]+',question_words)
-                    or intent.key in ('fee-received','expense-total','income-expense') and has(question_words,
-                       ('in cash','cash only','bank only','by bank transfer','صرف نقد','نقد وصولی','صرف بینک'))
+                    or intent.key == 'fee-received' and payment_scope
                     or intent.key in ('expense-total','income-expense') and (
                         has(question_words, CLASS_MARKERS+('account','اکاؤنٹ','category','مد','قسم','account wise'))
                     )
                 ):
+                    session.pop(context_key,None)
+                    previous = None
                     answer = dict(urdu=urdu,message=(
                         'یہ اضافی فلٹر اسی وقت قابلِ اعتماد ہے جب اسے تفصیلی رپورٹ میں منتخب کیا جائے۔' if urdu else
                         'Choose that section or receiving account in the detailed report so the numbers are not widened.'
@@ -533,6 +572,8 @@ def configure_owner_app(app,db,Student,Employee):
                 elif not has(question_words, GUIDE_MARKERS) and (period_in(question,today)[0] or has(
                     question_words,('report','reports','رپورٹ','رپورٹس','how much','how many','کتنا','کتنی','کتنے')
                 )):
+                    session.pop(context_key,None)
+                    previous = None
                     answer = dict(urdu=urdu, message=(
                         'اس سوال کو کسی تصدیق شدہ رپورٹ سے نہیں ملا سکا۔ رپورٹ کا نام یا مطلوبہ رقم، جماعت یا کیمپس واضح کریں۔'
                         if urdu else

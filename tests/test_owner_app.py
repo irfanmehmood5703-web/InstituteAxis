@@ -173,18 +173,25 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn(self.c.get(path).status_code, (302, 403))
 
     def test_report_catalogue_choices_use_real_scoped_inline_reports(self):
-        from owner_report_questions import REPORT_LINKS, detailed_report_url
+        from owner_report_questions import REPORT_LINKS, detailed_report_url, preview_url
         from urllib.parse import parse_qs, urlsplit
 
         catalogue = self.c.get('/owner-app/reports/ask?catalogue=1&campus=North')
         self.assertEqual(catalogue.status_code, 200)
         self.assertIn(f'{len(REPORT_LINKS)} reports'.encode(), catalogue.data)
         self.assertIn(b'report=staff-attendance-sheet', catalogue.data)
+        targets={}
         with app.test_request_context('/owner-app/reports/ask'):
             for key in REPORT_LINKS:
                 target = detailed_report_url(app, key, None, 'North')
                 self.assertEqual(parse_qs(urlsplit(target).query)['campus'], ['North'], key)
                 self.assertNotEqual(app.url_map.bind('localhost').match(urlsplit(target).path)[0], 'ops.entry', key)
+                targets[key]=preview_url(target)
+        for key,target in targets.items():
+            with self.subTest(catalogue_report=key):
+                source=self.c.get(target,follow_redirects=True)
+                self.assertEqual(source.status_code,200,key)
+                self.assertNotIn('/auth/',source.request.path,key)
 
         frame = self.c.get('/owner-app/reports/ask?report=ledger-trial&campus=North')
         self.assertEqual(frame.status_code, 200)
@@ -602,9 +609,54 @@ class OwnerAppTests(unittest.TestCase):
         empty=ask('Today expenses', self.login(1), campus='South')
         self.assertIn(b'No expenses were posted for this period.',empty.data)
         self.assertIn(b'<dt>Posted expenses</dt><dd>PKR 0.00</dd>',empty.data)
-        self.assertIn(b'Choose that section or receiving account',ask('Cash only expenses today').data)
+        self.assertIn(b'I can\xe2\x80\x99t separate expenses by payment method',ask('Cash only expenses today').data)
         with self.tenant():
             self.assertEqual(lm['line'].query.count(),5)
+
+    def test_expense_payment_scope_never_returns_unfiltered_total(self):
+        lm=app.extensions['ledger_models'];fm=app.extensions['finance_models']
+        snapshot=app.extensions['ledger_helpers']['snapshot']
+        with self.tenant():
+            db.session.add(self.rm['settings'](category='campus',value='River Bank',class_name=''))
+            period=fm['period'].query.first()
+            accounts={a.code:a for a in fm['account'].query.all()}
+            expense=next(a for a in accounts.values() if a.group.account_class=='Expense')
+            for campus,method,amount in [('North',1001,10_000),('North',1002,25_000),
+                                         ('South',1001,99_000),('River Bank',1002,7_500)]:
+                journal=lm['journal'](token=secrets.token_urlsafe(20),fingerprint='expense-source-fixture',
+                    day=self.today,campus=campus,kind='expense',period_id=period.id,actor='Fixture',actor_key='owner:1')
+                db.session.add(journal);db.session.flush()
+                for account,debit,credit in [(expense,amount,0),(accounts[method],0,amount)]:
+                    db.session.add(lm['line'](journal_id=journal.id,account_id=account.id,
+                        debit=debit,credit=credit,snapshot=snapshot(account)))
+            db.session.commit()
+
+        def ask(question):
+            with self.c.session_transaction() as session:csrf=session['record_csrf']
+            result=self.c.post('/owner-app/reports/ask',data=dict(
+                _csrf=csrf,campus='North',question=question),follow_redirects=True)
+            self.assertEqual(result.status_code,200)
+            return result
+
+        self.assertIn(b'<dt>Posted expenses</dt><dd>PKR 350.00</dd>',ask('Expenses today').data)
+        for question in ('Cash expenses today','Bank expenses today','Aaj cash ka kharcha kitna hua?',
+                         'آج نقد خرچ کتنا ہوا؟','آج کیش خرچ کتنا ہوا؟','آج بینک سے خرچہ کتنا ہوا؟',
+                         'Card expenses today','Bank expenses today vs yesterday',
+                         'Bank expenses today; Fee collection today',
+                         'Cash expenses at River Bank campus today'):
+            with self.subTest(question=question):
+                result=ask(question)
+                self.assertNotIn('350.00',result.get_data(as_text=True))
+                self.assertNotIn('75.00',result.get_data(as_text=True))
+                self.assertNotIn(b'<dt>Posted expenses</dt>',result.data)
+                self.assertNotIn('درج اخراجات</dt>',result.get_data(as_text=True))
+                if ';' not in question:
+                    self.assertRegex(result.get_data(as_text=True),r'ادائیگی کے طریقے|expenses by payment method')
+        self.assertNotIn(b'<dt>Posted expenses</dt>',ask('And yesterday?').data)
+        self.assertIn(b'<dt>Posted expenses</dt><dd>PKR 75.00</dd>',ask('Expenses at River Bank campus today').data)
+        trial=ask('Trial Balance report')
+        self.assertEqual(trial.request.args.get('report'),'ledger-trial')
+        self.assertIn(b'data-report-source',trial.data)
 
     def test_unknown_topic_does_not_inherit_report_and_catalogue_search_still_works(self):
         def ask(q):
@@ -627,6 +679,98 @@ class OwnerAppTests(unittest.TestCase):
                 self.assertEqual(response.request.args.get('report'),key)
                 self.assertIn(b'data-report-source',response.data)
                 self.assertIn(b'sandbox="allow-same-origin"',response.data)
+
+    def test_report_meaning_matrix_in_owner_entrypoint(self):
+        # Hold-out paraphrases per financial/operational dataset, across spoken
+        # Urdu, Roman Urdu and English; assert the actual result, not only a key.
+        matrix = {
+            'fee-received': ('1,000.25', (
+                'آج کتنی فیس آئی ہے؟','آج کتنی فیس اکٹھی ہوئی ہے؟','آج جو ہے وہ فیس آئی ہے یا نہیں؟',
+                'آج اسکول میں بچوں سے جو فیس اکٹھی کی گئی اس کی رقم بتائیں',
+                'آج کی فیس جو والدین سے وصول ہوئی وہ کتنی ہے؟',
+                'Aaj walidain ne school ki feez kitni ikatthi ki?',
+                'Aaj kitni fees wasool huin?', 'What did the school take in from fees today?',
+            )),
+            'fee-due': ('2,499.75',(
+                'اس مہینے طالب علموں پر کتنی فیس واجب الادا ہے؟',
+                'اس مہینے فیس کی رقم جو ابھی باقی ہے بتا دیں',
+                'Is mahinay bachon par fees kitni baaqi hain?',
+                'What amount do students still owe in fees this month?',
+            )),
+            'admissions-count': ('<dd>2</dd>',(
+                'آج کن بچوں نے نئے داخلے لیے؟','آج سکول میں نئے طلبہ کتنے آئے؟',
+                'Aaj school mein kitne naye bachay dakhil hue?', 'How many new students joined today?',
+            )),
+            'student-attendance': ('<dd>1</dd>',(
+                'آج طلبہ میں کتنے حاضر تھے؟','آج بچوں کی حاضری کا حساب بتائیں',
+                'Aaj school ke bachon ki hazri bata dein','How many learners attended today?',
+            )),
+            'staff-attendance': ('<dd>1</dd>',(
+                'آج اسکول کے عملے کی حاضری بتائیں','آج کتنے ملازم حاضر تھے؟',
+                'Aaj asatza ki hazri dikha dein','How many of the personnel were on duty today?',
+            )),
+            'expense-total': ('50.50',(
+                'آج ہم نے اسکول پر کتنا خرچہ کیا؟','اسکول کے آج کے اخراجات کیا تھے؟',
+                'Aaj school ke akhrajat kitne thay?','What was the school’s spending today?',
+            )),
+            'income-expense': ('1,249.50',(
+                'آج آمدنی اور خرچ کا فرق کتنا رہا؟','آج کل نفع کتنا رہا؟',
+                'Aaj income aur expense ka hisab dikhao','Show what we earned and our net profit today',
+            )),
+            'salary-due': ('1,100.00',(
+                'اس مہینے تنخواہوں کی رقم کتنی باقی ہے؟','اس ماہ باقی ادائیگی کے لیے کتنی سیلری ہے؟',
+                'Is mahine tankhwah kitni baqi hai?', 'What balance is still owed in wages this month?',
+            )),
+            'salary-payments': ('100.00',(
+                'آج عملے میں کتنی تنخواہیں تقسیم کی گئیں جو ادا ہو چکی ہیں؟',
+                'ملازمین کو آج تنخواہ میں کتنی رقم دی گئی؟',
+                'Aaj mulazmeen ko kitni tankhwa di gayi?', 'How much did we disburse in wages today?',
+            )),
+        }
+        with self.tenant():
+            lm=app.extensions['ledger_models'];fm=app.extensions['finance_models']
+            account=fm['account'].query.first();period=fm['period'].query.first()
+            journal=lm['journal'](token=secrets.token_urlsafe(20),fingerprint='meaning-matrix',
+                day=self.today,campus='North',kind='journal',period_id=period.id,actor='Fixture',actor_key='owner:1')
+            db.session.add(journal);db.session.flush()
+            for label,d,c in [('Income',0,130000),('Expense',5050,0),('Assets',124950,0)]:
+                db.session.add(lm['line'](journal_id=journal.id,account_id=account.id,debit=d,credit=c,
+                                          snapshot=dict(account_class=label)))
+            db.session.add(self.ops['salary'](employee_id=1,month=self.today.strftime('%Y-%m'),
+                earnings=125000,deductions=5000,net=120000,detail={},paid=10000,paid_date=self.today))
+            db.session.commit()
+        def ask(question):
+            with self.c.session_transaction() as login: token=login['record_csrf']
+            response=self.c.post('/owner-app/reports/ask',data=dict(
+                _csrf=token,campus='North',question=question),follow_redirects=True)
+            self.assertEqual(response.status_code,200)
+            return response
+        for key,(expected,questions) in matrix.items():
+            for question in questions:
+                with self.subTest(question=question,key=key):
+                    response=ask(question)
+                    self.assertEqual(response.request.args.get('report'),key)
+                    self.assertEqual(response.request.args.get('campus'),'North')
+                    self.assertIn(expected,response.get_data(as_text=True))
+        for question,key in (
+            ('School strength report','student-strength'),('امتحان کا شیڈول دکھائیں','date-sheets'),
+            ('Can I see the books trial balance?','ledger-trial'),('خریداری کی درخواستیں دکھائیں','req-reports'),
+            ('Open the staff SMS report','staff-sms'),('فیس آڈٹ دکھائیں','finance-fee-audit'),
+            ('Please show the parent app activity report','parent-adoption'),
+            ('آج داخلے کی پوچھ گچھ دکھائیں','admission-queries'),
+        ):
+            with self.subTest(question=question,key=key):
+                response=ask(question)
+                self.assertEqual(response.request.args.get('report'),key)
+                self.assertIn(b'class="report-answer"',response.data)
+                if key not in ('student-strength','admission-queries'):
+                    self.assertIn(b'data-report-source',response.data)
+        response=ask('New admissions and income today')
+        self.assertIn(b'more than one report',response.data)
+        self.assertNotIn(b'<dt>Total admissions</dt>',response.data)
+        self.assertNotIn(b'<dt>Posted income</dt>',response.data)
+        self.assertIn('ہیلپ سینٹر کی رہنمائی',ask('فیس کیسے وصول کریں؟').get_data(as_text=True))
+        self.assertNotIn(b'1,000.25',ask('Are refunded fees shown today?').data)
 
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)

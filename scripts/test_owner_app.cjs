@@ -111,6 +111,23 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
       .compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING))) {
    throw Error('The answer should appear beneath the voice controls');
   }
+  for(const phrase of ['آج کتنی فیس آئی ہے؟','آج کتنی فیس اکٹھی ہوئی ہے؟','آج جو ہے وہ فیس آئی ہے یا نہیں؟']) {
+   await page.evaluate(detail => {
+    window.prompt=(message, language) => {
+     if(message!=='schoolflow:report-dictation'||language!=='ur-PK')throw Error('Wrong speech mode');
+     setTimeout(()=>window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail})),0);
+     return 'started';
+    };
+   },phrase);
+   const report=page.waitForResponse(r=>r.request().method()==='GET' &&
+    new URL(r.url()).searchParams.get('report')==='fee-received' && r.ok());
+   await speak.click();
+   await report;
+   await answer.waitFor({state:'visible'});
+   if(await question.inputValue()!==phrase || !(await answer.innerText()).includes('1,000.25')) {
+    throw Error('Fee collection must be identical across Urdu rephrasing: '+phrase);
+   }
+  }
   await check('report answer');
   await page.getByRole('link',{name:'تفصیلی رپورٹ کھولیں'}).click();
   await page.waitForURL('**/workspace/reports/fees/daily-fees?*campus=North*');

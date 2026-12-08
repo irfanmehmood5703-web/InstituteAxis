@@ -167,28 +167,16 @@ def report_selection(question, today):
         'رپورٹ','رپورٹس','تمام رپورٹیں','تمام رپورٹس','ساری رپورٹس','رپورٹس دکھائیں','دستیاب رپورٹس',
     ):
         chosen = None
-    if not chosen or chosen[0] == 'catalogue':
-        words = set(text.split())
-        fee = words & {'فیس', 'fees', 'fee'}
-        receipt = words & {'آئی', 'ائی', 'آیی', 'آی', 'آتا', 'وصول', 'ملی',
-                           'جمع', 'موصول', 'آئیں', 'آئی', 'aayi', 'ayi', 'aai',
-                           'received', 'collected', 'paid', 'payments', 'receipts'}
-        dues = words & {'بقایاجات', 'بقایا', 'نادہندگان', 'due', 'dues', 'outstanding', 'unpaid'}
-        attendance = words & {
-            'حاضری', 'حاضر', 'غیرحاضر', 'hazri', 'hazir', 'ghairhazir',
-            'absent', 'present', 'attendance', 'پریزنٹ', 'پریزینٹ', 'پرزنٹ',
-            'ابسنٹ', 'ایبسنٹ', 'ابسینٹ',
-        }
-        timed_count = words & {'آج', 'اج', 'کل', 'کتنے', 'کتنی', 'today', 'yesterday', 'this', 'many'}
-        if fee and receipt and not dues:
-            chosen = 'fee-received', True
-        elif attendance and words & {'طلبہ', 'طلبا', 'بچے', 'بچوں', 'بچہ', 'بچی', 'بچیاں', 'bache', 'bachay',
-                                    'سٹودنٹس', 'سٹوڈنٹس', 'اسٹوڈنٹس', 'student', 'students', 'children'}:
-            chosen = 'student-attendance', True
-        elif attendance and words & {'ملازمین', 'سٹاف', 'اسٹاف', 'اساتذہ', 'staff', 'teachers', 'employees'}:
-            chosen = 'staff-attendance', True
-        elif timed_count and words & {'داخلہ', 'داخلے', 'admission', 'admissions'}:
-            chosen = 'admissions-count', True
+    from owner_report_intents import dataset_candidates
+    candidates = dataset_candidates(question)
+    named = spoken_report(question)
+    if named:
+        return named, False, None
+    if len(candidates)==1:
+        key = next(iter(candidates))
+        return key, True, question_period(question, today) if key in SUMMARY_KEYS else None
+    if len(candidates)>1:
+        return '', False, None
     if not chosen:
         return '', False, None
     key, summary = chosen

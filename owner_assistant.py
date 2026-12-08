@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from flask import url_for
 
-from owner_report_intents import ALIASES, BREAKDOWNS, STATUS_WORDS, ADMISSION_TERMS, EXPENSE_TERMS, INCOME_TERMS, admission_count_topic, has, period_in, resolve_intent, words
+from owner_report_intents import ALIASES, BREAKDOWNS, dataset_candidates, has, period_in, resolve_intent, words
 from owner_report_questions import REPORT_LINKS, SPOKEN_REPORTS, GUIDE_MARKERS, report_name, report_selection, spoken_report
 from whatsapp_reports import SUMMARIES
 from how_to import SEARCH_ALIASES, search_articles
@@ -160,60 +160,14 @@ def ranked_sources(app, full, question):
     return choose(definitions_reports,MATCHED_REPORTS),choose(definitions_guides,MATCHED_GUIDES)
 
 
-# Domain vocabulary describes each dataset, not any stored question. A new
-# wording works when it expresses a known concept, and a newly registered
-# report/guide is indexed by the same generic mechanism.
-DATA_TERMS = {
-    'fee-received':(
-        ('fee','fees','فیس','paisa','rupaye','روپے','counter'),
-        ('paid','payment','collected','collection','received','receipt','settled','آئی','جمع','وصول','aayi','aai','diye'),
-    ),
-    'fee-due':(
-        ('fee','fees','fais','فیس','challan','چالان'),
-        ('unpaid','outstanding','balance','overdue','dues','owes','بقایا','باقی','baqaya','baqi'),
-    ),
-    'admissions-count':(ADMISSION_TERMS+('intake','registration'),()),
-    'student-attendance':(
-        ('pupil','pupils','student','students','kids','children','bachay','bache','بچے','بچوں','طلبہ'),
-        ('attendance','absent','present','late','missing','حاضری','غیرحاضر','غیر حاضر','hazri','ghairhazir'),
-    ),
-    'staff-attendance':(
-        ('staff','teacher','teachers','employee','employees','اساتذہ','ملازمین','عملہ','سٹاف','اسٹاف'),
-        ('attendance','absent','present','late','missing','حاضری','غیرحاضر','غیر حاضر','hazri','ghairhazir'),
-    ),
-    'income-expense':(
-        (*INCOME_TERMS,'turnover'),
-        (),
-    ),
-    'expense-total': (EXPENSE_TERMS, ()),
-    'salary-due':(
-        ('salary','salaries','payroll','تنخواہ','تنخواہیں','پے رول','tankhwa','tankhwah'),
-        ('due','owed','outstanding','balance','generated','pending','باقی','بقایا','تیار'),
-    ),
-    'salary-payments':(
-        ('salary','salaries','payroll','تنخواہ','تنخواہیں','پے رول','tankhwa','tankhwah'),
-        ('paid','disbursed','credited','transferred','ادا','ادائیگی','ادائیگیاں'),
-    ),
-}
-
-
 def semantic_dataset(question):
-    """Return a clear dataset only, not a guessed answer for ambiguity."""
+    """Use the same report concepts in single, compound and comparison requests."""
     text=words(question)
     if has(text, GUIDE_MARKERS+('how should','where can','where do','where is','show me how',
                                 'instructions','steps','طریقہ','کس طرح','کہاں','kahan','kaise')):
         return ''
-    keys=[]
-    for key,(subjects,actions) in DATA_TERMS.items():
-        if key=='expense-total' and has(text,INCOME_TERMS):
-            continue
-        if key=='admissions-count' and has(text,ADMISSION_TERMS) and not admission_count_topic(text):
-            continue
-        if has(text,subjects) and (not actions or has(text,actions)):
-            keys.append(key)
-    if len(keys)==1:
-        return keys[0]
-    return ''
+    keys=dataset_candidates(question)
+    return next(iter(keys)) if len(keys)==1 else ''
 
 
 def precise_choice(scores, text):
@@ -333,7 +287,8 @@ def time_comparison(question, *, today):
     text=words(question)
     if not has(text,('vs','versus','compare','compared to','comparison','موازنہ','کے مقابلے','muqabla')):
         return []
-    data=semantic_dataset(question) or report_selection(question,today)[0]
+    selection, summary, _ = report_selection(question,today)
+    data=selection if summary else semantic_dataset(question) if not selection else ''
     if data not in BREAKDOWNS:
         return []
     time_aliases={
@@ -370,7 +325,8 @@ def compound(app,question, *, today, selected_month):
                 result.extend(part_plan)
                 continue
             return []
-        intent=resolve_intent(part,today,None,semantic_dataset(part) or named or key,selected_month)
+        intent=None if named and not summary else resolve_intent(
+            part,today,None,semantic_dataset(part) or key,selected_month)
         if intent and intent.period:
             result.append(Action('dataset',intent.key,intent.period,intent.breakdown,intent.status))
         elif named or (key in REPORT_LINKS and not summary):

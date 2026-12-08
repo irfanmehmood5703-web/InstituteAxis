@@ -35,8 +35,39 @@ EXPENSE_TERMS = (
     'ایکسپینس', 'ایکسپینسز', 'ایکسپنس', 'ایکسپنسز', 'اکسپینس', 'اکسپنس',
     'ایکس پینس', 'ایکس پنس', 'खर्च', 'खर्चा', 'एक्सपेंस', 'एक्सपेंसेस',
 )
-INCOME_TERMS = ('income', 'revenue', 'earnings', 'profit', 'loss', 'net', 'آمدنی', 'امدنی',
+INCOME_TERMS = ('income', 'revenue', 'earnings', 'earn', 'earned', 'profit', 'loss', 'آمدنی', 'امدنی',
                 'نفع', 'منافع', 'نقصان', 'aamdani', 'amadni', 'nafa', 'munafa', 'आमदनी', 'आय')
+
+# Subjects, actions and measures are independent of the sentence.
+FEE_TERMS = ('fee','fees','feez','fais','فیس','فیسیں','فیسوں','فیز','फीस','फ़ीस')
+COLLECTION_TERMS = (
+    'collect','collected','collection','collections','received','receive','receipt','receipts',
+    'paid','payments','settled','came in','taken in','brought in','deposited','chukayi',
+    'jama','jamaa','wasool','wasul','vasool','mili','milin','aai','ai','aayi','ayi','aain',
+    'ikathi','ikatthi','ikatti','ikatha','ikkathi','iggathi',
+    'آئی','ائی','آئیں','آیی','ملی','ملیں','موصول','وصول','وصولی','جمع','اکٹھی','اکٹھا','اکھٹی',
+    'ادا','ادائیگی','رسید','رسیدیں','کلیکشن','कलेक्शन','आई','आयी','जमा','वसूल','इकट्ठी','इकट्ठा','मिली','प्राप्त',
+)
+DUE_TERMS = ('unpaid','not paid','haven t paid','didn t pay','has not paid','outstanding','dues','due',
+             'remaining','overdue','owes','still owe','balance','arrears','pending','defaulters',
+             'baaqi','baqi','baqaya','baqayaa','بقایا','بقایا جات','بقایاجات','باقی','واجب الادا',
+             'واجب الاداء','نادہندگان','بقیہ','ادا نہیں','جمع نہیں','बकाया','बाकी')
+STUDENT_TERMS = ('pupil','pupils','student','students','schoolchildren','kids','children','learner','learners',
+                 'bachay','bache','bachon','bachoun','talba','بچے','بچوں','بچہ','بچی','بچیاں','طلبہ','طلبا',
+                 'طالب علم','طالبات','اسٹوڈنٹس','سٹوڈنٹس','سٹودنٹس','बच्चे','बच्चों','विद्यार्थी','छात्र')
+STAFF_TERMS = ('staff','teacher','teachers','employee','employees','personnel','teaching staff',
+               'asatza','ustad','mullazim','mulazmeen','اساتذہ','استاد','ملازم','ملازمین','عملہ','عملے',
+               'سٹاف','اسٹاف','ٹیچر','ٹیچرز','اساتزہ','कर्मचारी','शिक्षक')
+PAYROLL_TERMS = ('salary','salaries','payroll','wage','wages','tankhwa','tankhwah','tankha','maash',
+                 'تنخواہ','تنخواہیں','تنخواہوں','پے رول','سیلری','اجرت','वेतन','सैलरी')
+PAYROLL_PAID = ('paid','paid out','payment','payments','disburse','disbursed','disbursement','credited','transferred',
+                 'issued','ada','adaigi','di','de di','di gayi','تنخواہ دی','دی گئی','دیں','ادا','ادائیگی',
+                 'ادائیگیاں','ادا شدہ','جاری','भुगतान','दी गई')
+ROSTER_TERMS = ('student strength','school strength','total students','how many students enrolled',
+                'currently enrolled','enrolled in total','کل طلبہ','کل بچے','مجموعی تعداد','تمام طلبہ')
+FEE_OTHER = ('fee refund','fees refunded','refunded fees','refund of fees','fee concessions','fee discounts only',
+             'فیس کی واپسی','فیس واپس','فیس میں رعایت','فیس کے چالان بنے','fee forecast','اگلے مہینے کی فیس')
+QUANTITY_TERMS = ('how much','total','kitni','kitna','کتنی','کتنا','کل رقم','कितनी')
 
 # Shared keys use the existing report catalogue. Explicit interpretations here
 # handle real conversational phrasing before the catalogue's title matching.
@@ -106,8 +137,11 @@ STATUS_WORDS = {
     'Absent': ('absent', 'absents', 'ghair hazir', 'ghairhazir', 'غیر حاضر', 'غیرحاضر',
                'ابسنٹ', 'ایبسنٹ', 'ابسینٹ'),
     'Present': ('present', 'hazir', 'حاضر', 'پریزنٹ', 'پریزینٹ', 'پرزنٹ'),
-    'Late': ('late', 'تاخیر'),
+    'Late': ('late', 'tardy', 'dair se', 'der se', 'تاخیر', 'دیر سے'),
 }
+ATTENDANCE_TERMS = ('attendance','attended','missing','absences','on duty','haazri','hazri','حاضری',
+                    'غیر حاضری','غیر حاضرین','غیر حاضریاں','present marks','उपस्थिति','हाज़िरी')
+ATTENDANCE_MEASURES = ATTENDANCE_TERMS+tuple(word for group in STATUS_WORDS.values() for word in group)
 DIGITS = dict(zip(map(ord, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'), '01234567890123456789'))
 MONTH_NAMES = {
     'january': 1, 'جنوری': 1, 'february': 2, 'فروری': 2, 'march': 3,
@@ -377,7 +411,15 @@ def period_in(question, today):
                            'last friday', 'last saturday', 'last sunday', 'last monday', 'last tuesday',
                            'last wednesday', 'last thursday')):
         return True, None
-    if has(text, YESTERDAY):
+    # Urdu کُل (total) and کل (yesterday) normalize to the same word.
+    # In an explicitly today's question, a known total-amount phrase is
+    # not a second date. Other competing dates need one chosen period.
+    day_text=text
+    if has(text,TODAY):
+        day_text=re.sub(r'(?<!\S)کل (?=(?:رقم|آمدنی|اخراجات|نفع|منافع|حاصل)(?!\S))','',text)
+        if has(day_text,YESTERDAY):
+            return True,None
+    if has(day_text, YESTERDAY):
         yesterday = today-timedelta(days=1)
         return True, (yesterday,yesterday)
     if has(text, TODAY):
@@ -404,7 +446,55 @@ def breakdown_in(question):
                    'which staff', 'which teachers', 'who was absent', 'individuals'))
             or re.search(r'\b(?:list|details|breakdown|tafseel|تفصیل)\b', text)):
         return 'people'
+    if has(text,('who','which','کون سے','کن','کس نے','kis','kon','kaun')) and has(text,STUDENT_TERMS+STAFF_TERMS):
+        return 'people'
     return ''
+
+
+def dataset_candidates(question):
+    """Interpret field concepts without guessing unknown or competing topics."""
+    text = words(question)
+    fee = has(text,FEE_TERMS)
+    salary = has(text,PAYROLL_TERMS)
+    due = has(text,DUE_TERMS)
+    attendance = has(text,ATTENDANCE_MEASURES)
+    candidates = set()
+    if fee and not has(text,FEE_OTHER):
+        if due:
+            candidates.add('fee-due')
+            if has(text,('collected and','received and','وصول اور','جمع اور','wasool aur','jama aur')):
+                candidates.add('fee-received')
+        elif has(text,COLLECTION_TERMS+QUANTITY_TERMS):
+            candidates.add('fee-received')
+    elif not fee and not salary and has(text,('which students paid','who paid')):
+        candidates.add('fee-received')
+    if not has(text,ROSTER_TERMS+ADMISSION_OTHER) and has(
+        text,ADMISSION_TERMS+('new intake','new registrations','new pupils','new students joined',
+                              'نئے بچے داخل','نئے طلبہ','naye bachay dakhil')
+    ):
+        candidates.add('admissions-count')
+    if attendance:
+        if has(text,STUDENT_TERMS): candidates.add('student-attendance')
+        if has(text,STAFF_TERMS): candidates.add('staff-attendance')
+    if salary:
+        if due or has(text,('generated','summary','status','خلاصہ','بن گئی','تیار','تیار شدہ','بنا')):
+            candidates.add('salary-due')
+        elif has(text,PAYROLL_PAID):
+            candidates.add('salary-payments')
+        elif not has(text,EXPENSE_TERMS) and has(text,QUANTITY_TERMS):
+            candidates.add('salary-due')
+    if has(text,INCOME_TERMS+('turnover','munafaa','revenues')):
+        candidates.add('income-expense')
+    elif has(text,EXPENSE_TERMS) and not salary:
+        candidates.add('expense-total')
+    if not candidates:
+        # Preserve registered short names, not full question templates.
+        for key, phrases in ALIASES.items():
+            if key.startswith('fee-') and (has(text,FEE_OTHER) or salary): continue
+            if key == 'admissions-count' and has(text,ADMISSION_OTHER+ROSTER_TERMS): continue
+            if key == 'expense-total' and salary: continue
+            if has(text,phrases): candidates.add(key)
+    return frozenset(candidates)
 
 
 def continuation(question, has_period, breakdown):
@@ -465,27 +555,20 @@ def resolve_intent(question, today, previous=None, selected_key='', selected_mon
         return None
     detected, period = period_in(question, today)
     explicit_breakdown = breakdown_in(question)
-    matched = [(len(words(phrase)), key) for key, phrases in ALIASES.items() for phrase in phrases
-               if has(text,(phrase,)) and (key!='admissions-count' or admission_count_topic(text))]
-    key = max(matched)[1] if matched else selected_key if selected_key in ALIASES else ''
-    if key == 'expense-total' and has(text, INCOME_TERMS):
-        key = 'income-expense'
-    status = next((status for status, options in STATUS_WORDS.items() if has(text, options)), '')
-    # Ordinary words used together in Urdu/Roman Urdu are more flexible than
-    # exact English titles, but are still restricted to known report intents.
-    if status:
-        if has(text, ('staff', 'employee', 'employees', 'teacher', 'teachers', 'استاد', 'اساتذہ',
-                      'اساتذہ', 'اسٹاف', 'سٹاف', 'ملازم', 'ملازمین', 'ٹیچر', 'ٹیچرز')):
-            key = 'staff-attendance'
-        if has(text, ('student', 'students', 'children', 'bache', 'bachay', 'bachon',
-                      'بچے', 'بچوں', 'طلبہ', 'طلبا', 'اسٹوڈنٹس')):
-            key = 'student-attendance'
-    if not key and has(text, ('fee', 'fees', 'فیس')):
-        if has(text, ('unpaid', 'outstanding', 'dues', 'pending', 'baqi', 'baqaya', 'بقایا', 'باقی', 'نادہندگان')):
-            key = 'fee-due'
-        elif has(text, ('received', 'collected', 'paid', 'receipt', 'aayi', 'aai', 'ayi', 'ai',
-                        'جمع', 'وصول', 'آئی', 'ائی', 'موصول', 'ملی')):
-            key = 'fee-received'
+    candidates = dataset_candidates(question)
+    if len(candidates)>1:
+        return None
+    key = next(iter(candidates),selected_key if selected_key in ALIASES else '')
+    if key.startswith('fee-') and has(text,FEE_OTHER):
+        return None
+    # An absence such as "غیر حاضر" contains the positive word "حاضر".
+    negative = [phrase for phrase in STATUS_WORDS['Absent'] if has(text,(phrase,))]
+    status_text = text
+    for phrase in negative:
+        status_text = re.sub(r'(?<!\S)'+re.escape(words(phrase))+r'(?!\S)',' ',status_text)
+    statuses = {name for name, options in STATUS_WORDS.items() if has(words(status_text),options)}
+    if negative: statuses.add('Absent')
+    status = next(iter(statuses)) if len(statuses)==1 else ''
     if key=='admissions-count' and not admission_count_topic(text) and has(text,ADMISSION_OTHER):
         return None
     if not key and selected_key and selected_key != 'catalogue':
