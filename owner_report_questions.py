@@ -10,6 +10,7 @@ from how_to import search_articles, search_terms
 from reports import ATTENDANCE_REPORTS, FEE_REPORTS
 from module_catalog import TITLES
 from owner_app import EXTRA_REPORTS, OWNER_REPORT_LABELS, TOOLS
+from school_clock import school_today
 
 from whatsapp_report_names import URDU_REPORT_TITLES
 from whatsapp_reports import (
@@ -106,9 +107,23 @@ def spoken_report(question):
     known = [(len(normalized(phrase)), key) for key, phrases in SPOKEN_REPORTS.items()
              if key in REPORT_LINKS for phrase in phrases if f' {normalized(phrase)} ' in text]
     if not known:
+        from owner_report_intents import has, words
+        from owner_report_periods import FUTURE, PAST, source_period
+        tokens=words(question)
+        subject=has(tokens,('exam','exams','examination','paper','papers','پرچہ','پرچے','پرچوں',
+                            'پیپر','پیپرز','امتحان','امتحانات','imtihan','imtahan','imtihaan','परीक्षा','पेपर'))
+        different=has(tokens,('result','results','marks','grade','grades','roll','admit card','syllabus',
+                              'fee','fees','attendance','رزلٹ','نتائج','نمبر','مارکس','گریڈ','رول','نصاب','فیس','حاضری'))
+        if subject and not different and (source_period('upcoming-exams',question,school_today())[0]
+                                           or has(tokens,FUTURE+PAST)):
+            return 'upcoming-exams'
         return ''
     longest = max(l for l,_ in known)
     keys = {key for l,key in known if l == longest}
+    if keys=={'date-sheets'}:
+        from owner_report_periods import source_period
+        if source_period('upcoming-exams',question,school_today())[0]:
+            return 'upcoming-exams'
     return next(iter(keys)) if len(keys) == 1 else ''
 
 

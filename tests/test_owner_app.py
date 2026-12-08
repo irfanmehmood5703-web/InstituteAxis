@@ -772,6 +772,89 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn('ہیلپ سینٹر کی رہنمائی',ask('فیس کیسے وصول کریں؟').get_data(as_text=True))
         self.assertNotIn(b'1,000.25',ask('Are refunded fees shown today?').data)
 
+    def test_schedule_questions_read_papers_for_requested_day_campus_and_class(self):
+        from unittest.mock import patch
+        import owner_app
+        from urllib.parse import parse_qs,urlsplit
+        day=date(2026,12,8)
+        W=self.ops['workflow']
+        def add(subject,campus,cls,when,status='Active'):
+            db.session.add(W(kind='date-sheets',status=status,data=dict(
+                name='Fictional date sheet',campus=campus,class_name=cls,
+                papers=[dict(subject=subject,date=when,time='09:15')])))
+        with self.tenant():
+            add('Today Algebra','North','Three','2026-12-08')
+            add('Yesterday Science','North','Three','2026-12-07')
+            add('Tomorrow Urdu','North','Three','2026-12-09')
+            add('Other Class Fiction','North','Four','2026-12-09')
+            add('Later Geography','North','Three','2026-12-15')
+            add('South History','South','Three','2026-12-09')
+            add('Old Cancelled Biology','North','Three','2026-12-09','Cancelled')
+            db.session.commit()
+        with self.tenant(1):
+            add('Other School Literature','North','Three','2026-12-09')
+            db.session.commit()
+        def ask(question,campus='North',client=None):
+            client=client or self.c
+            with client.session_transaction() as state:token=state['record_csrf']
+            r=client.post('/owner-app/reports/ask',data=dict(
+                question=question,campus=campus,_csrf=token),follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            return r
+
+        with patch.object(owner_app,'school_today',return_value=day):
+            for question in ('اج کون سا پیپر تھا اسکول کا','آج اسکول میں کون سا پرچہ تھا؟',
+                             'آج کون سا پیپر ہے؟','Aaj school ka konsa paper tha?','What paper was scheduled today?'):
+                with self.subTest(question=question):
+                    result=ask(question)
+                    self.assertEqual(result.request.args.get('date_from'),'2026-12-08')
+                    self.assertIn('Today Algebra',result.get_data(as_text=True))
+                    self.assertIn(b'09:15',result.data)
+                    self.assertNotIn(b'Tomorrow Urdu',result.data)
+                    self.assertNotIn(b'Yesterday Science',result.data)
+            future=ask('Next exam tomorrow for class three')
+            self.assertEqual(future.request.args.get('date_from'),'2026-12-09')
+            self.assertEqual(future.request.args.get('class_name'),'Three')
+            self.assertIn(b'Tomorrow Urdu',future.data)
+            for different in (b'Other Class Fiction',b'Other School Literature',b'South History',
+                              b'Later Geography',b'Old Cancelled Biology',b'Today Algebra'):
+                self.assertNotIn(different,future.data)
+            detail=future.get_data(as_text=True).split('class="details-link" href="',1)[1].split('"',1)[0]
+            import html
+            detail=html.unescape(detail)
+            args=parse_qs(urlsplit(detail).query)
+            self.assertEqual(args['campus'],['North']);self.assertEqual(args['class_name'],['Three'])
+            self.assertEqual(args['date_from'],['2026-12-09'])
+            full=self.c.get(detail)
+            self.assertEqual(full.status_code,200)
+            self.assertIn(b'Tomorrow Urdu',full.data);self.assertNotIn(b'Other Class Fiction',full.data)
+            self.assertNotIn(b'Later Geography',full.data)
+            for q,result in (('کل کون سا پیپر تھا؟',b'Yesterday Science'),
+                             ('کل کون سا پیپر ہے؟',b'Tomorrow Urdu'),
+                             ('Kal konsa paper hai?',b'Tomorrow Urdu'),
+                             ('کل کون سا پیپر ہوگا؟',b'Tomorrow Urdu'),
+                             ('Next exam on 09/12/2026',b'Tomorrow Urdu'),
+                             ('Which papers are scheduled next week?',b'Later Geography'),
+                             ('Next paper at South campus tomorrow',b'South History')):
+                with self.subTest(question=q):
+                    self.assertIn(result,ask(q).data)
+            empty=ask('What paper is scheduled on 2026-12-10?')
+            self.assertIn(b'No papers are saved',empty.data);self.assertNotIn(b'Later Geography',empty.data)
+            ambiguous=ask('کل کا پیپر بتائیں')
+            self.assertIn('واضح مدت',ambiguous.get_data(as_text=True))
+            self.assertNotIn(b'Tomorrow Urdu',ambiguous.data);self.assertNotIn(b'Yesterday Science',ambiguous.data)
+            invalid=ask('Next exam tomorrow for Class Unknown')
+            self.assertIn(b'Use the class name saved for this campus',invalid.data)
+            self.assertNotIn(b'Tomorrow Urdu',invalid.data)
+            self.assertIn(b'Use two dates for a range',ask('Expenses tomorrow').data)
+            sheet=ask('ڈیٹ شیٹ دکھائیں')
+            self.assertEqual(sheet.request.args.get('report'),'date-sheets')
+            self.assertIn(b'data-report-source',sheet.data)
+            self.assertIn(b'campus=North',sheet.data)
+            other=ask('Next exam tomorrow',client=self.login(1))
+            self.assertIn(b'Other School Literature',other.data)
+            self.assertNotIn(b'Tomorrow Urdu',other.data)
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)

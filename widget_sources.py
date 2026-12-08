@@ -5,8 +5,34 @@ from decimal import Decimal
 from widget_catalog import WIDGETS
 
 
-def build_widgets(app,db,Student,Employee,keys,start,end,today,releases,tuition_head='',campus=''):
+def saved_exam_schedule(app,today,campus='',period=None,class_name=''):
+    """Scheduled papers, not a claim the exam actually took place."""
+    W=app.extensions['ops_models']['workflow']
+    papers=W.query.filter(W.kind=='date-sheets',W.status=='Active')
+    if campus:
+        papers=papers.filter(W.data['campus'].as_string()==campus)
+    if class_name:
+        papers=papers.filter(W.data['class_name'].as_string()==class_name)
+    rows=[]
+    for sheet in papers.yield_per(100):
+        for paper in sheet.data.get('papers',[]):
+            try: day=date.fromisoformat(paper.get('date',''))
+            except (TypeError,ValueError): continue
+            if (period and period[0]<=day<=period[1]) or (period is None and day>=today):
+                rows.append([sheet.data.get('name',''),sheet.data.get('campus',''),
+                             sheet.data.get('class_name',''),paper.get('subject',''),str(day),paper.get('time','')])
+    rows.sort(key=lambda row:(row[4],not row[5],row[5],row[1],row[2],row[0],row[3]))
+    return dict(value=len(rows),unit='scheduled papers',headers=['Date sheet','Campus','Class','Subject','Date','Time'],
+                rows=rows,note='From saved Date Sheets. A schedule does not confirm an exam was held.',chart=[],chart_max=1)
+
+
+def build_widgets(app,db,Student,Employee,keys,start,end,today,releases,tuition_head='',campus='',
+                  *,schedule_period=None,schedule_class=''):
     out={}
+    if 'upcoming-exams' in keys:
+        out['upcoming-exams']=saved_exam_schedule(app,today,campus,schedule_period,schedule_class)
+        if set(keys)=={'upcoming-exams'}:
+            return out
     def add(key,value,unit,headers,rows,note,chart=None):
         if key in keys:out[key]=dict(value=value,unit=unit,headers=headers,rows=rows,note=note,chart=chart or [],chart_max=max([abs(float(v)) for _,v in (chart or [])]+[1]))
     def money(n):return f'{n/100:,.2f}'.rstrip('0').rstrip('.')
@@ -34,7 +60,7 @@ def build_widgets(app,db,Student,Employee,keys,start,end,today,releases,tuition_
     if needed & {'Admissions','Exam & Attendance','HRM','General'}:
         kinds=set()
         if 'Admissions' in needed:kinds.add('queries')
-        if 'Exam & Attendance' in needed:kinds.update(('awards','date-sheets'))
+        if 'Exam & Attendance' in needed:kinds.add('awards')
         if 'HRM' in needed:kinds.update(('salary-plans','increments','advances','leave-approvals'))
         if 'General' in needed:kinds.update(('complaints','suggestions','complaints-suggestions'))
         work=ops['workflow'].query.filter(ops['workflow'].kind.in_(kinds)).all()
@@ -127,13 +153,7 @@ def build_widgets(app,db,Student,Employee,keys,start,end,today,releases,tuition_
         add('absent-class',len(absent),'absent today',['SID','Student','Class','Date','Status'],[[r.person_id,by_id[r.person_id]['name'],by_id[r.person_id]['class_name'],str(r.day),r.status] for r in absent],'Today’s saved Absent marks for currently Active students, by current class.',list(sorted(counts.items())))
         attendance=Counter(r.status for r in active_marks);attendance['Unmarked']=len(active_ids-{r.person_id for r in active_marks})
         add('attendance-donut',len(active_marks),'marked today',['Status','Students'],list(attendance.items()),'Today’s saved attendance plus actual Active students with no mark. Unmarked is never treated as absent.',list(attendance.items()))
-        awards={w.id:w for w in work if w.kind=='awards'};per_student=defaultdict(lambda:[0,0]);upcoming=[]
-        for w in work:
-            if w.kind=='date-sheets':
-                for paper in w.data.get('papers',[]):
-                    day=parsed(paper.get('date'))
-                    if day and day>=today:upcoming.append([w.data.get('name',''),w.data.get('class_name',''),paper.get('subject',''),str(day),paper.get('time','')])
-        add('upcoming-exams',len(upcoming),'scheduled papers',['Date sheet','Class','Subject','Date','Time'],sorted(upcoming,key=lambda r:r[3]),'Future dated papers from saved date sheets; no dates are inferred.')
+        awards={w.id:w for w in work if w.kind=='awards'};per_student=defaultdict(lambda:[0,0])
         for score in ops['score'].query.filter(ops['score'].obtained!=None).all():
             w=awards.get(score.award_id)
             if not w or score.student_id not in by_id or score.state in ('A','L','Absent','Leave'):continue

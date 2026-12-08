@@ -98,7 +98,7 @@
   <p class="metric">{{summary.display}}</p>
   <p class="muted">{{summary.note}}</p>
   {% if summary.chips %}<div class="chips">{% for label,value in summary.chips %}{{chip(label,value)}}{% endfor %}</div>{% endif %}
-  <p class="report-context small">{{total}} rows · {{owner_month_label}} · {{owner_campus or 'All campuses'}}</p>
+  <p class="report-context small">{{total}} rows · {{summary.context or (owner_month_label ~ ' · ' ~ (owner_campus or 'All campuses'))}}</p>
   <div class="report-table" tabindex="0" role="region" aria-label="{{summary.label}} records">
     <table>
       <thead><tr>{% for column in summary.headers %}<th scope="col">{{column}}</th>{% endfor %}</tr></thead>
@@ -109,9 +109,9 @@
   </div>
   {% if total>25 %}
     <div class="section-heading report-pagination">
-      {% if page>1 %}<a href="{{owner_link('owner_app.report',key=summary.key,page=page-1)}}">← Previous</a>{% endif %}
+      {% if page>1 %}<a href="{{owner_link('owner_app.report',key=summary.key,page=page-1,**report_filters)}}">← Previous</a>{% endif %}
       <span>Page {{page}}</span>
-      {% if page*25<total %}<a href="{{owner_link('owner_app.report',key=summary.key,page=page+1)}}">Next →</a>{% endif %}
+      {% if page*25<total %}<a href="{{owner_link('owner_app.report',key=summary.key,page=page+1,**report_filters)}}">Next →</a>{% endif %}
     </div>
   {% endif %}
 </section>

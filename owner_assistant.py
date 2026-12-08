@@ -12,6 +12,7 @@ from datetime import timedelta
 from flask import url_for
 
 from owner_report_intents import ALIASES, BREAKDOWNS, dataset_candidates, has, period_in, resolve_intent, words
+from owner_report_periods import source_period
 from owner_report_questions import REPORT_LINKS, SPOKEN_REPORTS, GUIDE_MARKERS, report_name, report_selection, spoken_report
 from whatsapp_reports import SUMMARIES
 from how_to import SEARCH_ALIASES, search_articles
@@ -330,7 +331,7 @@ def compound(app,question, *, today, selected_month):
         if intent and intent.period:
             result.append(Action('dataset',intent.key,intent.period,intent.breakdown,intent.status))
         elif named or (key in REPORT_LINKS and not summary):
-            detected,period=period_in(part,today)
+            detected,period=source_period(named or key,part,today)
             if detected and not period:
                 return []
             result.append(Action('report',named or key,period))

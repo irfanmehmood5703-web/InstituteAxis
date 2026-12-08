@@ -156,10 +156,11 @@ def configure_owner_app(app,db,Student,Employee):
         rows=ops['workflow'].query.filter(ops['workflow'].kind.in_(['queries','salary-plans','increments','advances','leave-approvals','staff-payment-approval','complaints','suggestions','complaints-suggestions'])).order_by(ops['workflow'].id.desc()).all()
         if g.owner_campus:rows=[w for w in rows if w.data.get('campus')==g.owner_campus or g.owner_campus in w.data.get('campuses',[]) or str(w.data.get('employee_id','')) in eids or str(w.data.get('student_id','')) in ids]
         return rows
-    def summaries(keys=None):
+    def summaries(keys=None, *, schedule_period=None, schedule_class=''):
         selected=set(keys or KEYS)
         config=db.session.get(app.extensions['general_tools_models']['policy'],1)
-        result=build_widgets(app,db,Student,Employee,selected,g.owner_start,g.owner_end,school_today(),app.extensions['general_tools_helpers']['releases'](),config.data.get('tuition_head','') if config else '',campus=g.owner_campus)
+        result=build_widgets(app,db,Student,Employee,selected,g.owner_start,g.owner_end,school_today(),app.extensions['general_tools_helpers']['releases'](),config.data.get('tuition_head','') if config else '',campus=g.owner_campus,
+                             schedule_period=schedule_period,schedule_class=schedule_class)
         if selected & {'complaints','complaints-chart'}:
             F=app.extensions['general_feedback_model'];q=F.query.filter_by(institute_scope=g.school_identity['scope'])
             if g.owner_campus:q=q.filter_by(campus=g.owner_campus)
@@ -271,6 +272,23 @@ def configure_owner_app(app,db,Student,Employee):
             'reports', summaries=summaries(selected) if selected else {},
             report_sections=report_sections, groups=REPORT_GROUPS, report_group=category, query=query,
         )
+    def report_classes(campus, source=''):
+        # Keep historical pupils in scope and recognize empty configured classes.
+        q = db.session.query(Student.class_name).filter(Student.class_name!='')
+        M = app.extensions['institute_setup_models']['mapping']
+        configured = db.session.query(M.class_name).filter(M.active.is_(True))
+        if campus:
+            q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==campus)
+            configured = configured.filter(M.campus==campus)
+        labels = {row[0] for row in q.distinct()} | {row[0] for row in configured.distinct()}
+        if source=='upcoming-exams':
+            W=ops['workflow']
+            saved=db.session.query(W.data['class_name'].as_string()).filter(W.kind=='date-sheets',W.status=='Active')
+            if campus:
+                saved=saved.filter(W.data['campus'].as_string()==campus)
+            labels.update(label for label, in saved.distinct() if label)
+        return labels
+
     @bp.route('/reports/ask', methods=['GET', 'POST'])
     def ask_reports():
         from owner_report_questions import (
@@ -287,20 +305,31 @@ def configure_owner_app(app,db,Student,Employee):
             spoken_today_conflict, previous_topic_follow_up,
         )
         from owner_report_data import answer as data_answer
+        from owner_report_periods import source_period, valid_report_period
         from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
 
-        def report_classes(campus):
-            # Keep historical pupils in scope and recognize an empty configured class.
-            q = db.session.query(Student.class_name).filter(Student.class_name!='')
-            M = app.extensions['institute_setup_models']['mapping']
-            configured = db.session.query(M.class_name).filter(M.active.is_(True))
-            if campus:
-                q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==campus)
-                configured = configured.filter(M.campus==campus)
-            return {row[0] for row in q.distinct()} | {row[0] for row in configured.distinct()}
-
-        def existing_answer(key, summary, period, urdu):
+        def existing_answer(key, summary, period, urdu, class_name=''):
             target = SUMMARIES[key][2] if summary else key
+            if target=='upcoming-exams':
+                widget=summaries([target],schedule_period=period,schedule_class=class_name)[target]
+                heading='امتحانی شیڈول' if urdu else 'Exam schedule'
+                dates=((str(period[0]) if period[0]==period[1] else
+                        f'{period[0]} {"تا" if urdu else "to"} {period[1]}') if period else
+                       ('آج سے آگے' if urdu else 'Today onward'))
+                label=g.owner_campus or ('تمام کیمپس' if urdu else 'All campuses')
+                widget['context']=' · '.join(x for x in (dates,label,class_name) if x)
+                params=dict(class_name=class_name) if class_name else {}
+                if period:
+                    params.update(date_from=str(period[0]),date_to=str(period[1]))
+                message=None
+                if not widget['rows']:
+                    message=('اس تاریخ اور انتخاب کے لیے کوئی پیپر ڈیٹ شیٹ میں درج نہیں ہے۔' if urdu else
+                             'No papers are saved for these dates and filters.')
+                if urdu:
+                    widget.update(unit='طے شدہ پیپر',headers=['ڈیٹ شیٹ','کیمپس','جماعت','مضمون','تاریخ','وقت'],
+                                  note='محفوظ ڈیٹ شیٹ کے مطابق؛ اس سے یہ تصدیق نہیں ہوتی کہ پیپر لیا گیا۔')
+                return dict(urdu=urdu,title=heading,widget=widget,message=message,
+                            url=link('owner_app.report',key=target,**params))
             widget = None
             month = g.owner_month
             if (not summary or key not in SUMMARY_KEYS) and target in KEYS and target not in WEB_REPORTS:
@@ -342,7 +371,7 @@ def configure_owner_app(app,db,Student,Employee):
             try:
                 if saved.get('period'):
                     start, end = map(date.fromisoformat, saved['period'])
-                    if not (start <= end <= today and (end-start).days < 366):
+                    if not valid_report_period(saved['key'],(start,end),today):
                         raise ValueError()
                     bounds = (start,end)
                 previous = Intent(saved['key'],bounds,saved.get('breakdown',''),saved.get('status',''),
@@ -536,19 +565,38 @@ def configure_owner_app(app,db,Student,Employee):
                     and supplied and previous_topic_follow_up(question,supplied,'')):
                     named_report = previous.key
                 if answer is None and named_report:
-                    if scoped and typed_campus is None and not has(
-                        question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')
-                    ):
-                        answer = dict(urdu=urdu,message=(
-                            'درست کیمپس منتخب کریں۔' if urdu else 'Select an exact campus before running this report.'
-                        ))
-                    elif supplied and when is None:
-                        answer = dict(urdu=urdu,message=(
-                            'درست تاریخ یا تاریخوں کی واضح مدت لکھیں۔' if urdu else 'Enter a valid date or explicit date range.'
-                        ))
-                    else:
-                        remember(named_report,when,effective_campus)
-                        return redirect(selection_url(named_report,False,when,urdu,campus=effective_campus),code=303)
+                    supplied, when=source_period(named_report,question,today)
+                    named_class=''
+                    if named_report=='upcoming-exams':
+                        if has(question_words,('section','سیکشن','academic session','تعلیمی سیشن')):
+                            answer=dict(urdu=urdu,message=(
+                                'اس جواب میں سیکشن یا سیشن الگ نہیں کر سکتا۔ صحیح حد کے لیے متعلقہ ڈیٹ شیٹ دیکھیں۔' if urdu else
+                                'This answer cannot narrow by section or session. Check the relevant Date Sheet.'
+                            ))
+                        elif has(question_words,CLASS_MARKERS):
+                            named_class=mentioned_class(question,report_classes(effective_campus,named_report))
+                            if not named_class:
+                                answer=dict(urdu=urdu,message=(
+                                    'جماعت کا وہی نام بتائیں جو اس کیمپس میں محفوظ ہے۔' if urdu else
+                                    'Use the class name saved for this campus.'
+                                ))
+                        elif previous and previous.key==named_report and known!=named_report:
+                            named_class=previous.class_name
+                    if answer is None:
+                        if scoped and typed_campus is None and not has(
+                            question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')
+                        ):
+                            answer = dict(urdu=urdu,message=(
+                                'درست کیمپس منتخب کریں۔' if urdu else 'Select an exact campus before running this report.'
+                            ))
+                        elif supplied and when is None:
+                            answer = dict(urdu=urdu,message=(
+                                'درست تاریخ یا تاریخوں کی واضح مدت لکھیں۔' if urdu else 'Enter a valid date or explicit date range.'
+                            ))
+                        else:
+                            remember(named_report,when,effective_campus,class_name=named_class)
+                            return redirect(selection_url(named_report,False,when,urdu,campus=effective_campus,
+                                                          **({'class_name':named_class} if named_class else {})),code=303)
             matches = ambiguous_report_names(question) if not summary else []
             if answer is None and (matches or not key or key == 'catalogue'):
                 matches = matches or report_matches(question)
@@ -585,7 +633,7 @@ def configure_owner_app(app,db,Student,Employee):
             summary = request.args.get('summary') == '1'
             if key not in (SUMMARIES.keys() | ALIASES.keys() if summary else REPORT_LINKS):
                 abort(404)
-            period = report_period(today)
+            period = report_period(today,source=key if not summary else '')
             if request.args.get('direct') == '1' or (summary and key in ALIASES and key not in SUMMARIES):
                 if not summary or key not in ALIASES:
                     abort(404)
@@ -622,13 +670,17 @@ def configure_owner_app(app,db,Student,Employee):
                         answer['next_page']=selection_url(key,True,period,urdu,page=page+1,**paging)
                 return render('ask-reports',question='',answer=answer,examples=QUICK_QUESTIONS,
                               guide_examples=GUIDE_QUESTIONS, has_report_context=bool(previous))
-            answer = existing_answer(key,summary,period,request.args.get('lang')=='ur')
+            report_class=request.args.get('class_name','') if key=='upcoming-exams' else ''
+            if report_class and (len(report_class)>160 or report_class not in report_classes(g.owner_campus,key)):
+                abort(404,'Class not found in this school and campus.')
+            answer = existing_answer(key,summary,period,request.args.get('lang')=='ur',class_name=report_class)
         elif request.args.get('catalogue') == '1':
             answer = catalogue_answer(request.args.get('lang') == 'ur')
         return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS,
                       guide_examples=GUIDE_QUESTIONS, has_report_context=bool(previous))
 
-    def report_period(today):
+    def report_period(today,source=''):
+        from owner_report_periods import valid_report_period
         values = [request.args.get(name, '') for name in ('date_from', 'date_to')]
         if not any(values):
             return None
@@ -636,7 +688,7 @@ def configure_owner_app(app,db,Student,Employee):
             if not all(re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value) for value in values):
                 raise ValueError()
             start, end = map(date.fromisoformat, values)
-            if not start <= end <= today or (end - start).days >= 366:
+            if not valid_report_period(source,(start,end),today):
                 raise ValueError()
             return start, end
         except ValueError:
@@ -656,11 +708,26 @@ def configure_owner_app(app,db,Student,Employee):
         if key not in REPORT_KEYS:abort(404)
         extra=next((r for r in EXTRA_REPORTS if r[0]==key),None)
         if extra:return redirect(link('owner_app.open_tool',key=extra[3]))
-        summary=summaries([key])[key]
+        filters={}
+        if key=='upcoming-exams':
+            selected=report_period(school_today(),source=key)
+            class_name=request.args.get('class_name','')
+            if class_name and (len(class_name)>160 or class_name not in report_classes(g.owner_campus,key)):
+                abort(404,'Class not found in this school and campus.')
+            if class_name:
+                filters['class_name']=class_name
+            if selected:
+                filters.update(date_from=str(selected[0]),date_to=str(selected[1]))
+            summary=summaries([key],schedule_period=selected,schedule_class=class_name)[key]
+            label=' to '.join(dict.fromkeys(map(str,selected))) if selected else 'Today onward'
+            summary['context']=' · '.join(x for x in (label,g.owner_campus or 'All campuses',class_name) if x)
+            summary['label']='Exam schedule'
+        else:
+            summary=summaries([key])[key]
         try:page=max(1,int(request.args.get('page','1')))
         except ValueError:abort(422)
         total=len(summary['rows']);page=min(page,max(1,(total+24)//25));rows=summary['rows'][(page-1)*25:page*25]
-        return render('report',summary=summary,rows=rows,page=page,total=total)
+        return render('report',summary=summary,rows=rows,page=page,total=total,report_filters=filters)
     @bp.get('/approvals')
     def approval_list():
         group=request.args.get('group','All');state=request.args.get('state','Pending')
