@@ -275,12 +275,22 @@ def configure_owner_app(app,db,Student,Employee):
         from whatsapp_reports import SUMMARIES, WEB_REPORTS, prefers_urdu
         from owner_report_questions import GUIDE_MARKERS
         from owner_report_intents import (
-            ALIASES, BREAKDOWNS, STATUS_WORDS, Intent, has, mentioned_label, resolve_intent,
+            ALIASES, BREAKDOWNS, CLASS_MARKERS, STATUS_WORDS, Intent, has, mentioned_class, mentioned_label, resolve_intent,
             speech_is_roman_urdu, words, period_in, continuation, admission_count_topic,
             spoken_today_conflict,
         )
         from owner_report_data import answer as data_answer
         from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
+
+        def report_classes(campus):
+            # Keep historical pupils in scope and recognize an empty configured class.
+            q = db.session.query(Student.class_name).filter(Student.class_name!='')
+            M = app.extensions['institute_setup_models']['mapping']
+            configured = db.session.query(M.class_name).filter(M.active.is_(True))
+            if campus:
+                q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==campus)
+                configured = configured.filter(M.campus==campus)
+            return {row[0] for row in q.distinct()} | {row[0] for row in configured.distinct()}
 
         def existing_answer(key, summary, period, urdu):
             target = SUMMARIES[key][2] if summary else key
@@ -366,7 +376,7 @@ def configure_owner_app(app,db,Student,Employee):
             if (admission_count_topic(question_words) and len(clauses(question))==1
                     and not has(question_words,GUIDE_MARKERS)):
                 key,summary='admissions-count',True
-            safe_multi=not has(question_words,('campus','کیمپس','class','کلاس','جماعت',
+            safe_multi=not has(question_words,('campus','کیمپس',*CLASS_MARKERS,
                          'section','سیکشن','account','اکاؤنٹ','only','صرف','cash','نقد'))
             actions=[]
             if key!='catalogue' and safe_multi:
@@ -438,19 +448,9 @@ def configure_owner_app(app,db,Student,Employee):
                 class_capable = intent and intent.key in ('fee-received','fee-due','admissions-count','student-attendance')
                 class_name = ''
                 if class_capable and answer is None:
-                    typed_class = has(question_words, ('class','grade','کلاس','جماعت'))
+                    typed_class = has(question_words, CLASS_MARKERS)
                     if typed_class and not has(question_words, ('by class','class wise','کلاس وار','جماعت وار')):
-                        q = db.session.query(Student.class_name).filter(Student.class_name!='')
-                        if effective_campus:
-                            q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==effective_campus)
-                        values = [row[0] for row in q.distinct()]
-                        _, class_name = mentioned_label(question,('class','grade','کلاس','جماعت'),values)
-                        # `Grade 7` can itself be the catalogue value.
-                        if not class_name:
-                            exact = [v for v in values if has(question_words,(v,)) and
-                                     has(words(v),('class','grade','کلاس','جماعت'))]
-                            if len(exact) == 1:
-                                class_name = exact[0]
+                        class_name = mentioned_class(question,report_classes(effective_campus))
                         if not class_name:
                             answer = dict(urdu=urdu,message=(
                                 'کلاس کا پورا محفوظ نام لکھیں۔' if urdu else 'Use the class name as saved in InstituteAxis.'
@@ -546,12 +546,8 @@ def configure_owner_app(app,db,Student,Employee):
                     'fee-received','fee-due','admissions-count','student-attendance',
                 )):
                     abort(422, 'Choose a valid report class.')
-                if class_name:
-                    q = db.session.query(Student.id).filter(Student.class_name==class_name)
-                    if g.owner_campus:
-                        q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==g.owner_campus)
-                    if q.first() is None:
-                        abort(404,'Class not found in this school and campus.')
+                if class_name and class_name not in report_classes(g.owner_campus):
+                    abort(404,'Class not found in this school and campus.')
                 intent = Intent(key,period,breakdown,status,request.args.get('following')=='1',class_name)
                 page = request.args.get('page','1')
                 if not re.fullmatch(r'[1-9][0-9]{0,3}',page):

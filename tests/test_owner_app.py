@@ -350,6 +350,67 @@ class OwnerAppTests(unittest.TestCase):
         again=ask('And yesterday?')
         self.assertEqual(again.request.args.get('report'),'class-results')
 
+    def test_voice_grade_aliases_filter_actual_receipts_and_the_detail_report(self):
+        from html import unescape
+        import re
+        from datetime import timedelta
+
+        with self.tenant():
+            db.session.get(Student,1).class_name='Three'
+            db.session.get(Student,4).class_name='Three'
+            R=self.ops['receipt']
+            existing=R.query.filter_by(student_id=1,voided=False).one()
+            existing.discount=22500
+            for day,amount,discount,voided in (
+                (self.today,70000,10000,False),
+                (self.today,99900,33000,True),
+                (self.today-timedelta(days=1),3300,0,False),
+            ):
+                db.session.add(R(student_id=1,bill_id=existing.bill_id,day=day,amount=amount,
+                                 discount=discount,voided=voided,account='Cash',token=secrets.token_urlsafe(20)))
+            M=app.extensions['institute_setup_models']['mapping']
+            db.session.add(M(campus='North',class_name='Grade Eight',data={},active=True))
+            db.session.commit()
+
+        def ask(question):
+            with self.c.session_transaction() as owner:
+                csrf=owner['record_csrf']
+            r=self.c.post('/owner-app/reports/ask',data=dict(campus='North',question=question,_csrf=csrf),follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            return r
+
+        for question in (
+            'مجھے یہ بتاؤ کہ اج کلاس تھری میں کتنی فیس آئی ہے',
+            'آج جماعت تین کی کتنی فیس وصول ہوئی؟',
+            'Mujhe ye batado ke aaj class three mein kitni fees aayi hai',
+            'How much was collected in fees today for class 3?',
+        ):
+            with self.subTest(question=question):
+                response=ask(question)
+                self.assertEqual(response.request.args.get('class_name'),'Three')
+                self.assertEqual(response.request.args.get('date_from'),self.today.isoformat())
+                self.assertIn(b'1,700.25',response.data)
+                self.assertIn(b'325.00',response.data)
+                self.assertIn(b'<dd>2</dd>',response.data)
+                self.assertIn(b'<dd>1</dd>',response.data)
+                self.assertNotIn(b'2,000.00',response.data)
+                href=unescape(re.search(r'href="([^\"]*/fees/daily-fees\?[^\"]+)"',response.get_data(as_text=True))[1])
+                self.assertIn('class_name=Three',href); self.assertIn('campus=North',href)
+                detail=self.c.get(href)
+                self.assertIn(b'1,700.25',detail.data); self.assertIn(b'OWNER-A pupil 1',detail.data)
+                self.assertNotIn(b'OWNER-A pupil 4',detail.data)
+        self.assertEqual(ask('And which students paid?').request.args.get('class_name'),'Three')
+        zero=ask('How much fee did we collect in Grade 8 today?')
+        self.assertEqual(zero.request.args.get('class_name'),'Grade Eight')
+        self.assertIn(b'No fee receipts were recorded',zero.data)
+        self.assertNotIn(b'1,700.25',ask('How much fee was collected today for class 3 A?').data)
+        with self.tenant():
+            db.session.get(Student,2).class_name='Grade 3'
+            db.session.commit()
+        ambiguous=ask('آج کلاس تھری کی کتنی فیس وصول ہوئی؟')
+        self.assertIsNone(ambiguous.request.args.get('class_name'))
+        self.assertNotIn(b'1,700.25',ambiguous.data)
+
     def test_payer_pagination_keeps_dates_and_all_rows(self):
         from html import unescape
         import re

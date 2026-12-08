@@ -1,4 +1,4 @@
-<div id="workspace-tools" data-csrf="{{record_csrf}}" data-assistant="{{url_for('assistant.page')}}" data-notices="{{url_for('notices.feed')}}" data-support="{{url_for('support.inbox')}}">
+<div id="workspace-tools"{% if is_owner_client and request.endpoint == 'assistant.page' %} data-owner-assistant{% endif %} data-csrf="{{record_csrf}}" data-assistant="{{url_for('assistant.page')}}" data-notices="{{url_for('notices.feed')}}" data-support="{{url_for('support.inbox')}}">
 {% if utility_allowed('assistant') %}<button type="button" class="assistant-launcher" data-assistant-open aria-label="Open AI Assistant">✧ <span>AI Assistant</span></button>
 <dialog id="assistant-dialog" class="tool-dialog assistant-dialog" aria-labelledby="assistant-title">
 <div class="tool-top"><div><strong id="assistant-title">AI Assistant</strong><small>Help for your school workspace · <span data-assistant-mode>Guide</span> mode</small></div><button type="button" data-close aria-label="Close assistant">×</button></div>

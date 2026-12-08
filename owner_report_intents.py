@@ -172,6 +172,63 @@ def mentioned_label(question, markers, choices):
     return requested, next(iter(matches)) if len(matches) == 1 else None
 
 
+CLASS_MARKERS = ('class','grade','کلاس','جماعت','क्लास','कक्षा')
+_CLASS_NUMBER_GROUPS = (
+    '1 one first 1st i aik ek ایک ون पहली एक',
+    '2 two second 2nd ii do دو ٹو टू दो',
+    '3 three third 3rd iii teen tin تین تھری تری थ्री तीन',
+    '4 four fourth 4th iv chaar char چار فور फ़ोर चार',
+    '5 five fifth 5th v paanch panch پانچ فائیو فایو فائیف फाइव पांच',
+    '6 six sixth 6th vi cheh chhe چھ چھے سکس सिक्स छह',
+    '7 seven seventh 7th vii saat sat سات سیون सेवन सात',
+    '8 eight eighth 8th viii aath ath آٹھ اٹھ ایٹ एट आठ',
+    '9 nine ninth 9th ix nau نو نائن नाइन नौ',
+    '10 ten tenth 10th x das دس ٹین ٹن टेन दस',
+    '11 eleven eleventh 11th xi gyarah گیارہ الیون इलेवन ग्यारह',
+    '12 twelve twelfth 12th xii barah بارہ ٹویلو ٹویلیو ट्वेल्व बारह',
+)
+_CLASS_NUMBER = {words(variant): number for number, variants in enumerate(_CLASS_NUMBER_GROUPS, 1)
+                 for variant in variants.split()}
+
+
+def mentioned_class(question, choices):
+    """Match a configured class by name or an unambiguous spoken grade number."""
+    text = words(question)
+    requested, exact = mentioned_label(question, CLASS_MARKERS, choices)
+    if not requested:
+        return None
+    markers = '|'.join(map(re.escape, map(words, CLASS_MARKERS)))
+    # Treat the number as a class only adjacent to its marker, never as a date.
+    refs = list(re.finditer(r'(?<!\S)(?:'+markers+r')(?!\S)', text))
+    if len(refs) != 1:
+        return None  # Do not turn a comparison into a single-class total.
+    marker = refs[0]
+    before, after = text[:marker.start()].split(), text[marker.end():].split()
+    # An adjacent section letter is not a request for the whole grade.
+    if (len(after) > 1 and _CLASS_NUMBER.get(after[0]) and re.fullmatch(r'[a-z]',after[1])
+            and (not exact or re.fullmatch(r'(?:'+markers+r' )?'+re.escape(after[0]),words(exact)))):
+        return None
+    if not exact:
+        full = {label for label in choices if has(text,(label,)) and has(words(label),CLASS_MARKERS)}
+        if len(full) == 1:
+            exact = full.pop()
+        elif full:
+            return None
+    if exact:
+        return exact
+    spoken_number = _CLASS_NUMBER.get(after[0]) if after else None
+    if spoken_number is None and before:
+        spoken_number = _CLASS_NUMBER.get(before[-1])
+    if spoken_number is None:
+        return None
+    equivalent = set()
+    marker_tokens = set(map(words,CLASS_MARKERS))
+    for label in choices:
+        tokens = [token for token in words(label).split() if token not in marker_tokens]
+        if len(tokens) == 1 and _CLASS_NUMBER.get(tokens[0]) == spoken_number:
+            equivalent.add(label)
+    return next(iter(equivalent)) if len(equivalent) == 1 else None
+
 
 _DAY_GROUPS = [
     'one first 1st yakum yakam aik ek یکم ایکم ایک پہلی एक',

@@ -1,1 +1,3 @@
-.app-header,.build-banner,footer,#workspace-tools,.assistant-launcher,.skip-link{display:none!important}body{background:#f2f6f3!important}main,.page-content{padding:8px!important;margin:0!important;max-width:none!important;min-height:0!important}.page-heading h1{font-size:1.35rem!important}.form-card{border-radius:18px!important}.page-heading>.heading-actions{flex-wrap:wrap}
+.app-header,.build-banner,footer,#workspace-tools:not([data-owner-assistant]),.assistant-launcher,.skip-link{display:none!important}body{background:#f2f6f3!important}main,.page-content{padding:8px!important;margin:0!important;max-width:none!important;min-height:0!important}.page-heading h1{font-size:1.35rem!important}.form-card{border-radius:18px!important}.page-heading>.heading-actions{flex-wrap:wrap}
+/* The dedicated assistant page needs its dialog, not the floating workspace tools. */
+#workspace-tools[data-owner-assistant]{padding:0}
