@@ -1,7 +1,7 @@
 <a class="text-button" href="{{owner_link('owner_app.reports')}}">← Reports</a>
 <section class="panel report-question">
   <h1>Ask for a report</h1>
-  <p class="muted">Ask for school figures or for help using InstituteAxis in English or Urdu. Reports use the campus selected above.</p>
+  <p class="muted">Speak or type in Urdu, Roman Urdu or English. Ask for a total, then ask for the names or a different period. Reports use the campus selected above.</p>
   <form method="post" action="{{owner_link('owner_app.ask_reports')}}">
     {{csrf()}}
     <label for="report-question">Your question</label>
@@ -10,13 +10,16 @@
              required dir="auto" placeholder="How much fee was collected today?">
       <button class="primary" type="submit">Ask</button>
     </div>
+    <div data-report-thread>
+      {% if has_report_context %}<button type="submit" class="text-button" name="reset_report" value="1" formnovalidate>Start a new question</button>{% endif %}
+    </div>
     <div class="report-dictation" data-report-dictation hidden>
       <label for="report-speech-language">Voice language</label>
       <select id="report-speech-language">
         <option value="ur-PK" lang="ur">اردو</option>
         <option value="en-PK" lang="en">English</option>
       </select>
-      <button class="chip" type="button" data-report-speak>Speak</button>
+      <button class="chip" type="button" data-report-speak>{{icon('mic')}} Speak</button>
       <p class="muted small" data-report-voice-status role="status"></p>
     </div>
     <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
@@ -25,11 +28,28 @@
         <section class="report-answer" aria-label="{{'رپورٹ کا جواب' if answer.urdu else 'Report answer'}}"
                  lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">
           {% if answer.title %}<h2>{{answer.title}}</h2>{% endif %}
-          {% if answer.period %}<p class="muted"><bdi>{{answer.campus}}</bdi> · <bdi>{{answer.period}}</bdi></p>{% endif %}
+          {% if answer.period %}<p class="muted"><bdi>{{answer.campus}}</bdi> · <bdi>{{answer.period}}</bdi>{% if answer.class_name %} · <bdi>{{answer.class_name}}</bdi>{% endif %}</p>{% endif %}
           {% if answer.rows %}
             <dl>{% for label, value in answer.rows %}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
           {% endif %}
+          {% if answer.context_used %}<p class="muted small">{{'پچھلے سوال کی مدت استعمال ہوئی ہے۔' if answer.urdu else 'Using the date range from your previous question.'}}</p>{% endif %}
+          {% if answer.headers and answer.table_rows %}
+            <div class="report-table" tabindex="0" role="region" aria-label="{{answer.title}}">
+              <table>
+                <thead><tr>{% for label in answer.headers %}<th scope="col">{{label}}</th>{% endfor %}</tr></thead>
+                <tbody>{% for row in answer.table_rows %}<tr>{% for value in row %}<td><bdi>{{value if value is not none else '—'}}</bdi></td>{% endfor %}</tr>{% endfor %}</tbody>
+              </table>
+            </div>
+            {% if answer.table_total > answer.table_rows|length %}
+              <p class="muted small">{{'اندراجات' if answer.urdu else 'Rows'}} <bdi>{{answer.offset|default(0)+1}}–{{answer.offset|default(0)+answer.table_rows|length}}</bdi> {{'از' if answer.urdu else 'of'}} {{answer.table_total}}</p>
+              <nav class="report-examples" aria-label="{{'رپورٹ کے صفحات' if answer.urdu else 'Report pages'}}">
+                {% if answer.previous_page %}<a class="chip" href="{{answer.previous_page}}">{{'پچھلا صفحہ' if answer.urdu else 'Previous page'}}</a>{% endif %}
+                {% if answer.next_page %}<a class="chip" href="{{answer.next_page}}">{{'اگلا صفحہ' if answer.urdu else 'Next page'}}</a>{% endif %}
+              </nav>
+            {% endif %}
+          {% endif %}
           {% if answer.message %}<p>{{answer.message}}</p>{% endif %}
+          {% if answer.source %}<p class="muted small">{{answer.source}}</p>{% endif %}
           {% if answer.choices %}
             {% if answer.catalogue %}<details open><summary>{{answer.choices|length}} {{'رپورٹس' if answer.urdu else 'reports'}}</summary>{% endif %}
             <ul class="report-guide-links">{% for title, link in answer.choices %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>

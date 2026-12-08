@@ -20,6 +20,8 @@ from whatsapp_reports import (
 
 QUICK_QUESTIONS = (
     'How much fee was collected today?',
+    'From the 1st to today?',
+    'Which students paid?',
     'How many admissions this month?',
     'Student attendance today',
     'Staff attendance today',
@@ -61,6 +63,54 @@ REPORT_FILLER = GUIDE_WORDS | {
     'دکھائیں', 'دکھاؤ', 'دیں', 'مجھے', 'رپورٹ', 'رپورٹس', 'آج', 'اج', 'کل', 'اس', 'پچھلے', 'گزشتہ',
     'ہفتے', 'ماہ', 'مہینے', 'کی', 'کے', 'میں', 'سے', 'تک', 'چاہیے',
 }
+# Conversational labels for the existing first-party report library. Changes to
+# authorization and data access stay in each underlying report endpoint.
+SPOKEN_REPORTS = {
+    'class-results': ('exam results', 'results by class', 'class marks', 'imtehan ka result', 'امتحانی نتائج', 'رزلٹ کلاس وار'),
+    'upcoming-exams': ('upcoming exams', 'next exam', 'next paper', 'agla paper', 'اگلا امتحان', 'اگلا پرچہ'),
+    'date-sheets': ('date sheet', 'exam timetable', 'exam schedule', 'exam ki date sheet', 'امتحان کا شیڈول', 'ڈیٹ شیٹ'),
+    'roll-slips': ('roll number slips', 'roll no slip', 'roll number cards', 'رول نمبر سلپ'),
+    'teacher-performance': ('teacher performance', 'teachers results', 'استاد کی کارکردگی', 'اساتذہ کی کارکردگی'),
+    'salary-register': ('salary register', 'salary sheet', 'payroll register', 'تنخواہ رجسٹر', 'سیلری شیٹ'),
+    'lecture-report': ('lecture report', 'lecture payments', 'lecture register', 'لیکچر رپورٹ', 'لیکچر ادائیگی'),
+    'finance-general-ledger': ('general ledger', 'account ledger', 'لیجر', 'جنرل لیجر'),
+    'ledger-trial': ('trial balance', 'ٹرائل بیلنس'),
+    'ledger-balance': ('balance sheet', 'بیلنس شیٹ'),
+    'finance-fee-audit': ('fee audit', 'fee reconciliation', 'فیس آڈٹ', 'فیس کا آڈٹ'),
+    'finance-voided-challans': ('cancelled challans', 'voided challans', 'منسوخ چالان'),
+    'finance-voided': ('reversed receipts', 'voided receipts', 'man sookh receipt', 'منسوخ رسیدیں'),
+    'fee-sheet': ('student fee sheet', 'fee sheet', 'student fee grid', 'طلبہ کی فیس شیٹ'),
+    'family-defaulters': ('family defaulters', 'families with unpaid fees', 'family dues', 'خاندان وار بقایا'),
+    'student-overview': ('student 360', 'student profile report', 'طالب علم کا مکمل ریکارڈ'),
+    'parent-meetings': ('parent teacher meetings', 'parent meetings', 'ptm', 'والدین کی ملاقاتیں'),
+    'parent-adoption': ('parent app activity', 'parent sign ins', 'parent portal activity', 'والدین ایپ کی سرگرمی'),
+    'employee-approvals': ('employee approvals', 'staff approvals', 'ملازمین کی منظوری'),
+    'staff-leave': ('staff on leave', 'which teachers are on leave', 'staff leave', 'اساتذہ کی چھٹی', 'چھٹی پر ملازمین'),
+    'student-strength': ('school strength', 'student strength', 'total students', 'how many students enrolled', 'کل طلبہ', 'کل بچے'),
+    'admission-capacity': ('available seats', 'admission capacity', 'how many seats are left', 'خالی نشستیں', 'داخلے کی گنجائش'),
+    'admission-queries': ('admission enquiries', 'admission inquiries', 'admission queries', 'داخلے کی پوچھ گچھ'),
+    'sms-report': ('school sms report', 'school sms activity', 'اسکول ایس ایم ایس رپورٹ'),
+    'staff-sms': ('staff sms report', 'employee sms', 'اسٹاف ایس ایم ایس'),
+    'req-reports': ('requisition reports', 'purchase requests report', 'خریداری کی درخواستیں'),
+    'complaints': ('complaints and suggestions', 'school feedback', 'شکایات اور تجاویز', 'اسکول کی شکایات'),
+    'class-diaries': ('class diaries', 'class diary report', 'جماعت کی ڈائری'),
+    'message-history': ('sent messages', 'message history', 'بھیجے گئے پیغامات'),
+}
+
+
+def spoken_report(question):
+    text = f' {normalized(question)} '
+    if any(f' {marker} ' in text for marker in GUIDE_MARKERS):
+        return ''
+    known = [(len(normalized(phrase)), key) for key, phrases in SPOKEN_REPORTS.items()
+             if key in REPORT_LINKS for phrase in phrases if f' {normalized(phrase)} ' in text]
+    if not known:
+        return ''
+    longest = max(l for l,_ in known)
+    keys = {key for l,key in known if l == longest}
+    return next(iter(keys)) if len(keys) == 1 else ''
+
+
 REPORT_PERIOD_WORDS = {
     'today', 'yesterday', 'tomorrow', 'week', 'month', 'year', 'last', 'previous', 'next',
     'آج', 'اج', 'کل', 'گزشتہ', 'پچھلے', 'اگلے', 'ماہ', 'مہینے', 'ہفتے', 'ہفتہ', 'سال',

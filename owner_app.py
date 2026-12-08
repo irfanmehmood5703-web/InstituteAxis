@@ -270,14 +270,52 @@ def configure_owner_app(app,db,Student,Employee):
         from owner_report_questions import (
             GUIDE_QUESTIONS, QUICK_QUESTIONS, REPORT_LINKS, SUMMARY_KEYS, answer_report, guide_answer,
             ambiguous_report_names, report_matches, report_name, report_selection, requested_report_period,
+            spoken_report, detailed_report_url,
         )
         from whatsapp_reports import SUMMARIES, WEB_REPORTS, prefers_urdu
+        from owner_report_questions import GUIDE_MARKERS
+        from owner_report_intents import (
+            ALIASES, BREAKDOWNS, STATUS_WORDS, Intent, has, mentioned_label, resolve_intent,
+            speech_is_roman_urdu, words, period_in, continuation,
+        )
+        from owner_report_data import answer as data_answer
 
-        def selection_url(key, summary, period, urdu):
+        def selection_url(key, summary, period, urdu, **options):
             filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
             if period:
                 filters.update(date_from=period[0].isoformat(), date_to=period[1].isoformat())
-            return link('owner_app.ask_reports', **filters)
+            return link('owner_app.ask_reports', **filters, **options)
+
+        # Cookie contains only allowlisted filters, never raw questions, names,
+        # balances or rows. Signed-in school, user and campus form the boundary.
+        scope = [g.school_identity['scope'], str(session['owner_id']), g.owner_campus]
+        context_key = 'owner_report_context'
+        saved = session.get(context_key) or {}
+        previous = None
+        today = school_today()
+        if saved.get('scope') == scope and saved.get('key') in ALIASES.keys() | REPORT_LINKS.keys():
+            bounds = None
+            try:
+                if saved.get('period'):
+                    start, end = map(date.fromisoformat, saved['period'])
+                    if not (start <= end <= today and (end-start).days < 366):
+                        raise ValueError()
+                    bounds = (start,end)
+                previous = Intent(saved['key'],bounds,saved.get('breakdown',''),saved.get('status',''),
+                                  class_name=saved.get('class_name',''))
+            except (KeyError, TypeError, ValueError):
+                pass
+
+        def remember(key, dates, campus, *, breakdown='', status='', class_name=''):
+            session[context_key] = {
+                'scope': [*scope[:2],campus], 'key':key,
+                'period':[str(part) for part in dates] if dates else [],
+                'breakdown':breakdown, 'status':status, 'class_name':class_name,
+            }
+
+        def start_again():
+            session.pop(context_key, None)
+            return redirect(link('owner_app.ask_reports'), code=303)
 
         def catalogue_answer(urdu):
             return dict(urdu=urdu, title='دستیاب رپورٹس' if urdu else 'Available reports',
@@ -286,15 +324,106 @@ def configure_owner_app(app,db,Student,Employee):
 
         question = ''
         answer = None
-        today = school_today()
         if request.method == 'POST':
+            if request.form.get('reset_report') == '1':
+                return start_again()
             question = (request.form.get('example') or request.form.get('question', '')).strip()
             if not 1 <= len(question) <= 240:
                 abort(422, 'Enter a report question of up to 240 characters.')
             key, summary, period = report_selection(question, today)
-            urdu = prefers_urdu(question)
+            urdu = prefers_urdu(question) or speech_is_roman_urdu(question)
+            # Keep English labels for mixed-language attendance measure words.
+            if not prefers_urdu(question) and has(words(question), ('present', 'absent', 'late')):
+                urdu = False
+            question_words = words(question)
+            if not has(question_words, GUIDE_MARKERS) and key != 'catalogue':
+                effective_campus = g.owner_campus
+                scoped, typed_campus = mentioned_label(question, ('campus','کیمپس'), g.owner_campuses)
+                if has(question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')):
+                    effective_campus = ''
+                elif typed_campus is not None:
+                    effective_campus = typed_campus
+                if effective_campus != g.owner_campus:
+                    previous = None  # Never carry filters from another campus.
+                known = spoken_report(question)
+                if known and not summary:
+                    key = known
+                intent = resolve_intent(question,today,previous,key,g.owner_start)
+                if intent and scoped and typed_campus is None and not has(
+                    question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')
+                ):
+                    answer = dict(urdu=urdu,message=(
+                        'اوپر سے درست کیمپس منتخب کریں، یا کیمپس کا پورا محفوظ نام لکھیں۔' if urdu else
+                        'Select a campus above or use its exact registered name.'
+                    ))
+                class_capable = intent and intent.key in ('fee-received','fee-due','admissions-count','student-attendance')
+                class_name = ''
+                if class_capable and answer is None:
+                    typed_class = has(question_words, ('class','grade','کلاس','جماعت'))
+                    if typed_class and not has(question_words, ('by class','class wise','کلاس وار','جماعت وار')):
+                        q = db.session.query(Student.class_name).filter(Student.class_name!='')
+                        if effective_campus:
+                            q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==effective_campus)
+                        values = [row[0] for row in q.distinct()]
+                        _, class_name = mentioned_label(question,('class','grade','کلاس','جماعت'),values)
+                        # `Grade 7` can itself be the catalogue value.
+                        if not class_name:
+                            exact = [v for v in values if has(question_words,(v,)) and
+                                     has(words(v),('class','grade','کلاس','جماعت'))]
+                            if len(exact) == 1:
+                                class_name = exact[0]
+                        if not class_name:
+                            answer = dict(urdu=urdu,message=(
+                                'کلاس کا پورا محفوظ نام لکھیں۔' if urdu else 'Use the class name as saved in InstituteAxis.'
+                            ))
+                    elif previous and previous.key==intent.key and continuation(
+                        question,period_in(question,today)[0],intent.breakdown
+                    ):
+                        class_name = previous.class_name
+                # Do not display a wider monetary result for a narrower
+                # request we cannot interpret reliably.
+                if intent and answer is None and (
+                    re.search(r'\b(?:section|سیکشن)\s+[\w]+',question_words)
+                    or intent.key == 'fee-received' and has(question_words,
+                       ('in cash','cash only','bank only','by bank transfer','صرف نقد','نقد وصولی','صرف بینک'))
+                ):
+                    answer = dict(urdu=urdu,message=(
+                        'یہ اضافی فلٹر اسی وقت قابلِ اعتماد ہے جب اسے تفصیلی رپورٹ میں منتخب کیا جائے۔' if urdu else
+                        'Choose that section or receiving account in the detailed report so the numbers are not widened.'
+                    ))
+                    if intent.period and intent.key in SUMMARIES:
+                        answer['url'] = detailed_report_url(app,SUMMARIES[intent.key][2],intent.period,effective_campus)
+                if intent and answer is None:
+                    if intent.period:
+                        remember(intent.key,intent.period,effective_campus,breakdown=intent.breakdown,
+                                 status=intent.status,class_name=class_name or '')
+                        return redirect(selection_url(
+                            intent.key, True, intent.period, urdu, direct=1, breakdown=intent.breakdown,
+                            attendance_status=intent.status, following=int(intent.used_context),
+                            campus=effective_campus, **({'class_name':class_name} if class_name else {}),
+                        ),code=303)
+                    answer = data_answer(app,db,Student,Employee,intent,urdu,g.owner_campus,today)
+                supplied, when = period_in(question,today)
+                named_report = known if known and not summary else ''
+                if (not named_report and not key and previous and previous.key not in ALIASES
+                    and supplied and continuation(question,supplied,'')):
+                    named_report = previous.key
+                if answer is None and named_report:
+                    if scoped and typed_campus is None and not has(
+                        question_words, ('all campuses','تمام کیمپس','sab campus','saare campus')
+                    ):
+                        answer = dict(urdu=urdu,message=(
+                            'درست کیمپس منتخب کریں۔' if urdu else 'Select an exact campus before running this report.'
+                        ))
+                    elif supplied and when is None:
+                        answer = dict(urdu=urdu,message=(
+                            'درست تاریخ یا تاریخوں کی واضح مدت لکھیں۔' if urdu else 'Enter a valid date or explicit date range.'
+                        ))
+                    else:
+                        remember(named_report,when,effective_campus)
+                        return redirect(selection_url(named_report,False,when,urdu,campus=effective_campus),code=303)
             matches = ambiguous_report_names(question) if not summary else []
-            if matches or not key or key == 'catalogue':
+            if answer is None and (matches or not key or key == 'catalogue'):
                 matches = matches or report_matches(question)
                 if len(matches) == 1:
                     key, summary = matches[0], False
@@ -307,6 +436,7 @@ def configure_owner_app(app,db,Student,Employee):
                 if key and key != 'catalogue' and (period or not summary or key not in SUMMARY_KEYS):
                     if not period and (not summary or key not in SUMMARY_KEYS):
                         period = requested_report_period(question, today)
+                    remember(SUMMARIES[key][2] if summary and key not in ALIASES else key,period,g.owner_campus)
                     return redirect(selection_url(key, summary, period, urdu), code=303)
                 if key == 'catalogue':
                     answer = catalogue_answer(urdu)
@@ -315,19 +445,65 @@ def configure_owner_app(app,db,Student,Employee):
                               if key else guide_answer(app, question, urdu))
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
-            if key not in (SUMMARIES if summary else REPORT_LINKS):
+            if key not in (SUMMARIES.keys() | ALIASES.keys() if summary else REPORT_LINKS):
                 abort(404)
             period = report_period(today)
+            if request.args.get('direct') == '1':
+                if not summary or key not in ALIASES:
+                    abort(404)
+                breakdown = request.args.get('breakdown','')
+                status = request.args.get('attendance_status','')
+                if (breakdown and breakdown not in BREAKDOWNS[key]) or (
+                    status and (status not in STATUS_WORDS or not key.endswith('-attendance'))
+                ):
+                    abort(422, 'Choose a valid report breakdown.')
+                class_name = request.args.get('class_name','')
+                if class_name and (len(class_name)>160 or key not in (
+                    'fee-received','fee-due','admissions-count','student-attendance',
+                )):
+                    abort(422, 'Choose a valid report class.')
+                if class_name:
+                    q = db.session.query(Student.id).filter(Student.class_name==class_name)
+                    if g.owner_campus:
+                        q = q.join(D,D.student_id==Student.id).filter(D.data['campus'].as_string()==g.owner_campus)
+                    if q.first() is None:
+                        abort(404,'Class not found in this school and campus.')
+                intent = Intent(key,period,breakdown,status,request.args.get('following')=='1',class_name)
+                page = request.args.get('page','1')
+                if not re.fullmatch(r'[1-9][0-9]{0,3}',page):
+                    abort(422,'Choose a valid report page.')
+                page = int(page)
+                urdu = request.args.get('lang')=='ur'
+                answer = data_answer(app,db,Student,Employee,intent,urdu,g.owner_campus,today,page=page)
+                if answer.get('table_total',0):
+                    from owner_report_data import LIMIT
+                    paging = dict(direct=1,breakdown=breakdown,attendance_status=status,
+                                  following=int(intent.used_context),**({'class_name':class_name} if class_name else {}))
+                    if (page-1)*LIMIT >= answer['table_total']:
+                        abort(404,'No report rows on this page.')
+                    answer['offset']=(page-1)*LIMIT
+                    if page>1:
+                        answer['previous_page']=selection_url(key,True,period,urdu,page=page-1,**paging)
+                    if page*LIMIT<answer['table_total']:
+                        answer['next_page']=selection_url(key,True,period,urdu,page=page+1,**paging)
+                return render('ask-reports',question='',answer=answer,examples=QUICK_QUESTIONS,
+                              guide_examples=GUIDE_QUESTIONS, has_report_context=bool(previous))
             target = SUMMARIES[key][2] if summary else key
             widget = None
             if (not summary or key not in SUMMARY_KEYS) and target in KEYS and target not in WEB_REPORTS:
-                if period:
+                period_widgets = {'income-expenses','daily-profit','class-results','month-results',
+                                  'performance-bands','staff-attendance','sms'}
+                if period and target in period_widgets:
+                    g.owner_start, g.owner_end = period
+                elif period:
                     g.owner_month = period[1].strftime('%Y-%m')
                     g.owner_start = period[1].replace(day=1)
                     month_end = calendar.monthrange(period[1].year, period[1].month)[1]
                     g.owner_end = min(date(period[1].year, period[1].month, month_end), today)
                 widget = summaries([target])[target]
-                widget.update(context=f'{g.owner_start:%B %Y} · {g.owner_campus or "All campuses"}')
+                context_label = (f'{g.owner_start} to {g.owner_end}' if period and target in period_widgets
+                                 else f'{g.owner_start:%B %Y}')
+                widget.update(context=f'{context_label} · {g.owner_campus or "All campuses"}')
             answer = answer_report(
                 app, key, summary, period, request.args.get('lang') == 'ur', g.owner_campus,
                 widget_summary=widget, month=g.owner_month,
@@ -335,7 +511,7 @@ def configure_owner_app(app,db,Student,Employee):
         elif request.args.get('catalogue') == '1':
             answer = catalogue_answer(request.args.get('lang') == 'ur')
         return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS,
-                      guide_examples=GUIDE_QUESTIONS)
+                      guide_examples=GUIDE_QUESTIONS, has_report_context=bool(previous))
 
     def report_period(today):
         values = [request.args.get(name, '') for name in ('date_from', 'date_to')]

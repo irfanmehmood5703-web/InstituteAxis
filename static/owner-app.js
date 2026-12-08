@@ -64,8 +64,10 @@ if (dictation) {
       if (!response.ok) throw new Error('Report request failed');
       const html = new DOMParser().parseFromString(await response.text(), 'text/html');
       const result = html.querySelector('#report-answer .report-answer');
+      const thread = html.querySelector('[data-report-thread]');
       if (!result) throw new Error('No report answer was returned');
       answer.replaceChildren(result);
+      if (thread) form.querySelector('[data-report-thread]')?.replaceChildren(...thread.childNodes);
       history.replaceState(history.state, '', response.url);
       status.textContent = '';
       answer.focus({preventScroll: true});

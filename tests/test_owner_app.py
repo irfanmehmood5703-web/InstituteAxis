@@ -200,6 +200,170 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn(b'School SMS Report', duplicate.data)
         self.assertIn(b'Staff SMS Report', duplicate.data)
 
+    def test_conversation_date_then_student_names_and_tenant_boundary(self):
+        from datetime import timedelta
+        import owner_app
+
+        path = '/owner-app/reports/ask'
+        today = date(2026, 12, 8)
+        day_one = today.replace(day=1)
+        self.today = today
+        with self.tenant():
+            R = self.ops['receipt']
+            a = R.query.filter_by(student_id=1, voided=False).one()
+            a.day=today
+            bill = a.bill_id
+            for day, sid, amount, discount, voided in (
+                (day_one,1,12345,0,False), (day_one,1,10000,0,False),
+                (day_one-timedelta(days=1),1,80000,0,False),
+                (day_one,2,0,5000,False), (day_one,1,700000,0,True),
+            ):
+                db.session.add(R(student_id=sid, bill_id=bill, day=day, amount=amount,
+                                 discount=discount, voided=voided, account='Cash',token=secrets.token_urlsafe(20)))
+            db.session.commit()
+
+        def ask(question,campus='North',client=None,**kw):
+            browser=client or self.c
+            with browser.session_transaction() as session:
+                csrf=session['record_csrf']
+            response=browser.post(path,data=dict(question=question,campus=campus,_csrf=csrf,**kw),follow_redirects=True)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['Cache-Control'],'no-store')
+            return response
+
+        from unittest.mock import patch
+        with patch.object(owner_app,'school_today',return_value=today):
+            first=ask('Aaj kitni fee aayi?')
+            self.assertIn('1,000.25 روپے',first.get_data(as_text=True))
+            self.assertNotIn('question=',first.history[0].location)
+            mtd=ask('یکم سے لے کر آج تک؟')
+            self.assertIn('1,223.70 روپے',mtd.get_data(as_text=True))
+            self.assertIn('2026-12-01',mtd.get_data(as_text=True))
+            detail=ask('مجھے بچوں کے نام بتائیں، کن کن بچوں کی فیس آئی؟')
+            body=detail.get_data(as_text=True)
+            self.assertIn('پچھلے سوال کی مدت',body)
+            self.assertIn('1,223.70 روپے',body)
+            self.assertIn('50.00 روپے',body)  # Discount is not money received.
+            self.assertIn('OWNER-A pupil 1',body)
+            self.assertNotIn('OWNER-A pupil 2',body)  # Discount-only learner.
+            self.assertNotIn('OWNER-A pupil 4',body)
+            self.assertIn('2026-12-01',body)
+            self.assertIn('2026-12-08',body)
+            invalid=ask('And from 2026-12-31 to today?')
+            self.assertIn('Use two dates for a range',invalid.get_data(as_text=True))
+            self.assertIn('1,223.70 روپے', ask('صرف ٹوٹل').get_data(as_text=True))
+            other=ask('Which students paid?', 'North',self.login(1))
+            self.assertNotIn('OWNER-A',other.get_data(as_text=True))
+            self.assertNotIn('2026-12-01',other.get_data(as_text=True))
+            south=ask('Which students paid?','South')
+            self.assertNotIn('OWNER-A pupil 1',south.get_data(as_text=True))
+            self.assertNotIn('2026-12-01',south.get_data(as_text=True))
+            ask('',reset_report='1')
+            self.assertNotIn('previous question',ask('Which students paid?').get_data(as_text=True))
+            self.assertEqual(self.c.get(path+'?report=fee-received&summary=1&direct=1&breakdown=raw_sql').status_code,422)
+        with self.tenant():
+            self.assertEqual(self.ops['receipt'].query.count(),9)
+
+    def test_native_finance_payroll_and_attendance_read_only_tables(self):
+        from datetime import timedelta
+        lm=app.extensions['ledger_models'];fm=app.extensions['finance_models']
+        with self.tenant():
+            account=fm['account'].query.first()
+            period=fm['period'].query.first()
+            J=lm['journal'];L=lm['line']
+            for i,campus in enumerate(('North','South'),1):
+                journal=J(token=secrets.token_urlsafe(20),fingerprint='test',day=self.today,
+                          campus=campus,kind='journal',period_id=period.id,actor='Fixture',actor_key='owner:1')
+                db.session.add(journal);db.session.flush()
+                for kind,dr,cr in [('Income',0,105000*i),('Expense',5000*i,0),('Assets',100000*i,0)]:
+                    db.session.add(L(journal_id=journal.id,account_id=account.id,debit=dr,credit=cr,snapshot=dict(account_class=kind)))
+            Salary=self.ops['salary']
+            db.session.add(Salary(employee_id=1,month=self.today.strftime('%Y-%m'),earnings=125000,
+                                    deductions=5000,net=120000,detail={},paid=10000,paid_date=self.today))
+            self.ops['daily'].query.filter_by(kind='student',person_id=1,day=self.today).one().status='Absent'
+            db.session.commit()
+        def ask(question):
+            with self.c.session_transaction() as ss:
+                csrf=ss['record_csrf']
+            res=self.c.post('/owner-app/reports/ask',data=dict(_csrf=csrf,campus='North',question=question),follow_redirects=True)
+            self.assertEqual(res.status_code,200)
+            return res.get_data(as_text=True)
+        ledger=ask('Income and expenses today by day')
+        self.assertIn('PKR 1,050.00',ledger);self.assertIn('PKR 1,000.00',ledger)
+        self.assertNotIn('PKR 2,100.00',ledger)
+        self.assertIn('PKR 1,100.00',ask('Salary summary this month, names'))
+        paid=ask('How much salary was paid today, by day?')
+        self.assertIn('Salary payments',paid);self.assertIn('PKR 100.00',paid)
+        self.assertNotIn('PKR 1,200.00',paid)
+        self.assertIn('PKR 2,499.75',ask('Which students have fee outstanding this month?'))
+        self.assertIn('OWNER-A pupil 1',ask('List absent students today'))
+        self.assertNotIn('OWNER-A pupil 4',ask('List absent students today'))
+        self.assertIn('OWNER-A pupil 1',ask('New admissions this month, names'))
+
+    def test_report_conversation_keeps_exact_class_and_campus_scope(self):
+        with self.tenant():
+            db.session.get(Student,2).class_name='Two'
+            db.session.get(Student,4).class_name='Two'
+            db.session.commit()
+        path='/owner-app/reports/ask'
+        with self.c.session_transaction() as sess:
+            csrf=sess['record_csrf']
+        def ask(q,campus='North'):
+            res=self.c.post(path,data=dict(_csrf=csrf,campus=campus,question=q),follow_redirects=True)
+            self.assertEqual(res.status_code,200)
+            return res
+        response=ask('Fee collected today for class One')
+        self.assertIn(b'PKR 1,000.25',response.data)
+        self.assertTrue(response.request.args.get('class_name')=='One')
+        later=ask('And which students paid?')
+        self.assertEqual(later.request.args.get('class_name'),'One')
+        self.assertIn(b'OWNER-A pupil 1',later.data);self.assertNotIn(b'OWNER-A pupil 4',later.data)
+        other=ask('Fee collected today for South campus and class Two')
+        self.assertEqual(other.request.args.get('campus'),'South')
+        self.assertIn(b'PKR 2,000.00',other.data)
+        self.assertNotIn(b'PKR 1,000.25',other.data)
+        bad=ask('Fee collected today for class Unknown')
+        self.assertIn(b'Use the class name as saved',bad.data)
+        self.assertNotIn(b'PKR',bad.data)
+        bad=ask('Fee collected today for Bogus campus')
+        self.assertIn(b'Select a campus',bad.data);self.assertNotIn(b'PKR',bad.data)
+        narrow=ask('Fee collected today in cash')
+        self.assertIn(b'Choose that section or receiving account',narrow.data)
+        self.assertNotIn(b'PKR',narrow.data)
+        self.assertEqual(self.c.get(path+'?report=fee-received&summary=1&direct=1&class_name=Bogus').status_code,404)
+        exam=ask('Show exam results this month')
+        self.assertEqual(exam.request.args.get('report'),'class-results')
+        again=ask('And yesterday?')
+        self.assertEqual(again.request.args.get('report'),'class-results')
+
+    def test_payer_pagination_keeps_dates_and_all_rows(self):
+        from html import unescape
+        import re
+        with self.tenant():
+            for i in range(25):
+                person=Student(admission_no='PAGER-'+str(i),name='Pagination Pupil '+str(i).zfill(2),
+                               class_name='One',status='Active')
+                db.session.add(person);db.session.flush()
+                db.session.add(self.rm['student'](student_id=person.id,data={'campus':'North'}))
+                bill=self.ops['bill'](student_id=person.id,month=self.today.strftime('%Y-%m'),
+                                     due=self.today,lines=[{'particular':'Tuition','amount':10000}],paid=100)
+                db.session.add(bill);db.session.flush()
+                db.session.add(self.ops['receipt'](student_id=person.id,bill_id=bill.id,
+                                                   day=self.today,amount=100,account='Cash',token=secrets.token_urlsafe(20)))
+            db.session.commit()
+        with self.c.session_transaction() as sess:
+            csrf=sess['record_csrf']
+        result=self.c.post('/owner-app/reports/ask',data=dict(
+            _csrf=csrf,campus='North',question='Which students paid today?'),follow_redirects=True)
+        first=result.get_data(as_text=True)
+        self.assertIn('1–25',first);self.assertIn('PKR 1,025.25',first)
+        self.assertNotIn('Pagination Pupil 24',first)
+        link=unescape(re.search(r'href="([^"]+)"[^>]*>Next page', first)[1])
+        second=self.c.get(link).get_data(as_text=True)
+        self.assertIn('Pagination Pupil 24',second);self.assertNotIn('OWNER-A pupil 1',second)
+        self.assertIn('PKR 1,025.25',second);self.assertIn('26–26',second)
+        self.assertIn('campus=North',link);self.assertIn('date_from='+self.today.isoformat(),link)
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)

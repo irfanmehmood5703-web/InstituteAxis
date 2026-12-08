@@ -178,7 +178,7 @@ pages('owner_app:home owner_app:widgets', 'Use the owner dashboard to monitor yo
       'Refresh for recent changes, and check the date and campus before comparing totals.')
 pages('owner_app:reports owner_app:report owner_app:ask-reports', 'Open a saved school report or ask for a summary.',
       'Choose a campus and open the report card you need, or select Ask for a report.',
-      'Enter a question in Urdu or English. Use Speak if available and check the recognised text before using the result.',
+      'Speak or type in Urdu, Roman Urdu or English. Ask for names or a different date next, or start a new question to clear the previous filters.',
       'Check the date or reporting period next to the total. Open the detailed report to see the underlying records.')
 pages('owner_app:approvals owner_app:leave-review', 'Review pending requests within the selected campus.',
       'Open a request and read its details and current status.',
