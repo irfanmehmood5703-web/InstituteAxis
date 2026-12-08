@@ -29,6 +29,100 @@ window.addEventListener('schoolflow:resume', () => {
 });
 for(const frame of document.querySelectorAll('[data-tool-frame]:not([data-assistant-frame])'))frame.addEventListener('load',()=>{try{const doc=frame.contentDocument;const resize=()=>frame.style.height=Math.max(500,doc.documentElement.scrollHeight)+'px';resize();new ResizeObserver(resize).observe(doc.body);}catch{/* Authentication and same-origin policy remain authoritative. */}});
 
+// Reports can contain different datasets and layouts. Reuse the authorized
+// source page and excerpt only visible data cells, never its controls or HTML.
+const initializedReportSources = new WeakSet();
+function mountReportSources(root) {
+  for (const source of root.querySelectorAll('[data-report-source]')) {
+    if (initializedReportSources.has(source)) continue;
+    initializedReportSources.add(source);
+    const frame = source.querySelector('iframe');
+    const status = source.querySelector('[data-source-status]');
+    const excerpt = source.querySelector('[data-source-excerpt]');
+    const expand = source.querySelector('[data-source-expand]');
+    const urdu = source.lang === 'ur';
+    const unavailable = urdu ? 'یہ رپورٹ یہاں نہیں کھل سکی۔ نیچے سے اصل رپورٹ کھولیں۔'
+      : 'This report could not load here. Open the source report below.';
+    function readSource(event) {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc?.URL || doc.URL === 'about:blank') {
+          if (event) throw new Error('source unavailable');
+          return;
+        }
+        const url = new URL(doc.URL);
+        const main = doc.querySelector('main');
+        if (url.origin !== location.origin || !/^\/(workspace|records|owner-app)(\/|$)/.test(url.pathname)
+            || !main || !doc.querySelector('meta[name="schoolflow-document"]')) throw new Error('source unavailable');
+        status.hidden = true;
+        excerpt.replaceChildren();
+        for (const original of [...main.querySelectorAll('table')].slice(0, 8)) {
+          if (excerpt.childElementCount >= 2) break;
+          if (!original.getClientRects().length || original.tHead?.rows.length !== 1) continue;
+          const headers = [...original.tHead.rows[0].cells];
+          if (headers.length < 2 || headers.length > 20 || headers.some(cell => cell.colSpan !== 1)) continue;
+          const columns = headers.map(cell => cell.innerText.trim()).map((value, index) => [value, index]).filter(
+            ([label]) => label && !/^(actions?|select|edit|delete|print|عمل|کارروائی)$/i.test(label)
+          );
+          if (columns.length < 2) continue;
+          const rows = [...original.tBodies].flatMap(body => [...body.rows])
+            .filter(row => row.getClientRects().length && row.cells.length === headers.length &&
+              [...row.cells].every(cell => cell.colSpan === 1 && cell.rowSpan === 1)).slice(0, 6);
+          if (!rows.length) continue;
+          const wrapper = document.createElement('div');
+          wrapper.className = 'report-table';
+          wrapper.tabIndex = 0;
+          wrapper.setAttribute('aria-label', urdu ? 'اصل رپورٹ کی ابتدائی سطریں' : 'Preview rows from source report');
+          const table = document.createElement('table');
+          const line = values => {
+            const row = document.createElement('tr');
+            for (const value of values) {
+              const cell = document.createElement('td');
+              const bdi = document.createElement('bdi');
+              bdi.textContent = value.slice(0, 240);
+              cell.append(bdi);
+              row.append(cell);
+            }
+            return row;
+          };
+          const head = table.createTHead().insertRow();
+          for (const [label] of columns) {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = label;
+            head.append(cell);
+          }
+          const body = table.createTBody();
+          for (const row of rows) body.append(line(columns.map(([, index]) => row.cells[index].innerText.trim())));
+          wrapper.append(table);
+          excerpt.append(wrapper);
+        }
+        if (excerpt.childElementCount) {
+          const caption = document.createElement('p');
+          caption.className = 'muted small';
+          caption.textContent = urdu ? 'اصل رپورٹ کی ابتدائی سطریں' : 'First rows from the saved report';
+          excerpt.prepend(caption);
+          excerpt.hidden = false;
+          expand.hidden = false;
+          frame.hidden = true;
+        }
+      } catch {
+        status.textContent = unavailable;
+        status.hidden = false;
+        frame.hidden = true;
+      }
+    }
+    expand.addEventListener('click', () => {
+      frame.hidden = !frame.hidden;
+      expand.textContent = frame.hidden ? (urdu ? 'مکمل رپورٹ یہیں دکھائیں' : 'Show the full report here')
+        : (urdu ? 'مکمل رپورٹ چھپائیں' : 'Hide the full report');
+    });
+    frame.addEventListener('load', readSource);
+    if (frame.contentDocument?.URL) readSource();
+  }
+}
+mountReportSources(document);
+
 const dictation = document.querySelector('[data-report-dictation]');
 if (dictation) {
   const input = document.getElementById('report-question');
@@ -40,6 +134,9 @@ if (dictation) {
   const ask = form.querySelector('button[type="submit"]');
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = false;
+
+  // Once the question changes, a card from a prior question is not its answer.
+  input.addEventListener('input', () => { answer.hidden = true; });
 
   function setListening(listening) {
     active = listening;
@@ -54,6 +151,7 @@ if (dictation) {
       return;
     }
     input.value = transcript.trim().slice(0, input.maxLength);
+    answer.hidden = true;
     status.textContent = 'Getting your report…';
     ask.disabled = speak.disabled = language.disabled = true;
     try {
@@ -75,6 +173,8 @@ if (dictation) {
         return;
       }
       answer.replaceChildren(result);
+      answer.hidden = false;
+      mountReportSources(answer);
       if (thread) form.querySelector('[data-report-thread]')?.replaceChildren(...thread.childNodes);
       history.replaceState(history.state, '', response.url);
       status.textContent = '';

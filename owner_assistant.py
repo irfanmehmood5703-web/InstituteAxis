@@ -11,13 +11,14 @@ from datetime import timedelta
 
 from flask import url_for
 
-from owner_report_intents import ALIASES, BREAKDOWNS, STATUS_WORDS, ADMISSION_TERMS, admission_count_topic, has, period_in, resolve_intent, words
+from owner_report_intents import ALIASES, BREAKDOWNS, STATUS_WORDS, ADMISSION_TERMS, EXPENSE_TERMS, INCOME_TERMS, admission_count_topic, has, period_in, resolve_intent, words
 from owner_report_questions import REPORT_LINKS, SPOKEN_REPORTS, GUIDE_MARKERS, report_name, report_selection, spoken_report
 from whatsapp_reports import SUMMARIES
 from how_to import SEARCH_ALIASES, search_articles
 
 NATIVE_LABELS = {
     **{key: config[1] for key,config in SUMMARIES.items() if key in ALIASES},
+    'expense-total': 'School expenses',
     'salary-payments': 'Actual salary payments by payment date (not payroll month)',
 }
 NATIVE_BASIS = {
@@ -27,6 +28,7 @@ NATIVE_BASIS = {
     'student-attendance': 'Recorded daily student attendance marks including absences',
     'staff-attendance': 'Recorded daily employee attendance marks including absences',
     'income-expense': 'Actual ledger postings by date; income, expense and net',
+    'expense-total': 'Actual posted expense lines by journal date, net of expense reversals',
     'salary-due': 'Generated salary by payroll month and remaining balance',
     'salary-payments': 'Saved salary actually paid, by payment date',
 }
@@ -90,6 +92,8 @@ TOPICS = {
     'داخلہ':'admission enrollment students', 'داخلے':'admission enrollment students',
     'پرانے':'legacy import migration', 'منتقلی':'migration transfer import',
     'حساب':'ledger accounting finance', 'نفع':'profit net income finance ledger',
+    'خرچ':'expenses spending finance ledger', 'خرچہ':'expenses spending finance ledger',
+    'ایکسپینس':'expenses spending finance ledger', 'ایکسپنس':'expenses spending finance ledger',
     'اخراجات':'expenses finance ledger', 'آمدنی':'income finance receipts',
     'رسید':'receipt collection paid cash', 'وصول':'received collection fees',
     'فیس':'fee receipt payment challans', 'رقم':'amount cash pay',
@@ -103,11 +107,11 @@ def _terms(text, *, expand=True):
     from assistant_service import STOP
     raw=words(text).split()
     filler=STOP|{
-        'school','today','yesterday','month','week','year','now','tell','get','show','report','please',
+        'school','today','yesterday','month','week','year','now','tell','get','show','report','reports','reporting','please','pull','display','open','view','find',
         'school','skool','batao','batayen','bataen','mujhe','tak','lekar','yani','yakum',
         'از','آج','اج','اب','کل','ماہ','مہینے','ہفتے','سال','یکم','ایکم','تک','سے','لے','کر','کے','کی','کا',
         'یہ','وہ','مجھے','یعنی','آپ','اپ','بتائیں','بتاؤ','بتاو','کوئی','کیا','ہے','ہیں','ہوا','ہوئی',
-        'ہوئے','میں','سکول','اسکول','رپورٹ','کچھ','وہی','दिखाओ','आज','कल','तक','से','स्कूल',
+        'ہوئے','میں','سکول','اسکول','رپورٹ','رپورٹس','رپورٹیں','کچھ','وہی','दिखाओ','आज','कल','तक','से','स्कूल',
     }
     result={token for token in raw if len(token)>1 and token not in filler}
     for token in list(result):
@@ -119,7 +123,7 @@ def _terms(text, *, expand=True):
         for phrase,tokens in TOPICS.items():
             if ' ' in phrase and has(' '.join(raw),(phrase,)):
                 result.update(tokens.split())
-    return result
+    return result - filler
 
 
 def ranked_sources(app, full, question):
@@ -178,9 +182,10 @@ DATA_TERMS = {
         ('attendance','absent','present','late','missing','حاضری','غیرحاضر','غیر حاضر','hazri','ghairhazir'),
     ),
     'income-expense':(
-        ('profit','income','expense','expenses','spend','expenditure','turnover','net','نفع','آمدنی','اخراجات','nafa','kharcha','aamdani'),
+        (*INCOME_TERMS,'turnover'),
         (),
     ),
+    'expense-total': (EXPENSE_TERMS, ()),
     'salary-due':(
         ('salary','salaries','payroll','تنخواہ','تنخواہیں','پے رول','tankhwa','tankhwah'),
         ('due','owed','outstanding','balance','generated','pending','باقی','بقایا','تیار'),
@@ -200,6 +205,8 @@ def semantic_dataset(question):
         return ''
     keys=[]
     for key,(subjects,actions) in DATA_TERMS.items():
+        if key=='expense-total' and has(text,INCOME_TERMS):
+            continue
         if key=='admissions-count' and has(text,ADMISSION_TERMS) and not admission_count_topic(text):
             continue
         if has(text,subjects) and (not actions or has(text,actions)):
@@ -230,6 +237,15 @@ def library_actions(app, question, *, today):
         key=precise_choice(guides,text)
         return [Action('guide',key)] if key else []
     if period_named and period is None:
+        return []
+    # Domain-only requests must show choices, not an unrelated report whose
+    # title happens to contain a generic word like "reports".
+    subjects=_terms(question,expand=False)
+    broad={'fee','fees','فیس','finance','financial','ledger','finances','فنانس',
+           'admission','admissions','داخلہ','داخلے','attendance','حاضری','exam',
+           'exams','امتحان','payroll','salary','salaries','تنخواہ','staff','students',
+           'student','استاد','اساتذہ','طلبہ','بچے'}
+    if not subjects or subjects <= broad:
         return []
     key=precise_choice(reports,text)
     return [Action('report',key,period)] if key else []

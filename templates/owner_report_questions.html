@@ -1,7 +1,7 @@
 <a class="text-button" href="{{owner_link('owner_app.reports')}}">← Reports</a>
 <section class="panel report-question">
   <h1>Ask for a report</h1>
-  <p class="muted">Speak or type in Urdu, Roman Urdu or English. Ask about a report or how to use any InstituteAxis feature. Reports use the campus selected above.</p>
+  <p class="muted">Speak or type in Urdu, Roman Urdu or English. Ask for a figure or name a school report. The answer uses the selected campus and saved records.</p>
   <form method="post" action="{{owner_link('owner_app.ask_reports')}}">
     {{csrf()}}
     <label for="report-question">Your question</label>
@@ -69,7 +69,12 @@
             {% endif %}
           {% endif %}
           {% if answer.preview_url %}
-            <iframe class="report-inline-preview" title="{{answer.title}}" src="{{answer.preview_url}}" loading="lazy" sandbox="allow-same-origin"></iframe>
+            <div data-report-source lang="{{'ur' if answer.urdu else 'en'}}">
+              <p class="muted small" data-source-status role="status">{{'اصل رپورٹ لوڈ ہو رہی ہے…' if answer.urdu else 'Loading the saved report…'}}</p>
+              <div data-source-excerpt hidden></div>
+              <button type="button" class="text-button" data-source-expand hidden>{{'مکمل رپورٹ یہیں دکھائیں' if answer.urdu else 'Show the full report here'}}</button>
+              <iframe class="report-inline-preview" title="{{answer.title}}" src="{{answer.preview_url}}" loading="lazy" sandbox="allow-same-origin"></iframe>
+            </div>
           {% endif %}
           {% if answer.guide %}
             <div lang="en" dir="ltr" class="report-guide">

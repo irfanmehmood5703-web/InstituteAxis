@@ -373,6 +373,7 @@ body { margin: 0; background: var(--canvas); color: var(--ink); font: 16px/1.5 s
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 @media print{.owner-header,.bottom-nav,.quick-actions,.operations-grid,.campus-dialog,.pin-controls,button,.skip-link,.sync-note{display:none!important}body{background:white}.owner-main{padding:0;max-width:none}.panel,.summary-card{box-shadow:none;break-inside:avoid;border-radius:8px}a{color:#172d26}.report-table{overflow:visible}.report-table th,.report-table td{font-size:9pt;padding:5px}.details-link{display:none}}
 
+.report-inline-preview[hidden], [data-source-expand][hidden] { display: none; }
 .report-inline-preview {
   display: block;
   width: 100%;

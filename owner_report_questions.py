@@ -25,6 +25,7 @@ QUICK_QUESTIONS = (
     'How many admissions this month?',
     'Student attendance today',
     'Staff attendance today',
+    'آج اسکول کا کتنا خرچ ہوا؟',
     'آج کوئی فیس آئی ہے؟',
     'آج کتنے بچے پریزنٹ تھے؟',
 )
@@ -159,6 +160,13 @@ def report_selection(question, today):
         return '', False, None
 
     chosen = select_report(question)
+    # The shared WhatsApp selector treats any word "report" as a request for
+    # the whole menu. In Owner, let such a question search every actual report.
+    if chosen and chosen[0]=='catalogue' and text.strip() not in (
+        'report','reports','all reports','show all reports','browse reports','available reports',
+        'رپورٹ','رپورٹس','تمام رپورٹیں','تمام رپورٹس','ساری رپورٹس','رپورٹس دکھائیں','دستیاب رپورٹس',
+    ):
+        chosen = None
     if not chosen or chosen[0] == 'catalogue':
         words = set(text.split())
         fee = words & {'فیس', 'fees', 'fee'}

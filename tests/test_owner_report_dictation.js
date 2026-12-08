@@ -15,10 +15,10 @@ test('owner native Urdu transcript submits once without an Ask tap', async () =>
   };
   const branch = {replaceChildren(...nodes) { ui.context = nodes; }};
   const ask = {}, speak = {addEventListener: (_, fn) => { events.click = fn; }};
-  const status = {}, language = {value: 'ur-PK'}, input = {form, maxLength: 240};
+  const status = {}, language = {value: 'ur-PK'}, input = {form, maxLength: 240, addEventListener: (_, fn) => {events.input = fn;}};
   const answer = {
     replaceChildren(html) { ui.answer = html; },
-    focus() {}, scrollIntoView() {},
+    focus() {}, scrollIntoView() {}, querySelectorAll: () => [],
   };
   const result = {localName: 'section'};
   const thread = {childNodes: [{localName: 'button'}]};
@@ -60,13 +60,16 @@ test('owner native Urdu transcript submits once without an Ask tap', async () =>
   assert.deepEqual(ui.context,thread.childNodes);
   assert.equal(ask.disabled,false);
   assert.equal(status.textContent,'');
+  assert.equal(answer.hidden,false);
+  events.input();
+  assert.equal(answer.hidden,true);
 });
 
 test('a voice-driven campus change refreshes the form before the next typed question', async () => {
   const events = {}, campus = 'North', target = 'South';
   const field = value => ({namedItem:k=>({value:k==='campus'?value:'2026-12'})});
   const form = {action:'/owner-app/reports/ask?campus=North', elements:field(campus), querySelector:()=>ask};
-  const ask = {}, language = {value:'ur-PK'}, input = {form,maxLength:240}, speak = {
+  const ask = {}, language = {value:'ur-PK'}, input = {form,maxLength:240,addEventListener() {}}, speak = {
     addEventListener:(_,fn)=>{events.click=fn;},
   };
   const status = {}, dictation = {querySelector:s=>s==='[data-report-speak]'?speak:status};

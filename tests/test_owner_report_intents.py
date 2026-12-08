@@ -55,3 +55,22 @@ class ReportIntentTests(unittest.TestCase):
         self.assertEqual(mentioned_label('campus North Main',('campus',),choices),(True,'North Main'))
         self.assertEqual(mentioned_label('North campus and South campus',('campus',),choices),(True,None))
         self.assertEqual(mentioned_label('Northeast campus',('campus',),choices),(True,None))
+
+class ExpenseAndContextTests(unittest.TestCase):
+    def test_native_expenses_in_multiple_unseen_word_orders(self):
+        today=date(2026,12,8)
+        prior=resolve_intent('new admissions today',today)
+        for question,period in (
+            ('اج کتنا ایکسپینس ہوا ہے اسکول میں', (today,today)),
+            ('kal school ke kharchay kitnay thay', (date(2026,12,7),date(2026,12,7))),
+            ('This month show school spending', (date(2026,12,1),today)),
+            ('کل سکول کے اکسپنس کتنے تھے', (date(2026,12,7),date(2026,12,7))),
+        ):
+            with self.subTest(question=question):
+                result=resolve_intent(question,today,prior)
+                self.assertEqual((result.key,result.period),('expense-total',period))
+                self.assertFalse(result.used_context)
+        self.assertEqual(resolve_intent('Income and expenses today',today,prior).key,'income-expense')
+        self.assertIsNone(resolve_intent('آج خرخر کالا کتنا تھا',today,prior))
+        self.assertIsNone(resolve_intent('Today tell me qzz equipment names',today,prior))
+        self.assertEqual(resolve_intent('اور کل؟',today,prior).key,'admissions-count')

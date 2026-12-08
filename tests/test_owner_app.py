@@ -535,6 +535,74 @@ class OwnerAppTests(unittest.TestCase):
             zero=ask('Yakum December se 2 December tak koi admission hua?',campus='South')
             self.assertIn(b'No new admissions were recorded',zero.data)
 
+    def test_voice_expenses_replace_old_admissions_and_use_only_posted_scope(self):
+        from datetime import timedelta
+        lm=app.extensions['ledger_models'];fm=app.extensions['finance_models']
+        yesterday=self.today-timedelta(days=1)
+        for tenant,entries in enumerate((
+            [('North',self.today,'Expense',70000,0), ('North',self.today,'Expense',0,5500),
+             ('North',self.today,'Income',0,350000), ('South',self.today,'Expense',91000,0),
+             ('North',yesterday,'Expense',21000,0)],
+            [('North',self.today,'Expense',999999,0)],
+        )):
+            with self.tenant(tenant):
+                db.session.get(Student,1).class_name='Nine'
+                account=fm['account'].query.first(); period=fm['period'].query.first()
+                for campus,day,kind,debit,credit in entries:
+                    j=lm['journal'](token=secrets.token_urlsafe(20),fingerprint='voice-expense-test',
+                         day=day,campus=campus,kind='journal',period_id=period.id,actor='Fixture',actor_key='owner:1')
+                    db.session.add(j);db.session.flush()
+                    db.session.add(lm['line'](journal_id=j.id,account_id=account.id,debit=debit,credit=credit,
+                                                snapshot={'account_class':kind}))
+                db.session.commit()
+
+        def ask(question, client=None, campus='North'):
+            client=client or self.c
+            with client.session_transaction() as state: csrf=state['record_csrf']
+            r=client.post('/owner-app/reports/ask',data=dict(_csrf=csrf,campus=campus,question=question),follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            return r
+
+        before=ask('آج کلاس نائن میں کتنے داخلے ہوئے؟')
+        self.assertEqual(before.request.args.get('report'),'admissions-count')
+        self.assertEqual(before.request.args.get('class_name'),'Nine')
+        sample=ask('اج کتنا ایکسپینس ہوا ہے اسکول میں')
+        self.assertEqual(sample.request.args.get('report'),'expense-total')
+        self.assertIsNone(sample.request.args.get('class_name'))
+        self.assertEqual(sample.request.args.get('date_from'),str(self.today))
+        self.assertIn('<dt>درج اخراجات</dt><dd>645.00 روپے</dd>',sample.get_data(as_text=True))
+        self.assertNotIn('<dt>کل داخلے</dt>',sample.get_data(as_text=True))
+        self.assertNotIn('3,500.00 روپے',sample.get_data(as_text=True))
+        self.assertNotIn('999.99 روپے',sample.get_data(as_text=True))
+        self.assertIn('210.00 روپے',ask('Aur kal ka kitna kharcha?').get_data(as_text=True))
+        self.assertIn(b'PKR 910.00', ask('How much did we spend today at South campus?').data)
+        self.assertIn(b'PKR 9,999.99', ask('Today expenses', self.login(1)).data)
+        self.assertIn(b'Choose that section or receiving account',ask('Cash only expenses today').data)
+        with self.tenant():
+            self.assertEqual(lm['line'].query.count(),5)
+
+    def test_unknown_topic_does_not_inherit_report_and_catalogue_search_still_works(self):
+        def ask(q):
+            with self.c.session_transaction() as s: csrf=s['record_csrf']
+            r=self.c.post('/owner-app/reports/ask',data={'_csrf':csrf,'question':q,'campus':'North'},follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            return r
+        self.assertEqual(ask('How many new admissions today?').request.args.get('report'),'admissions-count')
+        self.assertEqual(ask('And yesterday?').request.args.get('report'),'admissions-count')
+        self.assertNotIn(b'Total admissions',ask('Today how much qzzunrecognized?').data)
+        self.assertIn(b'could not match this to a reliable report',ask('Today how much qzzunrecognized?').data)
+        for question,key in (
+            ('Pull the trial balance report','ledger-trial'),
+            ('Pull the roll number slips report','roll-slips'),
+            ('Show me the employee salary report','salary-report'),
+            ('Please show the family SMS report','family-sms'),
+        ):
+            with self.subTest(question=question):
+                response=ask(question)
+                self.assertEqual(response.request.args.get('report'),key)
+                self.assertIn(b'data-report-source',response.data)
+                self.assertIn(b'sandbox="allow-same-origin"',response.data)
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)

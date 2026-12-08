@@ -27,6 +27,17 @@ def admission_count_topic(text):
     return has(text,ADMISSION_TERMS) and not has(text,ADMISSION_OTHER)
 
 
+# Urdu speech often transcribes the English loanword, not "خرچ".
+EXPENSE_TERMS = (
+    'expense', 'expenses', 'expenditure', 'spending', 'spent', 'did we spend',
+    'kharch', 'kharcha', 'kharchay', 'kharche', 'kharca', 'akhrajat',
+    'خرچ', 'خرچہ', 'خرچے', 'اخراجات', 'خرچوں',
+    'ایکسپینس', 'ایکسپینسز', 'ایکسپنس', 'ایکسپنسز', 'اکسپینس', 'اکسپنس',
+    'ایکس پینس', 'ایکس پنس', 'खर्च', 'खर्चा', 'एक्सपेंस', 'एक्सपेंसेस',
+)
+INCOME_TERMS = ('income', 'revenue', 'earnings', 'profit', 'loss', 'net', 'آمدنی', 'امدنی',
+                'نفع', 'منافع', 'نقصان', 'aamdani', 'amadni', 'nafa', 'munafa', 'आमदनी', 'आय')
+
 # Shared keys use the existing report catalogue. Explicit interpretations here
 # handle real conversational phrasing before the catalogue's title matching.
 ALIASES = {
@@ -67,10 +78,10 @@ ALIASES = {
     ),
     'income-expense': (
         'income and expenses', 'income and expense', 'income expense',
-        'income expenses', 'profit and loss', 'how much did we spend',
-        'total expenses', 'total income', 'kitna kharcha', 'kitni amadni',
-        'kharchay', 'آمدنی اور اخراجات', 'کتنا خرچ', 'کل اخراجات', 'کل آمدنی',
+        'income expenses', 'profit and loss', 'total income', 'kitni amadni',
+        'آمدنی اور اخراجات', 'کل آمدنی',
     ),
+    'expense-total': EXPENSE_TERMS,
     'salary-payments': (
         'salaries paid', 'salary paid', 'salary was paid', 'salaries were paid', 'salary payments', 'payroll payments',
         'paid out in salaries', 'salary kitni ada', 'tanakhwa di', 'تنخواہ ادا',
@@ -88,7 +99,7 @@ BREAKDOWNS = {
     'fee-received': ('students', 'accounts', 'days'),
     'fee-due': ('students',), 'admissions-count': ('students',),
     'student-attendance': ('people',), 'staff-attendance': ('people',),
-    'income-expense': ('days',), 'salary-due': ('people',), 'salary-payments': ('people','days'),
+    'income-expense': ('days',), 'expense-total': ('days',), 'salary-due': ('people',), 'salary-payments': ('people','days'),
 }
 MONTHLY = frozenset(('fee-due', 'salary-due'))
 STATUS_WORDS = {
@@ -409,6 +420,45 @@ def continuation(question, has_period, breakdown):
                          r'یکم\b|ایکم\b|پہلی\b|[0-9]{1,4}\b)', text) or re.search(FIRST_TO_NOW, text))
 
 
+# A date alone does not authorize repeating the previous dataset. Only a
+# question made exclusively of known follow-up words can inherit that topic.
+_FOLLOWUP_WORDS = frozenset(words('''
+    and or now please tell show give me again same for the from between in on
+    it this that these those of to through until about what how much many also
+    was were is are did do using use during by day days dated date wise
+    week month year weekly monthly yearly 1st first second third fourth
+    last past earlier current previous next only just total amount figure
+    breakdown details detail list table names name students children kids
+    pupils staff employees teachers people account accounts period range
+    which who paid dates school class grade since ending starting as at a an
+    today yesterday tomorrow latest prior
+    aur ab isi is us se say ko ki ke ka batao bataen bataein dikhao mujhe
+    sirf bas aj aaj kal pichlay pichle mahinay mahine mahena saal hafta haftay
+    tak tk tareekh tarikh tarik le lay kar ker lekar din total naam tafseel arsay hazaar hazar
+    tafsil rozana kitne kitna kitni kis kin kon kaun wali wala hui hua hai
+    skool school mein main men
+    اور اب مجھے دکھائیں دکھاؤ بتاؤ بتائیں پھر دوبارہ اسی انھی انہی پچھلی
+    پچھلے گزشتہ اس آج اج کل یکم ایکم ایک پہلی ہفتے ہفتہ مہینہ مہینے ماہ سال
+    تاریخ مدت دن سے تک لے لیکر کر کے دو ہزار اور کی کا میں پر سمیت صرف ٹوٹل کل رقم
+    تفصیل فہرست نام اکاونٹ اکاؤنٹ وار تاریخوار روزانہ والے والی والا بتا دیں
+    کتنے کتنا کتنی کیا ہوئے ہوا ہوئی ہے ہیں کس کن کون بچے بچوں طلبہ طالب علم
+    ملازمین اساتذہ اسکول سکول کلاس جماعت کیمپس
+    और अब आज कल इस उसी से तक लेकर ले कर पिछले महीने वर्ष दिन तारीख
+    बताओ बताइए दिखाओ कितने कितना कितनी सिर्फ कुल नाम सूची स्कूल में के की
+    का कि है हैं था थे कौन किन बच्चे बच्चों कर्मचारी कक्षा क्लास
+''').split()) | frozenset(MONTH_NAMES) | frozenset(_DAYS) | frozenset(_CLASS_NUMBER) | frozenset(_SPOKEN_YEARS)
+
+
+def previous_topic_follow_up(question, has_period, breakdown):
+    if not continuation(question, has_period, breakdown):
+        return False
+    tokens = words(question).split()
+    return bool(tokens) and all(
+        token in _FOLLOWUP_WORDS or (has_period and re.fullmatch(r'[0-9]{1,4}(?:st|nd|rd|th)?', token))
+        for token in tokens
+    )
+
+
 def resolve_intent(question, today, previous=None, selected_key='', selected_month=None):
     text = words(question)
     if not text:
@@ -418,6 +468,8 @@ def resolve_intent(question, today, previous=None, selected_key='', selected_mon
     matched = [(len(words(phrase)), key) for key, phrases in ALIASES.items() for phrase in phrases
                if has(text,(phrase,)) and (key!='admissions-count' or admission_count_topic(text))]
     key = max(matched)[1] if matched else selected_key if selected_key in ALIASES else ''
+    if key == 'expense-total' and has(text, INCOME_TERMS):
+        key = 'income-expense'
     status = next((status for status, options in STATUS_WORDS.items() if has(text, options)), '')
     # Ordinary words used together in Urdu/Roman Urdu are more flexible than
     # exact English titles, but are still restricted to known report intents.
@@ -447,7 +499,7 @@ def resolve_intent(question, today, previous=None, selected_key='', selected_mon
     follow = bool(previous and continuation(question, detected, explicit_breakdown))
     # Only a short/referring follow-up or a same-topic explicit question
     # inherits; switching domain must not silently inherit another period.
-    if not key and follow:
+    if not key and follow and previous_topic_follow_up(question, detected, explicit_breakdown):
         key = previous.key
     if key not in ALIASES:
         return None

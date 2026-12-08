@@ -277,7 +277,7 @@ def configure_owner_app(app,db,Student,Employee):
         from owner_report_intents import (
             ALIASES, BREAKDOWNS, CLASS_MARKERS, STATUS_WORDS, Intent, has, mentioned_class, mentioned_label, resolve_intent,
             speech_is_roman_urdu, words, period_in, continuation, admission_count_topic,
-            spoken_today_conflict,
+            spoken_today_conflict, previous_topic_follow_up,
         )
         from owner_report_data import answer as data_answer
         from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
@@ -463,15 +463,19 @@ def configure_owner_app(app,db,Student,Employee):
                 # request we cannot interpret reliably.
                 if intent and answer is None and (
                     re.search(r'\b(?:section|سیکشن)\s+[\w]+',question_words)
-                    or intent.key == 'fee-received' and has(question_words,
+                    or intent.key in ('fee-received','expense-total','income-expense') and has(question_words,
                        ('in cash','cash only','bank only','by bank transfer','صرف نقد','نقد وصولی','صرف بینک'))
+                    or intent.key in ('expense-total','income-expense') and (
+                        has(question_words, CLASS_MARKERS+('account','اکاؤنٹ','category','مد','قسم','account wise'))
+                    )
                 ):
                     answer = dict(urdu=urdu,message=(
                         'یہ اضافی فلٹر اسی وقت قابلِ اعتماد ہے جب اسے تفصیلی رپورٹ میں منتخب کیا جائے۔' if urdu else
                         'Choose that section or receiving account in the detailed report so the numbers are not widened.'
                     ))
-                    if intent.period and intent.key in SUMMARIES:
-                        answer['url'] = detailed_report_url(app,SUMMARIES[intent.key][2],intent.period,effective_campus)
+                    if intent.period and (intent.key in SUMMARIES or intent.key == 'expense-total'):
+                        target='finance-daily-profit' if intent.key == 'expense-total' else SUMMARIES[intent.key][2]
+                        answer['url'] = detailed_report_url(app,target,intent.period,effective_campus)
                 if intent and answer is None:
                     if intent.period:
                         remember(intent.key,intent.period,effective_campus,breakdown=intent.breakdown,
@@ -490,7 +494,7 @@ def configure_owner_app(app,db,Student,Employee):
                 supplied, when = period_in(question,today)
                 named_report = known if known and not summary else ''
                 if (not named_report and not key and previous and previous.key not in ALIASES
-                    and supplied and continuation(question,supplied,'')):
+                    and supplied and previous_topic_follow_up(question,supplied,'')):
                     named_report = previous.key
                 if answer is None and named_report:
                     if scoped and typed_campus is None and not has(
@@ -524,15 +528,24 @@ def configure_owner_app(app,db,Student,Employee):
                     return redirect(selection_url(key, summary, period, urdu), code=303)
                 if key == 'catalogue':
                     answer = catalogue_answer(urdu)
+                elif key:
+                    answer = answer_report(app, key, summary, period, urdu, g.owner_campus)
+                elif not has(question_words, GUIDE_MARKERS) and (period_in(question,today)[0] or has(
+                    question_words,('report','reports','رپورٹ','رپورٹس','how much','how many','کتنا','کتنی','کتنے')
+                )):
+                    answer = dict(urdu=urdu, message=(
+                        'اس سوال کو کسی تصدیق شدہ رپورٹ سے نہیں ملا سکا۔ رپورٹ کا نام یا مطلوبہ رقم، جماعت یا کیمپس واضح کریں۔'
+                        if urdu else
+                        'I could not match this to a reliable report. Name the report or clarify the figure, class or campus you need.'
+                    ))
                 else:
-                    answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
-                              if key else (built_in_guides(app,question,urdu) or guide_answer(app,question,urdu)))
+                    answer = built_in_guides(app,question,urdu) or guide_answer(app,question,urdu)
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
             if key not in (SUMMARIES.keys() | ALIASES.keys() if summary else REPORT_LINKS):
                 abort(404)
             period = report_period(today)
-            if request.args.get('direct') == '1':
+            if request.args.get('direct') == '1' or (summary and key in ALIASES and key not in SUMMARIES):
                 if not summary or key not in ALIASES:
                     abort(404)
                 breakdown = request.args.get('breakdown','')

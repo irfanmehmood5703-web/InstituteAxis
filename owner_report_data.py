@@ -17,6 +17,8 @@ def answer(app, db, Student, Employee, intent, urdu, campus, today, *, page=1):
     key, period, breakdown = intent.key, intent.period, intent.breakdown
     if key == 'salary-payments':
         ur,en,target = ('ادا کی گئی تنخواہیں','Salary payments','salary-report')
+    elif key == 'expense-total':
+        ur,en,target = ('اسکول کے اخراجات','School expenses','finance-daily-profit')
     else:
         ur,en,target = SUMMARIES[key]
     tr = lambda english, translation: localized(urdu, english, translation)
@@ -236,7 +238,7 @@ def answer(app, db, Student, Employee, intent, urdu, campus, today, *, page=1):
                                 'ان مہینوں کے لیے تنخواہ تیار نہیں کی گئی۔')
         out['source'] = tr('Uses generated payroll and current paid amounts for the payroll month, not payment dates.',
                            'تنخواہ کے مہینے کی محفوظ تنخواہیں اور ان کی موجودہ ادا شدہ رقم؛ ادائیگی کی تاریخ نہیں۔')
-    elif key == 'income-expense':
+    elif key in ('income-expense','expense-total'):
         J = app.extensions['ledger_models']['journal']; L = app.extensions['ledger_models']['line']
         typ = L.snapshot['account_class'].as_string()
         income = sumof(case((typ=='Income',L.credit-L.debit),else_=0))
@@ -244,6 +246,21 @@ def answer(app, db, Student, Employee, intent, urdu, campus, today, *, page=1):
         q = db.session.query(J).join(L,L.journal_id==J.id).filter(J.day.between(start,end),typ.in_(('Income','Expense')))
         if campus:
             q = q.filter(J.campus==campus)
+        if key == 'expense-total':
+            expense_lines = q.filter(typ=='Expense')
+            spent, entries = expense_lines.with_entities(expense,func.count(L.id)).one()
+            out['rows'] = [(tr('Posted expenses','درج اخراجات'),money(spent))]
+            if breakdown:
+                grouped = expense_lines.with_entities(J.day,expense).group_by(J.day)
+                sample = grouped.order_by(J.day).offset(offset).limit(LIMIT).all()
+                slice_table([('Date','تاریخ'),('Expenses','اخراجات')],
+                            [[str(day),money(amount)] for day,amount in sample], grouped.count())
+            if not entries:
+                out['message'] = tr('No expenses were posted for this period.',
+                                    'اس مدت کے لیے کوئی خرچ درج نہیں ہوا۔')
+            out['source'] = tr('Posted expense entries on the selected dates and campus, net of reversals.',
+                              'منتخب تاریخوں اور کیمپس کے درج اخراجات؛ منسوخی کی رقم منہا ہے۔')
+            return out
         received,spent,entries = q.with_entities(income,expense,func.count(L.id)).one()
         out['rows'] = [(tr('Posted income','درج آمدنی'),money(received)),
                        (tr('Posted expenses','درج اخراجات'),money(spent)),
