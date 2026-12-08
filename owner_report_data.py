@@ -107,14 +107,26 @@ def answer(app, db, Student, Employee, intent, urdu, campus, today, *, page=1):
     elif key == 'admissions-count':
         profile = details['student']; admitted = profile.data['admission_date'].as_string()
         q = db.session.query(Student).join(profile, profile.student_id == Student.id).filter(
-            admitted.between(str(start),str(end)), Student.status!='Waiting')
+            admitted.between(str(start),str(end)),
+            Student.status.in_(('Active','Inactive','Left','Withdrawn','Passed Out','Struck Off','Expelled','Suspended')),
+        )
         if campus:
             q = q.filter(profile.data['campus'].as_string() == campus)
         q = student_class(q,Student.id)
         count = q.count()
         out['rows'] = [(tr('Total admissions','کل داخلے'),count)]
-        out['source'] = tr('Waiting applicants are excluded. Uses the saved admission date.',
-                           'انتظار کی فہرست شامل نہیں۔ گنتی محفوظ داخلہ تاریخ کے مطابق ہے۔')
+        out['source'] = tr('Uses saved admission dates of enrolled or previously enrolled students. Waiting, enquiry and refused applications are excluded.',
+                           'گنتی محفوظ داخلہ تاریخ کے مطابق ہے۔ انتظار، پوچھ گچھ اور مسترد درخواستیں شامل نہیں ہیں۔')
+        if not count:
+            out['message']=tr('No new admissions were recorded in this period.',
+                              'اس مدت میں کوئی نیا داخلہ درج نہیں ہوا۔')
+        if not breakdown:
+            out['url']=url_for('owner_app.ask_reports',report='admissions-count',summary=1,direct=1,
+                               date_from=str(start),date_to=str(end),breakdown='students',
+                               lang='ur' if urdu else 'en',campus=campus,**class_filter)
+            out['url_label']=tr('Open matching admissions', 'انہی تاریخوں کے داخلے کھولیں')
+        else:
+            out['url']=None
         if breakdown:
             sample = q.with_entities(Student.name,Student.admission_no,Student.class_name,admitted).order_by(admitted,Student.id).offset(offset).limit(LIMIT).all()
             slice_table([('Student','طالب علم'),('Admission no.','داخلہ نمبر'),('Class','جماعت'),

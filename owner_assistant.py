@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from flask import url_for
 
-from owner_report_intents import ALIASES, BREAKDOWNS, STATUS_WORDS, has, period_in, resolve_intent, words
+from owner_report_intents import ALIASES, BREAKDOWNS, STATUS_WORDS, ADMISSION_TERMS, admission_count_topic, has, period_in, resolve_intent, words
 from owner_report_questions import REPORT_LINKS, SPOKEN_REPORTS, GUIDE_MARKERS, report_name, report_selection, spoken_report
 from whatsapp_reports import SUMMARIES
 from how_to import SEARCH_ALIASES, search_articles
@@ -102,7 +102,14 @@ TOPICS = {
 def _terms(text, *, expand=True):
     from assistant_service import STOP
     raw=words(text).split()
-    result={token for token in raw if len(token)>1 and token not in STOP}
+    filler=STOP|{
+        'school','today','yesterday','month','week','year','now','tell','get','show','report','please',
+        'school','skool','batao','batayen','bataen','mujhe','tak','lekar','yani','yakum',
+        'از','آج','اج','اب','کل','ماہ','مہینے','ہفتے','سال','یکم','ایکم','تک','سے','لے','کر','کے','کی','کا',
+        'یہ','وہ','مجھے','یعنی','آپ','اپ','بتائیں','بتاؤ','بتاو','کوئی','کیا','ہے','ہیں','ہوا','ہوئی',
+        'ہوئے','میں','سکول','اسکول','رپورٹ','کچھ','وہی','दिखाओ','आज','कल','तक','से','स्कूल',
+    }
+    result={token for token in raw if len(token)>1 and token not in filler}
     for token in list(result):
         if expand:
             result.update(TOPICS.get(token,'').split())
@@ -161,10 +168,7 @@ DATA_TERMS = {
         ('fee','fees','fais','فیس','challan','چالان'),
         ('unpaid','outstanding','balance','overdue','dues','owes','بقایا','باقی','baqaya','baqi'),
     ),
-    'admissions-count':(
-        ('admission','admissions','enrolled','enrollment','intake','registration','داخلہ','داخلے','dakhla'),
-        (),
-    ),
+    'admissions-count':(ADMISSION_TERMS+('intake','registration'),()),
     'student-attendance':(
         ('pupil','pupils','student','students','kids','children','bachay','bache','بچے','بچوں','طلبہ'),
         ('attendance','absent','present','late','missing','حاضری','غیرحاضر','غیر حاضر','hazri','ghairhazir'),
@@ -196,6 +200,8 @@ def semantic_dataset(question):
         return ''
     keys=[]
     for key,(subjects,actions) in DATA_TERMS.items():
+        if key=='admissions-count' and has(text,ADMISSION_TERMS) and not admission_count_topic(text):
+            continue
         if has(text,subjects) and (not actions or has(text,actions)):
             keys.append(key)
     if len(keys)==1:

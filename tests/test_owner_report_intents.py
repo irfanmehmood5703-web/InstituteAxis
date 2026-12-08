@@ -1,7 +1,7 @@
 from datetime import date
 import unittest
 
-from owner_report_intents import mentioned_label, period_in, resolve_intent
+from owner_report_intents import mentioned_label, period_in, resolve_intent, spoken_today_conflict
 
 
 class ReportIntentTests(unittest.TestCase):
@@ -12,6 +12,27 @@ class ReportIntentTests(unittest.TestCase):
                          'یکم تاریخ سے آج تک','ایک سے لے کر آج تک','एकम से लेकर आज तक'):
             with self.subTest(question=question):
                 self.assertEqual(period_in(question,self.today),(True,(date(2026,12,1),self.today)))
+
+    def test_spoken_admission_and_restarted_period(self):
+        for question in (
+            'اج سے لے کر یعنی آپ مجھے بتاؤ کہ یکم سے لے کے اج تک کوئی سکول میں ایڈمیشن ہوا ہے؟',
+            'یکم سے لےکر آج تک کوئی ایڈ مشن ہوا؟',
+            'یکم से लेकर आज तक कोई स्कूल में एडमिशन हुआ है',
+            'Maine ye poocha hai ke yakum December se lekar yakum December do hazar chhabis se lekar aaj tak koi admission hua hai?',
+        ):
+            with self.subTest(question=question):
+                intent=resolve_intent(question,self.today)
+                self.assertEqual(intent.key,'admissions-count')
+                self.assertEqual(intent.period,(date(2026,12,1),self.today))
+        self.assertEqual(period_in('yakum December se saat December tak',self.today),
+                         (True,(date(2026,12,1),date(2026,12,7))))
+        self.assertEqual(period_in('یکم نومبر سے آج تک کتنے نئے داخلے ہوئے',self.today),
+                         (True,(date(2026,11,1),self.today)))
+        q='yakum December do hazar chhabis se lekar aaj saat tareekh do hazar chhabis tak koi admission hua'
+        self.assertTrue(spoken_today_conflict(q,self.today))
+        self.assertEqual(period_in(q,self.today),(True,None))
+        self.assertFalse(spoken_today_conflict('آج سات بچے سکول آئے',self.today))
+        self.assertIsNone(resolve_intent('admission inquiries for this month',self.today))
 
     def test_exact_ranges_and_ambiguous_dates(self):
         for question in ('2026-12-01 to 2026-12-08','۲۰۲۶-۱۲-۰۱ تا ۲۰۲۶-۱۲-۰۸',

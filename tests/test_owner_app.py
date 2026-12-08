@@ -417,6 +417,63 @@ class OwnerAppTests(unittest.TestCase):
         with self.tenant():
             self.assertEqual(self.ops['receipt'].query.count(),5)
 
+    def test_admission_speech_route_does_not_use_fee_discount_and_checks_dates(self):
+        from unittest.mock import patch
+        import owner_app
+        day=date(2026,12,8)
+        with self.tenant():
+            details=self.rm['student']
+            for sid,admit_day in ((1,'2026-12-01'),(2,'2026-12-08'),(3,'2026-12-05'),(4,'2026-12-07')):
+                profile=details.query.filter_by(student_id=sid).one()
+                profile.data={**profile.data,'admission_date':admit_day}
+            for n,status,admit_day in (
+                (5,'Refused','2026-12-02'),(6,'Admission Query','2026-12-03'),
+                (7,'Active','2026-11-30'),(8,'Active','2026-12-09'),
+            ):
+                learner=Student(name=f'Excluded fixture {n}',admission_no=f'EX-{n}',class_name='One',status=status)
+                db.session.add(learner);db.session.flush()
+                db.session.add(details(student_id=learner.id,data={'campus':'North','admission_date':admit_day}))
+            db.session.commit()
+
+        def ask(q,campus='North'):
+            with self.c.session_transaction() as owner:
+                csrf=owner['record_csrf']
+            r=self.c.post('/owner-app/reports/ask',data={'_csrf':csrf,'question':q,'campus':campus},follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            return r
+
+        with patch.object(owner_app,'school_today',return_value=day):
+            for q in (
+                'اج سے لے کر یعنی آپ مجھے بتاؤ کہ یکم سے لے کے اج تک کوئی سکول میں ایڈمیشن ہوا ہے؟',
+                'یکم से लेकर आज तक कोई स्कूल में एडमिशन हुआ है',
+                'Maine ye poocha hai ke yakum December se lekar yakum December do hazar chhabis se lekar aaj tak koi admission hua hai ab tak school mein?',
+            ):
+                with self.subTest(question=q):
+                    r=ask(q)
+                    self.assertEqual(r.request.args.get('report'),'admissions-count')
+                    self.assertEqual(r.request.args.get('date_from'),'2026-12-01')
+                    self.assertEqual(r.request.args.get('date_to'),'2026-12-08')
+                    html=r.get_data(as_text=True)
+                    self.assertIn('<dt>کل داخلے</dt><dd>2</dd>',html)
+                    self.assertNotIn('رعایت کی قسم',html)
+                    self.assertIn('انہی تاریخوں کے داخلے کھولیں',html)
+                    self.assertIn('breakdown=students',html)
+            exact=ask('Yakum December se 7 December tak admission hua?')
+            self.assertEqual(exact.request.args.get('date_to'),'2026-12-07')
+            self.assertTrue(b'<dd>1</dd>' in exact.data)
+            confused=ask('Yakum December do hazar chhabis se lekar aaj saat tareekh do hazar chhabis koi admission hua?')
+            self.assertIn('آج 2026-12-08 ہے',confused.get_data(as_text=True))
+            self.assertNotIn('<dt>کل داخلے</dt>',confused.get_data(as_text=True))
+            self.assertNotIn(b'<dt>Total admissions</dt>',confused.data)
+            r=self.c.get('/owner-app/reports/ask?report=admissions-count&summary=1&direct=1&breakdown=students&campus=North&date_from=2026-12-01&date_to=2026-12-08')
+            self.assertIn(b'OWNER-A pupil 1',r.data)
+            self.assertIn(b'OWNER-A pupil 2',r.data)
+            self.assertNotIn(b'OWNER-A pupil 3',r.data)
+            self.assertNotIn(b'OWNER-A pupil 4',r.data)
+            self.assertNotIn(b'Excluded fixture',r.data)
+            zero=ask('Yakum December se 2 December tak koi admission hua?',campus='South')
+            self.assertIn(b'No new admissions were recorded',zero.data)
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)

@@ -276,7 +276,8 @@ def configure_owner_app(app,db,Student,Employee):
         from owner_report_questions import GUIDE_MARKERS
         from owner_report_intents import (
             ALIASES, BREAKDOWNS, STATUS_WORDS, Intent, has, mentioned_label, resolve_intent,
-            speech_is_roman_urdu, words, period_in, continuation,
+            speech_is_roman_urdu, words, period_in, continuation, admission_count_topic,
+            spoken_today_conflict,
         )
         from owner_report_data import answer as data_answer
         from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
@@ -362,13 +363,17 @@ def configure_owner_app(app,db,Student,Employee):
             if not prefers_urdu(question) and has(words(question), ('present', 'absent', 'late')):
                 urdu = False
             question_words = words(question)
+            if (admission_count_topic(question_words) and len(clauses(question))==1
+                    and not has(question_words,GUIDE_MARKERS)):
+                key,summary='admissions-count',True
             safe_multi=not has(question_words,('campus','کیمپس','class','کلاس','جماعت',
                          'section','سیکشن','account','اکاؤنٹ','only','صرف','cash','نقد'))
             actions=[]
             if key!='catalogue' and safe_multi:
                 actions=time_comparison(question,today=today) or compound(
                     app,question,today=today,selected_month=g.owner_start)
-            if not actions and not key and safe_multi and len(clauses(question))==1 and not semantic_dataset(question):
+            if (not actions and not key and safe_multi and len(clauses(question))==1
+                    and not semantic_dataset(question) and not spoken_report(question)):
                 # Preserve curated help matches and known ambiguous report
                 # names while using the full library for new phrasing.
                 guide_query=has(question_words, GUIDE_MARKERS)
@@ -477,6 +482,11 @@ def configure_owner_app(app,db,Student,Employee):
                             campus=effective_campus, **({'class_name':class_name} if class_name else {}),
                         ),code=303)
                     answer = data_answer(app,db,Student,Employee,intent,urdu,g.owner_campus,today)
+                    if spoken_today_conflict(question,today):
+                        answer['message']=(
+                            f'بولے ہوئے سوال میں آج اور ایک مختلف تاریخ دونوں آئی ہیں۔ آخری تاریخ واضح کریں؛ آج {today} ہے۔'
+                            if urdu else f'The question mentions today and a different date. Which end date did you mean? Today is {today}.'
+                        )
                 supplied, when = period_in(question,today)
                 named_report = known if known and not summary else ''
                 if (not named_report and not key and previous and previous.key not in ALIASES
@@ -499,9 +509,9 @@ def configure_owner_app(app,db,Student,Employee):
             matches = ambiguous_report_names(question) if not summary else []
             if answer is None and (matches or not key or key == 'catalogue'):
                 matches = matches or report_matches(question)
-                if len(matches) == 1:
-                    key, summary = matches[0], False
-                elif matches:
+                if matches:
+                    # A single fuzzy result is still not confirmation that the
+                    # user meant that report. Present it as a choice.
                     period = requested_report_period(question, today)
                     answer = dict(urdu=urdu, title='رپورٹ منتخب کریں' if urdu else 'Choose a matching report',
                                   choices=[(report_name(item, urdu), selection_url(item, False, period, urdu))

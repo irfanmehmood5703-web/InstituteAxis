@@ -6,6 +6,27 @@ import unicodedata
 
 from whatsapp_reports import normalized
 
+# Urdu / Hindi speech engines often transcribe the English loanword rather
+# than the Urdu "داخلہ". Treat spelling variants as the same topic.
+ADMISSION_TERMS = (
+    'admission','admissions','admitted','enrolment','enrollment','enrolled','dakhla','dakhila',
+    'dakhle','dakhilay','داخلہ','داخلے','داخل ہوئے','داخلہ ہوا','داخلوں','نو داخل',
+    'ایڈمیشن','ایڈمیشنز','ایڈمشن','ایڈمشنز','ایڈ مشن','ایڈ میشن','اڈمیشن','ادمیشن',
+    'ایڈمیش ن','ایڈمیشنس','ایڈمیشَن','एडमिशन','एडमीशन','एडमिशन्स','दाखिला','दाखिले',
+)
+ADMISSION_OTHER = (
+    'admission fee','admission fees','admission inquiries','admission enquiries','admission queries',
+    'admission approvals','admission approval','admission capacity','re admission','re enrolment',
+    'فیس','فیسوں','فیسیں','درخواست','درخواستیں','انکوائری','انکوائریز','گنجائش','نشستیں','فارم',
+    'انتظار','منظوری','ری ایڈمیشن','دوبارہ داخلہ','pending','waiting','inquiry','inquiries','enquiry',
+    'forms','form','seats','fee','fees','approval','approvals','फीस','आवेदन',
+)
+
+
+def admission_count_topic(text):
+    return has(text,ADMISSION_TERMS) and not has(text,ADMISSION_OTHER)
+
+
 # Shared keys use the existing report catalogue. Explicit interpretations here
 # handle real conversational phrasing before the catalogue's title matching.
 ALIASES = {
@@ -28,7 +49,7 @@ ALIASES = {
     'admissions-count': (
         'new admissions', 'new admission', 'admission count', 'admissions',
         'kitne admission', 'kitne admissions', 'nay dakhle', 'naye dakhle',
-        'kitne dakhle', 'naye dakhilay', 'داخلے', 'داخلہ', 'داخل ہوئے', 'داخلہ ہوا',
+        'kitne dakhle', 'naye dakhilay', *ADMISSION_TERMS,
     ),
     'staff-attendance': (
         'staff attendance', 'employee attendance', 'teacher attendance',
@@ -94,10 +115,11 @@ MONTHLY_ALIASES = {
 FIRST_TO_NOW = (
     r'(?:(?:from\s+)?(?:the\s+)?(?:first|1st|1)\s+(?:of (?:this|the) month\s+)?'
     r'(?:to|until|through)\s+(?:today|now)|month to date|mtd|'
-    r'(?:aik|ek|yak|pehli|pehlee|1|1st)(?:\s+(?:tareekh|tarikh))?\s+'
-    r'(?:se|say)\s+(?:(?:le\s*kar|lekar)\s+)?(?:aaj|ab)\s+(?:tak|tk)|'
-    r'(?:یکم|ایکم|ایک|پہلی|1)(?:\s+تاریخ)?\s+سے\s+(?:لے\s+کر\s+)?(?:آج|اج|اب)\s+تک|'
-    r'(?:एकम|एक|1)\s+से\s+(?:लेकर\s+)?आज\s+तक)'
+    r'(?:aik|ek|yak|yakum|yakam|yakm|pehli|pehlee|1|1st)(?:\s+(?:tareekh|tarikh|tarik))?\s+'
+    r'(?:se|say|سے|से)\s+(?:(?:l[ae]y?\s*(?:kar|ker|ke)|lekar|سے|لے\s*(?:کر|کے)|ले\s*कर)\s+)?(?:aaj|aj|ab|آج|اج|आज)\s+(?:tak|tk|تک|तक)|'
+    r'(?:یکم|ایکم|ایک|پہلی|एकम|एक|1)(?:\s+(?:تاریخ|tareekh|तारीख))?\s+(?:سے|से|se|say)\s+'
+    r'(?:(?:لے\s*(?:کر|کے)|لیکر|لےکر|ले\s*कर|le\s*(?:kar|ker|ke))\s+)?(?:آج|اج|اب|आज|aaj|ab)'
+    r'(?:\s+(?:کی تاریخ|ki tareekh|की तारीख))?\s+(?:تک|तक|tak|tk))'
 )
 YESTERDAY = ('yesterday', 'kal', 'گزشتہ روز', 'کل', 'कल')
 TODAY = ('today', 'aaj', 'aj', 'آج', 'اج', 'आज')
@@ -151,6 +173,80 @@ def mentioned_label(question, markers, choices):
 
 
 
+_DAY_GROUPS = [
+    'one first 1st yakum yakam aik ek یکم ایکم ایک پہلی एक',
+    'two second 2nd do دو دوسری दो',
+    'three third 3rd teen تین تیسری तीन',
+    'four fourth 4th char chaar چار چاروں चार',
+    'five fifth 5th paanch panch پانچ پانچویں पांच',
+    'six sixth 6th cheh chhe چھ چھے छह',
+    'seven seventh 7th saat sat سات ساتویں सात',
+    'eight eighth 8th aath ath آٹھ اٹھ आठ',
+    'nine ninth 9th nau نو नौ',
+    'ten tenth 10th das دس दस',
+]
+_DAYS = {label:n for n,labels in enumerate(_DAY_GROUPS,1) for label in labels.split()}
+_SPOKEN_YEARS = {
+    'bees':2020,'ikkees':2021,'baees':2022,'teis':2023,'chaubis':2024,
+    'pachis':2025,'pachees':2025,'chhabis':2026,'chabbis':2026,'chhabbis':2026,'satais':2027,
+    'بیس':2020,'اکیس':2021,'بائیس':2022,'تیئیس':2023,'چوبیس':2024,
+    'پچیس':2025,'چھبیس':2026,'ستائیس':2027,
+}
+_DAY_TOKEN = r'(?:[0-9]{1,2}(?:st|nd|rd|th)?|'+ '|'.join(map(re.escape,_DAYS))+')'
+_MONTH_TOKEN = r'(?:'+'|'.join(map(re.escape,MONTH_NAMES))+')'
+_FIRST_TOKEN = r'(?:the\s+first|first|1st|1|یکم|ایکم|ایک|پہلی|yakum|yakam|yakm|aik|ek|एकम|एक)'
+_CONNECT = r'(?:سے|से|se|say|until|through|to)(?:\s+(?:لے\s*(?:کر|کے)|لیکر|ले\s*कर|l[ae]y?\s*(?:kar|ker|ke)|lekar))?'
+_DATE_WORD = r'(?:تاریخ|تاریک|tareekh|tarikh|tarik|date|تار یخ|तारीख)'
+_TODAY_TOKEN = r'(?:today|now|آج|اج|अब|आज|aaj|aj|اب|ab)'
+_TAK = r'(?:تک|तक|tak|tk)'
+
+
+def _day_value(value):
+    return _DAYS.get(value) or int(re.sub(r'[a-z]+$','',value))
+
+
+def spoken_today_conflict(question,today):
+    """Keep a spoken 'today, the 7th' distinct from the server's 8th."""
+    text=words(question)
+    match=re.search(r'(?<!\S)'+_TODAY_TOKEN+r'\s+('+_DAY_TOKEN+r')\s+(?:'+_DATE_WORD+'|'+_MONTH_TOKEN+r')(?!\S)',text)
+    if not match:
+        return False
+    day=_day_value(match[1])
+    return not 1<=day<=31 or day!=today.day
+
+
+def _first_through(question_words,today):
+    # Support complete repeated dictation (“since first December, I mean
+    # first December …”) by using the last complete start plus connector.
+    year_token=(r'(?:[12][0-9]{3}|(?:do\s+hazaa?r|دو\s+ہزار)\s+'
+                r'(?:'+'|'.join(map(re.escape,_SPOKEN_YEARS))+r'))')
+    starts=list(re.finditer(r'(?<!\S)'+_FIRST_TOKEN+r'(?:\s+'+_DATE_WORD+r')?'
+        +r'(?:\s+('+_MONTH_TOKEN+r'))?(?:\s+('+year_token+r'))?'
+        +r'\s+'+_CONNECT+r'\s+',question_words))
+    if not starts:
+        return False,None
+    for match in reversed(starts):
+        tail=question_words[match.end():]
+        now=re.match(_TODAY_TOKEN+r'(?!\S)',tail)
+        endpoint=re.match(r'('+_DAY_TOKEN+r')(?:\s+'+_DATE_WORD+r')?(?:\s+('+_MONTH_TOKEN+r'))?'
+                          r'(?:\s+([12][0-9]{3}))?(?:\s+'+_TAK+r'|$)',tail)
+        if not now and not endpoint:
+            continue
+        month=MONTH_NAMES.get(match[1],today.month)
+        year_text=match[2]
+        year=(int(year_text) if year_text and year_text.isdecimal()
+              else _SPOKEN_YEARS[year_text.split()[-1]] if year_text
+              else today.year-int(month>today.month))
+        try:
+            start=date(year,month,1)
+            end=today if now else date(int(endpoint[3]) if endpoint[3] else year,
+                                      MONTH_NAMES.get(endpoint[2],month),_day_value(endpoint[1]))
+        except ValueError:
+            return True,None
+        return True,(start,end) if start<=end<=today and (end-start).days<366 else None
+    return False,None
+
+
 def period_in(question, today):
     """Return (a time was requested, validated period or None)."""
     raw = unicodedata.normalize('NFKC', question).translate(DIGITS)
@@ -168,6 +264,11 @@ def period_in(question, today):
         if len(values) > 2 or (iso and dmy) or not start <= end <= today or (end-start).days >= 366:
             return True, None
         return True, (start, end)
+    if spoken_today_conflict(question,today):
+        return True,None
+    found,spoken=_first_through(text,today)
+    if found:
+        return True,spoken
     if re.search(FIRST_TO_NOW, text):
         return True, (today.replace(day=1), today)
     if has(text, MONTHLY_ALIASES['last']):
@@ -258,7 +359,7 @@ def resolve_intent(question, today, previous=None, selected_key='', selected_mon
     detected, period = period_in(question, today)
     explicit_breakdown = breakdown_in(question)
     matched = [(len(words(phrase)), key) for key, phrases in ALIASES.items() for phrase in phrases
-               if has(text, (phrase,))]
+               if has(text,(phrase,)) and (key!='admissions-count' or admission_count_topic(text))]
     key = max(matched)[1] if matched else selected_key if selected_key in ALIASES else ''
     status = next((status for status, options in STATUS_WORDS.items() if has(text, options)), '')
     # Ordinary words used together in Urdu/Roman Urdu are more flexible than
@@ -276,6 +377,8 @@ def resolve_intent(question, today, previous=None, selected_key='', selected_mon
         elif has(text, ('received', 'collected', 'paid', 'receipt', 'aayi', 'aai', 'ayi', 'ai',
                         'جمع', 'وصول', 'آئی', 'ائی', 'موصول', 'ملی')):
             key = 'fee-received'
+    if key=='admissions-count' and not admission_count_topic(text) and has(text,ADMISSION_OTHER):
+        return None
     if not key and selected_key and selected_key != 'catalogue':
         return None
     # These identify a different report, not a generic list of the previous

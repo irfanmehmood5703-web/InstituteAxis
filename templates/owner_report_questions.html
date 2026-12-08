@@ -78,7 +78,7 @@
             </div>
           {% endif %}
           {% if answer.url %}
-            <a class="details-link" href="{{answer.url}}">{% if answer.guide %}{{'مکمل گائیڈ کھولیں' if answer.urdu else 'Open full guide'}}{% else %}{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}}{% endif %} {{icon('arrow')}}</a>
+            <a class="details-link" href="{{answer.url}}">{% if answer.url_label %}{{answer.url_label}}{% elif answer.guide %}{{'مکمل گائیڈ کھولیں' if answer.urdu else 'Open full guide'}}{% else %}{{'تفصیلی رپورٹ کھولیں' if answer.urdu else 'Open detailed report'}}{% endif %} {{icon('arrow')}}</a>
           {% endif %}
           {% if answer.related %}
             <ul class="report-guide-links" lang="en" dir="ltr">{% for title, link in answer.related %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>
