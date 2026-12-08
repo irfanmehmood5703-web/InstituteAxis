@@ -1,0 +1,25 @@
+<section class="form-card parent-inquiry-panel" id="parent-inquiry-link">
+  <div class="parent-inquiry-heading">
+    <h2>Online Parent Inquiry</h2>
+    <span class="parent-inquiry-badge">{{ 'Link active' if parent_link.enabled else 'Link off' }}</span>
+  </div>
+  <p>Share this link with parents. No login is needed. The form sends an inquiry to this school and does not enroll a student.</p>
+  {% if parent_link.enabled %}
+  <label for="parent-inquiry-url">Link for parents</label>
+  <div class="parent-inquiry-controls">
+    <input id="parent-inquiry-url" type="url" readonly value="{{ parent_link.url }}">
+    <button type="button" id="copy-parent-inquiry-url">Copy link</button>
+    <a href="{{ parent_link.path }}" target="_blank" rel="noopener noreferrer">Open parent form</a>
+  </div>
+  <p id="parent-inquiry-copy-status" role="status" aria-live="polite"></p>
+  {% endif %}
+  <form method="post" action="{{ url_for('public_admission_admin.change_link') }}">
+    {{ m.csrf() }}
+    {% if parent_link.enabled %}
+    <details><summary>Manage link</summary><p>Turning the link off stops new submissions. Existing inquiries stay saved. Turning it on again creates a new link.</p>
+    <button type="submit" name="action" value="disable" class="secondary">Turn link off</button></details>
+    {% else %}
+    <button type="submit" name="action" value="enable">Create parent link</button>
+    {% endif %}
+  </form>
+</section>

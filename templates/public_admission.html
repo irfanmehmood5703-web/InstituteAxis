@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="{{ language }}" dir="{{ 'rtl' if language == 'ur' else 'ltr' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{ 'داخلے کی انکوائری' if language == 'ur' else 'Admission Inquiry' }}{% if school_name %} | {{ school_name }}{% endif %}</title>
+  <link rel="stylesheet" href="{{ css_url }}">
+</head>
+<body>
+{% set ur = language == 'ur' %}
+<main class="inquiry">
+  <header>
+    <div class="topline">
+      <span class="brand"><img src="{{ mark_url }}" width="28" height="28" alt=""> InstituteAxis</span>
+      <a href="{{ own_url }}?lang={{ 'en' if ur else 'ur' }}{{ '&saved=1' if saved else '' }}" lang="{{ 'en' if ur else 'ur' }}">{{ 'English' if ur else 'اردو' }}</a>
+    </div>
+    {% if school_name %}<p class="school">{{ school_name }}</p>{% endif %}
+    <h1>{{ ('یہ لنک دستیاب نہیں' if ur else 'This link is not available') if inactive else ('داخلے کی انکوائری' if ur else 'Admission inquiry') }}</h1>
+  </header>
+  {% if inactive %}
+    <p>{{ 'تازہ لنک کے لیے براہِ کرم اسکول سے رابطہ کریں۔' if ur else 'Please ask the school for an active inquiry link.' }}</p>
+  {% elif saved %}
+    <div class="confirmation" role="status">
+      <h2>{{ 'آپ کی انکوائری اسکول کو موصول ہو گئی ہے۔' if ur else 'The school has received your inquiry.' }}</h2>
+      <p>{{ 'اس سے داخلہ منظور نہیں ہوا۔ مزید کارروائی کے لیے اسکول آپ سے رابطہ کر سکتا ہے۔' if ur else 'This is not an admission confirmation. The school may contact you about the next steps.' }}</p>
+    </div>
+    <a class="another" href="{{ own_url }}?lang={{ language }}">{{ 'دوسرے بچے کے لیے انکوائری بھیجیں' if ur else 'Send an inquiry for another child' }}</a>
+  {% else %}
+    <p>{{ 'اپنے بچے کی بنیادی معلومات بھریں۔ یہ فارم صرف انکوائری کے لیے ہے، داخلے کی منظوری کے لیے نہیں۔' if ur else 'Tell the school a little about your child. This sends an inquiry, not an admission.' }}</p>
+    {% if errors %}<p class="error-box" role="alert">
+    {% if errors.form == 'limited' %}{{ 'بہت زیادہ کوششیں ہو چکی ہیں۔ براہِ کرم ۱۵ منٹ بعد دوبارہ کوشش کریں۔' if ur else 'Too many attempts. Please wait 15 minutes and try again.' }}
+    {% elif errors.form == 'expired' %}{{ 'فارم کی مدت ختم ہو گئی تھی۔ براہِ کرم دوبارہ بھریں۔' if ur else 'This form session expired. Please fill in the form again.' }}
+    {% else %}{{ 'براہِ کرم نیچے نشان زد معلومات درست کریں۔' if ur else 'Please check the highlighted fields below.' }}{% endif %}
+    </p>{% endif %}
+    {% macro issue(key, en, native) %}{% if errors.get(key) %}<small id="{{ key }}-error" class="field-error">{{ native if ur else en }}</small>{% endif %}{% endmacro %}
+    {% macro aria(key) %}{% if errors.get(key) %}aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}{% endmacro %}
+    <form method="post" action="{{ own_url }}?lang={{ language }}">
+      <input name="_form_token" type="hidden" value="{{ csrf }}">
+      <div hidden><label>Website<input name="_website" type="text" tabindex="-1" autocomplete="off"></label></div>
+      <label for="student-name">{{ 'بچے کا پورا نام' if ur else "Child's full name" }}</label>
+      <input id="student-name" name="name" required maxlength="120" value="{{ values.get('name', '') }}" {{ aria('name') }}>
+      {{ issue('name','Enter the child’s full name (up to 120 characters).','بچے کا پورا نام لکھیں۔') }}
+      <label for="guardian-name">{{ 'والد یا سرپرست کا نام' if ur else 'Parent or guardian name' }}</label>
+      <input id="guardian-name" name="father" required maxlength="120" autocomplete="section-guardian name" value="{{ values.get('father', '') }}" {{ aria('father') }}>
+      {{ issue('father','Enter the parent or guardian name (up to 120 characters).','والد یا سرپرست کا نام لکھیں۔') }}
+      <label for="phone">{{ 'رابطے کا موبائل نمبر' if ur else 'Contact mobile number' }}</label>
+      <input id="phone" name="phone" type="tel" dir="ltr" required maxlength="32" autocomplete="section-guardian tel" placeholder="03XX XXXXXXX" value="{{ values.get('phone', '') }}" {{ aria('phone') }}>
+      {{ issue('phone','Enter a valid mobile number, such as 03XX XXXXXXX.','درست موبائل نمبر لکھیں۔') }}
+      {% if groups|length == 1 and not (groups.values()|first) %}
+        <input type="hidden" name="selection" value="{{ choice_key(groups.keys()|first, '') }}">
+      {% else %}
+        <label for="selection">{{ ('کیمپس اور مطلوبہ جماعت' if ur else 'Campus and preferred class') if groups|length > 1 else ('مطلوبہ جماعت' if ur else 'Preferred class') }}</label>
+        <select id="selection" name="selection" required {{ aria('selection') }}>
+          <option value="">{{ 'منتخب کریں' if ur else 'Select an option' }}</option>
+          {% for campus, classes in groups.items() %}
+          {% if groups|length > 1 %}<optgroup label="{{ campus }}">{% endif %}
+          {% for class_name in classes %}
+            {% set key = choice_key(campus, class_name) %}
+            <option value="{{ key }}"{% if key == values.get('selection') %} selected{% endif %}>{{ class_name }}{% if campus and groups|length > 1 %} · {{ campus }}{% endif %}</option>
+          {% endfor %}
+          {% set key = choice_key(campus, '') %}
+          <option value="{{ key }}"{% if key == values.get('selection') %} selected{% endif %}>{{ 'جماعت ابھی طے نہیں' if ur else 'Not sure about the class' }}{% if campus and groups|length > 1 %} · {{ campus }}{% endif %}</option>
+          {% if groups|length > 1 %}</optgroup>{% endif %}
+          {% endfor %}
+        </select>
+        {{ issue('selection','Choose an available option.','دستیاب آپشن منتخب کریں۔') }}
+      {% endif %}
+      <label for="notes">{{ 'کوئی سوال یا پیغام (اختیاری)' if ur else 'Question or note (optional)' }}</label>
+      <textarea id="notes" name="notes" maxlength="500" rows="3" {{ aria('notes') }}>{{ values.get('notes', '') }}</textarea>
+      {{ issue('notes','Keep the note under 500 characters.','پیغام ۵۰۰ حروف سے زیادہ نہ ہو۔') }}
+      <p class="privacy">{{ 'یہ معلومات صرف اسی اسکول کو داخلے کی انکوائری کے لیے دی جائیں گی۔ شناختی کارڈ، ب فارم یا ادائیگی کی معلومات شامل نہ کریں۔' if ur else 'These details go to this school for your inquiry. Do not include ID, B-Form or payment details.' }}</p>
+      <button type="submit">{{ 'انکوائری بھیجیں' if ur else 'Send inquiry' }}</button>
+    </form>
+  {% endif %}
+</main>
+</body>
+</html>

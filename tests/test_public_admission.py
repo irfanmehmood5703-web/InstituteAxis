@@ -1,0 +1,209 @@
+"""Use real owner sign-in and two separately provisioned fictional schools."""
+import os
+import re
+import tempfile
+import unittest
+from html import unescape
+from urllib.parse import urlsplit
+
+from flask import g
+from sqlalchemy import func
+from werkzeug.security import generate_password_hash
+from school_clock import school_today
+
+os.environ.setdefault('DATABASE_URL', 'sqlite:///:memory:')
+from app import Employee, Student, app, db
+from public_admission import choice_key
+
+PASSWORD = 'Fictional-application-password'
+REGISTER = '/workspace/register/queries'
+MANAGE = '/workspace/admission-inquiry-link'
+
+
+class PublicAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        new_settings = dict(TESTING=True, IDENTITY_ENFORCE_IN_TESTS=True,
+                            INSTITUTE_DATABASE_DIR=self.tmp.name, PUBLIC_ADMISSION_ORIGIN=None)
+        self.original = {key: app.config.get(key) for key in new_settings}
+        app.config.update(new_settings)
+        self.addCleanup(lambda: app.config.update(self.original))
+        self.ctx = app.app_context()
+        self.ctx.push()
+        self.addCleanup(self.ctx.pop)
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+        self.addCleanup(db.drop_all)
+        self.addCleanup(db.session.remove)
+        provision = app.extensions['identity_helpers']['provision']
+        self.school_a = provision('FICT-A', 'Fictional School A', 'owner@example.invalid', PASSWORD).id
+        self.school_b = provision('FICT-B', 'Fictional School B', 'owner@example.invalid', PASSWORD).id
+        self.a, self.b, self.parent = (app.test_client() for _ in range(3))
+        self.login(self.a, 'FICT-A')
+        self.login(self.b, 'FICT-B')
+        self.seed(self.school_a, 'East', 'West', 'School A Class')
+        self.seed(self.school_b, 'North', 'South', 'School B Class')
+
+    def seed(self, sid, campus, other, name):
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](sid)
+            settings = app.extensions['record_models']['settings']
+            setup = app.extensions['institute_setup_models']
+            for label in [campus, other, 'Closed Campus']:
+                db.session.add(settings(category='campus', value=label, class_name=''))
+            for label in [name, 'Shared Catalog Class']:
+                db.session.add(settings(category='class_name', value=label, class_name=''))
+            db.session.add(setup['campus'](name='Closed Campus', active=False))
+            db.session.add(setup['mapping'](campus=campus, class_name=name, active=True, data={}))
+            db.session.add(setup['mapping'](campus=campus, class_name='Closed Class', active=False, data={}))
+            db.session.commit()
+            db.session.remove()
+
+    def login(self, client, code):
+        client.get('/auth/institute')
+        self.assertEqual(client.post('/auth/institute', data={'_csrf': self.csrf(client), 'code': code}).status_code, 302)
+        self.assertEqual(client.post('/auth/login', data={'_csrf': self.csrf(client), 'email': 'owner@example.invalid',
+                                                        'password': PASSWORD}).status_code, 302)
+
+    @staticmethod
+    def csrf(client):
+        with client.session_transaction() as browser:
+            return browser['record_csrf']
+
+    @staticmethod
+    def extract(page, attr, value):
+        return unescape(re.search(rf'{attr}="{value}"[^>]*?value="([^"]+)"', page).group(1))
+
+    def enable(self, client):
+        self.assertEqual(client.post(MANAGE, data={'_csrf': self.csrf(client), 'action': 'enable'}).status_code, 303)
+        return urlsplit(self.extract(client.get(REGISTER).get_data(as_text=True), 'id', 'parent-inquiry-url')).path
+
+    def submit(self, url, client=None, **updates):
+        client = client or self.parent
+        token = self.extract(client.get(url).get_data(as_text=True), 'name', '_form_token')
+        data = {'_form_token': token, 'name': 'Fictional Learner', 'father': 'Fictional Guardian',
+                'phone': '0300 000 0000', 'selection': choice_key('East', 'School A Class'),
+                'notes': 'When can we visit?'}
+        return client.post(url, data={**data, **updates})
+
+    def state(self, sid):
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](sid)
+            ops = app.extensions['ops_models']
+            table = ops['workflow']
+            queries = [(row.status, dict(row.data)) for row in table.query.filter_by(kind='queries').all()]
+            result = queries, db.session.query(func.count()).select_from(Student).scalar(), table.query.filter_by(kind='message').count()
+            db.session.remove()
+            return result
+
+    def test_shareable_form_saves_only_one_inquiry_in_linked_school(self):
+        self.assertIn(b'Create parent link', self.a.get(REGISTER).data)
+        link = self.enable(self.a)
+        page = self.parent.get(link)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers['Cache-Control'], 'no-store')
+        self.assertIn('noindex', page.headers['X-Robots-Tag'])
+        self.assertIn(b'Fictional School A', page.data)
+        self.assertNotIn(b'Fictional School B', page.data)
+        self.assertNotIn(b'Closed Campus', page.data)
+        self.assertNotIn(b'Closed Class', page.data)
+        self.assertIn('داخلے کی انکوائری', self.parent.get(link+'?lang=ur').get_data(as_text=True))
+        # Opening and submitting the link while signed into School B must still
+        # target A, and must not change the existing signed-in scope.
+        result = self.submit(link, self.b, status='Converted', student_id='123', sms_consent='on', institute_id=str(self.school_b))
+        self.assertEqual(result.status_code, 303)
+        self.assertIn(b'The school has received your inquiry.', self.b.get(result.location).data)
+        self.assertNotIn(b'Fictional Learner', self.b.get(REGISTER).data)
+        self.assertEqual(self.state(self.school_b), ([], 0, 0))
+        self.assertEqual(self.submit(link, phone='+92 (300) 000-0000').status_code, 303)
+        records, students, messages = self.state(self.school_a)
+        self.assertEqual((len(records), students, messages), (1, 0, 0))
+        status, data = records[0]
+        self.assertEqual((status, data['name'], data['campus'], data['class_name'], data['phone']),
+                         ('Active', 'Fictional Learner', 'East', 'School A Class', '+923000000000'))
+        self.assertEqual(data['query_date'], school_today().isoformat())
+        self.assertFalse(data['sms_consent'])
+        self.assertNotIn('student_id', data)
+        self.assertNotIn('institute_id', data)
+        page = self.a.get(REGISTER).data
+        self.assertIn(b'Fictional Learner', page)
+        self.assertIn(b'Online parent form', page)
+        self.assertNotIn(b'Fictional Learner', self.parent.get(link).data)
+
+    def test_control_requires_owner_and_csrf_and_revokes_old_links(self):
+        self.assertEqual(self.parent.post(MANAGE, data={'action': 'enable'}).status_code, 302)
+        self.assertEqual(self.a.post(MANAGE, data={'action': 'enable'}).status_code, 400)
+        link = self.enable(self.a)
+        self.assertEqual(self.enable(self.a), link)
+        b_link = self.enable(self.b)
+        self.assertNotEqual(link, b_link)
+        self.assertEqual(self.submit(link).status_code, 303)
+        self.assertEqual(self.a.post(MANAGE, data={'action': 'disable', '_csrf': self.csrf(self.a)}).status_code, 303)
+        self.assertEqual(self.parent.get(link).status_code, 404)
+        self.assertEqual(self.parent.get(b_link).status_code, 200)
+        self.assertEqual(len(self.state(self.school_a)[0]), 1)
+        self.assertNotEqual(self.enable(self.a), link)
+        self.assertEqual(self.parent.get(link).status_code, 404)
+        institute = app.extensions['identity_models']['institute']
+        db.session.get(institute, self.school_b).active = False
+        db.session.commit()
+        self.assertEqual(self.parent.get(b_link).status_code, 404)
+
+    def test_invalid_cross_school_class_and_csrf_do_not_write(self):
+        link = self.enable(self.a)
+        b_link = self.enable(self.b)
+        token_b = self.extract(self.parent.get(b_link).get_data(as_text=True), 'name', '_form_token')
+        self.assertEqual(self.submit(link, _form_token=token_b).status_code, 400)
+        self.assertEqual(self.submit(link, selection=choice_key('North', 'School B Class')).status_code, 422)
+        self.assertEqual(self.submit(link, selection=choice_key('East', 'Closed Class')).status_code, 422)
+        self.assertEqual(self.submit(link, phone='not a number').status_code, 422)
+        self.assertEqual(self.submit(link, name='é'*121).status_code, 422)
+        self.assertEqual(self.submit(link, notes='x'*9000).status_code, 413)
+        self.assertEqual(self.state(self.school_a), ([], 0, 0))
+        self.assertEqual(self.state(self.school_b), ([], 0, 0))
+
+    def test_rate_limit_is_persistent_but_does_not_block_another_school(self):
+        link = self.enable(self.a)
+        b_link = self.enable(self.b)
+        for i in range(10):
+            self.assertEqual(self.submit(link, name=f'Example Learner {i}').status_code, 303)
+        self.assertEqual(self.submit(link, name='Example Learner 10').status_code, 429)
+        self.assertEqual(self.submit(b_link, selection=choice_key('North', 'School B Class')).status_code, 303)
+        self.assertEqual(len(self.state(self.school_a)[0]), 10)
+        self.assertEqual(len(self.state(self.school_b)[0]), 1)
+
+    def test_campus_limited_clerk_sees_only_own_campus_and_cannot_manage_link(self):
+        link = self.enable(self.a)
+        self.assertEqual(self.submit(link, name='Only East sibling').status_code, 303)
+        self.assertEqual(self.submit(link, name='Only West sibling',
+                                     selection=choice_key('West', 'Shared Catalog Class')).status_code, 303)
+        self.assertEqual(len(self.state(self.school_a)[0]), 2)
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_a)
+            e = Employee(employee_no='CLERK-1', name='Fictional admissions clerk', role='Staff', status='Active')
+            db.session.add(e)
+            db.session.flush()
+            staff = app.extensions['staff_account_model']
+            db.session.add(staff(employee_id=e.id, username='clerk.east', password_hash=generate_password_hash(PASSWORD),
+                                 active=True, data={'role': 'Staff', 'campuses': ['East'], 'permissions': {'hrm.view': ['East']}}))
+            db.session.commit()
+            db.session.remove()
+        clerk = app.test_client()
+        clerk.get('/auth/institute')
+        clerk.post('/auth/institute', data={'_csrf': self.csrf(clerk), 'code': 'FICT-A'})
+        self.assertEqual(clerk.post('/auth/login', data={'_csrf': self.csrf(clerk),
+                                                        'email': 'clerk.east', 'password': PASSWORD}).status_code, 302)
+        listing = clerk.get(REGISTER)
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn(b'Only East sibling', listing.data)
+        self.assertNotIn(b'Only West sibling', listing.data)
+        self.assertNotIn(b'parent-inquiry-url', listing.data)
+        self.assertEqual(clerk.post(MANAGE, data={'_csrf': self.csrf(clerk), 'action': 'disable'}).status_code, 403)
+
+    def test_fake_success_url_cannot_show_a_receipt_to_new_visitor(self):
+        link = self.enable(self.a)
+        self.assertIn(b'Send inquiry', self.parent.get(link+'?saved=1').data)
+        self.assertEqual(self.submit(link, _website='spam').status_code, 400)
+        self.assertEqual(self.state(self.school_a), ([], 0, 0))

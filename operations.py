@@ -508,7 +508,7 @@ def configure_operations(app, db, Student, Employee):
             data['followup_history']=list(row.data.get('followup_history',[]))
             data['status_history']=list(row.data.get('status_history',[]))
             # Preserve immutable conversion linkage when editing public inquiry fields.
-            for key in ('student_id','admission_no','converted_date','query_date'):
+            for key in ('student_id','admission_no','converted_date','query_date','online_parent_form'):
                 if key in before:data[key]=before[key]
             row.data=data
             row.status=status
@@ -751,7 +751,8 @@ def configure_operations(app, db, Student, Employee):
                 allowed=int(d['allowed'])
                 leave_balances[row.id]=dict(allowed=allowed,used=used,remaining=max(0,allowed-used),excess=max(0,used-allowed),unknown=unknown)
             commit()
-        return render('register.html',leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        parent_link = app.extensions['public_admission_panel']() if kind == 'queries' else None
+        return render('register.html',parent_link=parent_link,leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():

@@ -71,3 +71,19 @@ if (feeForm) {
   window.addEventListener('pageshow', update);
   update();
 }
+
+const parentLinkCopy = document.getElementById('copy-parent-inquiry-url');
+if (parentLinkCopy) {
+  parentLinkCopy.addEventListener('click', async () => {
+    const field = document.getElementById('parent-inquiry-url');
+    const status = document.getElementById('parent-inquiry-copy-status');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = 'Link copied. You can now share it with parents.';
+    } catch {
+      field.focus();
+      field.setSelectionRange(0, field.value.length);
+      status.textContent = 'Link selected. Use your device’s Copy command.';
+    }
+  });
+}

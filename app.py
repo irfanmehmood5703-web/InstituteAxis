@@ -18,6 +18,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv('SESSION_COOKIE_SECURE', '1' if os.getenv('RENDER') else '0') == '1',
     PUBLIC_DEMO_ENABLED=os.getenv('PUBLIC_DEMO_ENABLED', '1') == '1',
     INSTITUTE_DATABASE_DIR=os.getenv('INSTITUTE_DATABASE_DIR'),
+    PUBLIC_ADMISSION_ORIGIN=os.getenv('PUBLIC_ADMISSION_ORIGIN') or os.getenv('RENDER_EXTERNAL_URL'),
 )
 # Private accounts can use durable storage without replacing the shared demo DB.
 _identity_url=os.getenv('IDENTITY_DATABASE_URL')
@@ -98,6 +99,8 @@ configure_admission_capacity(app,db,Student)
 
 from institute_setup import configure_institute_setup
 configure_institute_setup(app,db)
+from public_admission import configure_public_admission
+configure_public_admission(app,db)
 from school_settings import configure_school_settings
 configure_school_settings(app,db,Student,Employee)
 from roll_numbers import configure_roll_numbers

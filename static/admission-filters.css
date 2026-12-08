@@ -241,3 +241,11 @@
   font-weight: 750;
   white-space: nowrap;
 }
+
+.parent-inquiry-heading,.parent-inquiry-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.parent-inquiry-heading h2{margin:0}
+.parent-inquiry-badge,.parent-inquiry-source{display:inline-block;padding:.17rem .5rem;border-radius:2rem;background:#e8f4ee;color:#174d38;font-size:.78rem;font-weight:700;white-space:nowrap}
+.parent-inquiry-controls input{flex:1 1 15rem;min-width:0}
+.parent-inquiry-controls a{font-weight:650}
+.parent-inquiry-panel summary{cursor:pointer;width:max-content}
+#parent-inquiry-copy-status:empty{display:none}

@@ -1,0 +1,30 @@
+:root{color-scheme:light;--ink:#112c24;--dim:#415950;--accent:#125b43;--edge:#aabfb4}
+*{box-sizing:border-box}
+body{margin:0;background:#edf5f0;color:var(--ink);font:1rem/1.6 system-ui,sans-serif;padding:clamp(.65rem,3vw,2rem)}
+[lang=ur]{line-height:1.9}
+.inquiry{max-width:38rem;margin:1rem auto;background:#fff;border:1px solid #cfdfd6;border-radius:1.2rem;padding:clamp(1rem,5vw,2.4rem);box-shadow:0 12px 35px #133d2411;overflow-wrap:anywhere}
+.topline{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border-bottom:1px solid #deebe4;padding-bottom:.7rem;margin-bottom:1rem}
+.brand{display:inline-flex;align-items:center;gap:.5rem;font-weight:750;color:#174f3b;direction:ltr}
+a{color:var(--accent);text-underline-offset:.18em;font-weight:650}
+h1,h2,p{margin:0 0 .8rem}
+h1{font-size:clamp(1.65rem,5vw,2.15rem);line-height:1.24}
+h2{font-size:1.25rem;line-height:1.45}
+.school{font-weight:720;color:var(--accent);margin-bottom:.2rem}
+.inquiry>p,.privacy{color:var(--dim)}
+form{margin-top:1.3rem}
+label{display:block;font-weight:690;margin-block:.85rem .22rem}
+input,select,textarea,button{font:inherit}
+input:not([type=hidden]),select,textarea{width:100%;border:1px solid var(--edge);padding:.6rem .7rem;border-radius:.5rem;color:var(--ink);background:#fff;min-height:2.75rem}
+textarea{resize:vertical;display:block}
+:focus-visible{outline:3px solid #197655;outline-offset:2px}
+button{display:block;width:100%;color:white;background:var(--accent);border:0;border-radius:.65rem;padding:.75rem;font-weight:750;cursor:pointer}
+button:hover{background:#0b4933}
+.privacy{margin:.9rem 0;font-size:.91rem}
+.error-box,.field-error{color:#8b281d!important}
+.error-box,.confirmation{padding:.85rem 1rem;border-radius:.65rem;margin-top:1.15rem}
+.error-box{background:#fff2ef;border:1px solid #efc4bc}
+.field-error{display:block;font-size:.9rem}
+[aria-invalid=true]{border-color:#a53a2c!important}
+.confirmation{background:#eaf7ee;border:1px solid #add6bc}
+.confirmation p{margin:0}
+.another{display:inline-block;margin-top:1rem}
