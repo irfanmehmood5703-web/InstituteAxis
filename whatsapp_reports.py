@@ -183,6 +183,11 @@ def prefers_urdu(question):
 
 
 def pkr(paisa, urdu):
-    rupees, remainder = divmod(abs(paisa),100)
-    amount = f'{"-" if paisa<0 else ""}{rupees:,}.{remainder:02d}'
+    # PostgreSQL sums BIGINT as NUMERIC (Decimal via psycopg2), while
+    # SQLite returns an int. Normalize whole paisa without rounding.
+    whole_paisa = int(paisa)
+    if whole_paisa != paisa:
+        raise ValueError('Expected a whole number of paisa.')
+    rupees, remainder = divmod(abs(whole_paisa),100)
+    amount = f'{"-" if whole_paisa<0 else ""}{rupees:,}.{remainder:02d}'
     return amount+' روپے' if urdu else 'PKR '+amount

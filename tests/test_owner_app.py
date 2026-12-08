@@ -2,6 +2,7 @@
 import os,tempfile,unittest,secrets,json
 from datetime import date
 from contextlib import contextmanager
+from decimal import Decimal
 from flask import g,template_rendered
 from werkzeug.datastructures import MultiDict
 os.environ['DATABASE_URL']='sqlite:///:memory:'
@@ -10,6 +11,16 @@ from owner_app import TOOLS,REPORT_KEYS
 from school_clock import school_today
 
 PASSWORD='Fictional-owner-2026-password'
+
+class ReportMoneyTests(unittest.TestCase):
+    def test_formats_postgres_paisa_exactly(self):
+        from whatsapp_reports import pkr
+        self.assertEqual(pkr(Decimal('0'), False),'PKR 0.00')
+        self.assertEqual(pkr(Decimal('-105.0'), True),'-1.05 روپے')
+        self.assertEqual(pkr(Decimal('9007199254740993'), False),'PKR 90,071,992,547,409.93')
+        with self.assertRaises(ValueError):
+            pkr(Decimal('100.5'), False)
+
 class OwnerAppTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.old={k:app.config.get(k) for k in ('TESTING','SECRET_KEY','IDENTITY_ENFORCE_IN_TESTS','INSTITUTE_DATABASE_DIR')}
@@ -577,6 +588,20 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn('210.00 روپے',ask('Aur kal ka kitna kharcha?').get_data(as_text=True))
         self.assertIn(b'PKR 910.00', ask('How much did we spend today at South campus?').data)
         self.assertIn(b'PKR 9,999.99', ask('Today expenses', self.login(1)).data)
+        for question in ('اج کتنا ایکسپینس ہوا ہے اسکول میں','اج کتنا خرچہ ہوا ہے اسکول میں'):
+            with self.subTest(question=question):
+                result=ask(question,campus='').get_data(as_text=True)
+                self.assertIn('<dt>درج اخراجات</dt><dd>1,555.00 روپے</dd>',result)
+        daily=ask('Expenses by day today',campus='')
+        self.assertEqual(daily.request.args.get('breakdown'),'days')
+        self.assertIn(b'<td><bdi>PKR 1,555.00</bdi></td>',daily.data)
+        total=self.c.get('/owner-app/reports/ask',query_string=dict(
+            report='income-expense',summary=1,direct=1,date_from=self.today,date_to=self.today,campus=''))
+        self.assertEqual(total.status_code,200)
+        self.assertIn(b'<dt>Net</dt><dd>PKR 1,945.00</dd>',total.data)
+        empty=ask('Today expenses', self.login(1), campus='South')
+        self.assertIn(b'No expenses were posted for this period.',empty.data)
+        self.assertIn(b'<dt>Posted expenses</dt><dd>PKR 0.00</dd>',empty.data)
         self.assertIn(b'Choose that section or receiving account',ask('Cash only expenses today').data)
         with self.tenant():
             self.assertEqual(lm['line'].query.count(),5)
