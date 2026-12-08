@@ -61,3 +61,40 @@ test('owner native Urdu transcript submits once without an Ask tap', async () =>
   assert.equal(ask.disabled,false);
   assert.equal(status.textContent,'');
 });
+
+test('a voice-driven campus change refreshes the form before the next typed question', async () => {
+  const events = {}, campus = 'North', target = 'South';
+  const field = value => ({namedItem:k=>({value:k==='campus'?value:'2026-12'})});
+  const form = {action:'/owner-app/reports/ask?campus=North', elements:field(campus), querySelector:()=>ask};
+  const ask = {}, language = {value:'ur-PK'}, input = {form,maxLength:240}, speak = {
+    addEventListener:(_,fn)=>{events.click=fn;},
+  };
+  const status = {}, dictation = {querySelector:s=>s==='[data-report-speak]'?speak:status};
+  const post = [], loads = [];
+  const resultUrl='https://example.invalid/owner-app/reports/ask?campus=South&report=fee-received';
+  vm.runInNewContext(fs.readFileSync('static/owner-app.js','utf8'),{
+    document:{
+      body:{dataset:{view:'ask-reports'},hasAttribute:()=>true},
+      querySelectorAll:()=>[],
+      getElementById:id=>({'report-question':input,'report-speech-language':language,
+                           'report-answer':{replaceChildren:()=>{throw Error('scope changed without navigation');}}}[id]),
+      querySelector:s=>s==='[data-report-dictation]'?dictation:null,
+    },
+    window:{addEventListener:(t,f)=>{events[t]=f;},prompt:()=> 'started',
+            location:{assign:url=>loads.push(url)}},
+    FormData:function(){return [['question',input.value],['campus',form.elements.namedItem('campus').value]];},
+    URLSearchParams,
+    fetch:async(path,options)=>{
+      post.push([path,options.body.get('campus'),options.body.get('question')]);
+      return {ok:true,url:resultUrl,text:async()=> '<html></html>'};
+    },
+    DOMParser:function(){this.parseFromString=()=>({querySelector:s=> s==='#report-question'?
+      {form:{elements:field(target)}} : {localName:'section'}});},
+    history:{replaceState(){throw Error('scope change must use the new page');}},
+  });
+  events.click();
+  events['schoolflow:report-dictation-result']({detail:'Fees received today at South campus'});
+  await new Promise(setImmediate);
+  assert.deepEqual(post,[['/owner-app/reports/ask?campus=North','North','Fees received today at South campus']]);
+  assert.deepEqual(loads,[resultUrl]);
+});

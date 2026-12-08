@@ -213,13 +213,17 @@ class OwnerAppTests(unittest.TestCase):
             a = R.query.filter_by(student_id=1, voided=False).one()
             a.day=today
             bill = a.bill_id
+            discount_bill = self.ops['bill'](student_id=2,month=today.strftime('%Y-%m'),
+                due=today,lines=[{'particular':'Tuition','amount':5000}],discount=5000)
+            db.session.add(discount_bill);db.session.flush()
             for day, sid, amount, discount, voided in (
                 (day_one,1,12345,0,False), (day_one,1,10000,0,False),
                 (day_one-timedelta(days=1),1,80000,0,False),
                 (day_one,2,0,5000,False), (day_one,1,700000,0,True),
             ):
-                db.session.add(R(student_id=sid, bill_id=bill, day=day, amount=amount,
-                                 discount=discount, voided=voided, account='Cash',token=secrets.token_urlsafe(20)))
+                db.session.add(R(student_id=sid,bill_id=bill if sid==1 else discount_bill.id,
+                                 day=day,amount=amount,discount=discount,voided=voided,account='Cash',
+                                 token=secrets.token_urlsafe(20)))
             db.session.commit()
 
         def ask(question,campus='North',client=None,**kw):
@@ -249,9 +253,19 @@ class OwnerAppTests(unittest.TestCase):
             self.assertNotIn('OWNER-A pupil 4',body)
             self.assertIn('2026-12-01',body)
             self.assertIn('2026-12-08',body)
+            comparison, context=self.page('/workspace/reports/fees/daily-fees?from=2026-12-01&to=2026-12-08&campus=North')
+            self.assertEqual(context['totals']['Total Fee Collected (Rs.)'],'1,223.7')
+            self.assertEqual(context['totals']['Total Discount (Rs.)'],'50')
+            day_rows=[r for r in context['rows'] if r[3]=='OWNER-A pupil 1']
+            self.assertEqual(len(day_rows),2)  # The full report groups by date and pupil.
+            self.assertEqual(sum(row[-3] for row in context['rows']),4)
+            self.assertNotIn(b'OWNER-B pupil',comparison.data)
             invalid=ask('And from 2026-12-31 to today?')
             self.assertIn('Use two dates for a range',invalid.get_data(as_text=True))
             self.assertIn('1,223.70 روپے', ask('صرف ٹوٹل').get_data(as_text=True))
+            explicit=ask('اب صرف آج کی بتائیں')
+            self.assertIn('1,000.25 روپے',explicit.get_data(as_text=True))
+            self.assertNotIn('2026-12-01',explicit.get_data(as_text=True))
             other=ask('Which students paid?', 'North',self.login(1))
             self.assertNotIn('OWNER-A',other.get_data(as_text=True))
             self.assertNotIn('2026-12-01',other.get_data(as_text=True))
