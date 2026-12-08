@@ -378,6 +378,58 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIn('PKR 1,025.25',second);self.assertIn('26–26',second)
         self.assertIn('campus=North',link);self.assertIn('date_from='+self.today.isoformat(),link)
 
+    def test_owner_assistant_runs_novel_plan_on_authenticated_sources_only(self):
+        from unittest.mock import patch
+        path='/owner-app/reports/ask'
+        with self.c.session_transaction() as ss:
+            token=ss['record_csrf']
+        def ask(question):
+            r=self.c.post(path,data=dict(question=question,_csrf=token,campus='North'),follow_redirects=True)
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.headers['Cache-Control'],'no-store')
+            return r
+        with patch.dict(app.config,OWNER_ASSISTANT_SOCKET='/run/private/test.sock'), patch(
+            'owner_assistant.ask_local',return_value={'actions':[
+                {'kind':'dataset','key':'fee-received','relative':'today','breakdown':'students'},
+                {'kind':'report','key':'ledger-trial'},
+                {'kind':'guide','key':'school-migration'},
+            ]}
+        ) as model:
+            res=ask('Could I get who settled up at the counter, our books check and instructions for moving in an intake?')
+            self.assertIn(b'Answers from InstituteAxis',res.data)
+            self.assertIn(b'PKR 1,000.25',res.data)
+            self.assertIn(b'OWNER-A pupil 1',res.data)
+            self.assertNotIn(b'OWNER-A pupil 4',res.data)
+            self.assertNotIn(b'OWNER-B pupil',res.data)
+            self.assertIn(b'/workspace/how-to/school-migration',res.data)
+            self.assertIn(b'/workspace/finance/ledger/report/trial?campus=North',res.data)
+            model.assert_called_once()
+            sent=model.call_args.args[1]
+            from owner_assistant import catalogue
+            from flask import session
+            with app.test_request_context(path):
+                session['owner_id']=1
+                g.school_identity={'scope':'synthetic'}
+                library=catalogue(app)
+            self.assertGreater(len(library['guides']),100)
+            self.assertGreater(len(library['reports']),80)
+            self.assertIn('roll-slips',library['reports'])
+            self.assertIn('school-migration',sent['guides'])
+            self.assertIn('ledger-trial',sent['reports'])
+            self.assertLessEqual(len(sent['reports']),11)
+            self.assertIn('student-attendance',sent['datasets'])
+            self.assertNotIn('OWNER-A pupil',str(sent))
+            self.assertNotIn('record_csrf',str(sent))
+            self.assertNotIn('North',str(sent))
+        with patch.dict(app.config,OWNER_ASSISTANT_SOCKET='/run/private/test.sock'), patch(
+            'owner_assistant.ask_local',return_value={'actions':[
+                {'kind':'dataset','key':'fee-received','relative':'today','url':'https://example.invalid'},
+            ]}
+        ):
+            res=ask('Unknown question from a fictional classroom')
+            self.assertNotIn(b'example.invalid',res.data)
+            self.assertNotIn(b'1,000.25',res.data)
+
     def test_cross_school_data_preferences_and_owner_only(self):
         other=self.login(1);r,_=self.page('/owner-app/report/active-students',other);self.assertIn(b'OWNER-B pupil',r.data);self.assertNotIn(b'OWNER-A pupil',r.data)
         self.assertEqual(self.post(action='favourite',key='active-students',version='0').status_code,302)

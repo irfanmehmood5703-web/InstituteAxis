@@ -1,5 +1,5 @@
 """Owner mobile workspace: summaries first, scoped to the signed-in institute."""
-import calendar,hmac,secrets,time,hashlib,json,re
+import calendar,hmac,secrets,time,hashlib,json,re,os
 from collections import Counter,defaultdict
 from datetime import date,datetime,timedelta,timezone
 from flask import Blueprint,abort,flash,g,redirect,render_template,request,session,url_for
@@ -85,6 +85,8 @@ APP_VERSION=4
 
 def configure_owner_app(app,db,Student,Employee):
     bp=Blueprint('owner_app',__name__,url_prefix='/owner-app')
+    # No external AI URL is honored; this is an opt-in, local Unix socket.
+    app.config.setdefault('OWNER_ASSISTANT_SOCKET',os.environ.get('OWNER_ASSISTANT_SOCKET',''))
     rm=app.extensions['record_models'];ops=app.extensions['ops_models'];D=rm['student'];E=rm['employee']
     class Preference(db.Model):
         __tablename__='owner_app_preference'
@@ -279,6 +281,32 @@ def configure_owner_app(app,db,Student,Employee):
             speech_is_roman_urdu, words, period_in, continuation,
         )
         from owner_report_data import answer as data_answer
+        from owner_assistant import planned, compound, clauses, guide_card, built_in_guides
+
+        def existing_answer(key, summary, period, urdu):
+            target = SUMMARIES[key][2] if summary else key
+            widget = None
+            month = g.owner_month
+            if (not summary or key not in SUMMARY_KEYS) and target in KEYS and target not in WEB_REPORTS:
+                period_widgets = {'income-expenses','daily-profit','class-results','month-results',
+                                  'performance-bands','staff-attendance','sms'}
+                old = (g.owner_month,g.owner_start,g.owner_end)
+                try:
+                    if period and target in period_widgets:
+                        g.owner_start, g.owner_end = period
+                    elif period:
+                        g.owner_month = period[1].strftime('%Y-%m')
+                        g.owner_start = period[1].replace(day=1)
+                        month_end = calendar.monthrange(period[1].year, period[1].month)[1]
+                        g.owner_end = min(date(period[1].year, period[1].month, month_end), today)
+                    month=g.owner_month
+                    widget = summaries([target])[target]
+                    context_label = (f'{g.owner_start} to {g.owner_end}' if period and target in period_widgets
+                                     else f'{g.owner_start:%B %Y}')
+                    widget.update(context=f'{context_label} · {g.owner_campus or "All campuses"}')
+                finally:
+                    g.owner_month,g.owner_start,g.owner_end=old
+            return answer_report(app,key,summary,period,urdu,g.owner_campus,widget_summary=widget,month=month)
 
         def selection_url(key, summary, period, urdu, **options):
             filters = dict(report=key, summary=int(summary), lang='ur' if urdu else 'en')
@@ -336,6 +364,51 @@ def configure_owner_app(app,db,Student,Employee):
             if not prefers_urdu(question) and has(words(question), ('present', 'absent', 'late')):
                 urdu = False
             question_words = words(question)
+            actions = [] if key == 'catalogue' else compound(
+                question,today=today,selected_month=g.owner_start)
+            if not actions and key != 'catalogue':
+                # Short canonical queries stay fast and exact. Use the private
+                # planner for free-form questions and compound interpretation.
+                native = resolve_intent(question,today,previous,key,g.owner_start)
+                plainly_direct = native and native.period and len(question_words.split())<=9
+                if not plainly_direct:
+                    actions=planned(app,question,today=today,previous=previous)
+            if actions:
+                cards=[]
+                report_actions=[a for a in actions if a.kind in ('dataset','report')]
+                for action in actions:
+                    if action.kind == 'dataset':
+                        intent=Intent(action.key,action.period,action.breakdown,action.status)
+                        cards.append(data_answer(app,db,Student,Employee,intent,urdu,g.owner_campus,today))
+                    elif action.kind == 'report':
+                        cards.append(existing_answer(action.key,False,action.period,urdu))
+                    else:
+                        card=guide_card(app,action.key,urdu)
+                        if card:
+                            cards.append(card)
+                if len(report_actions)==1:
+                    action=report_actions[0]
+                    remember(action.key,action.period,g.owner_campus,breakdown=action.breakdown,status=action.status)
+                elif len(report_actions)>1:
+                    session.pop(context_key,None)
+                if cards:
+                    answer=cards[0] if len(cards)==1 else dict(
+                        urdu=urdu,cards=cards,title='آپ کے سوال کی رپورٹس اور رہنمائی' if urdu else 'Answers from InstituteAxis')
+                    if len(report_actions)>1:
+                        answer['message']=(
+                            'اگلے سوال میں بتائیں کہ ان میں سے کون سی رپورٹ مراد ہے۔' if urdu else
+                            'For a follow-up, say which of these reports you mean.'
+                        )
+                    return render('ask-reports',question=question,answer=answer,examples=QUICK_QUESTIONS,
+                                  guide_examples=GUIDE_QUESTIONS,has_report_context=(
+                                      len(report_actions)==1 or bool(previous and not report_actions)))
+            if len(clauses(question))>1 and key!='catalogue':
+                answer=dict(urdu=urdu,message=(
+                    'اس سوال کے تمام حصوں کو قابلِ اعتماد رپورٹ سے نہیں ملا سکا۔ براہِ کرم حصے الگ الگ پوچھیں۔' if urdu else
+                    'I could not match every part to a reliable report. Please ask the parts separately.'
+                ))
+                return render('ask-reports',question=question,answer=answer,examples=QUICK_QUESTIONS,
+                              guide_examples=GUIDE_QUESTIONS,has_report_context=bool(previous))
             if not has(question_words, GUIDE_MARKERS) and key != 'catalogue':
                 effective_campus = g.owner_campus
                 scoped, typed_campus = mentioned_label(question, ('campus','کیمپس'), g.owner_campuses)
@@ -442,7 +515,7 @@ def configure_owner_app(app,db,Student,Employee):
                     answer = catalogue_answer(urdu)
                 else:
                     answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
-                              if key else guide_answer(app, question, urdu))
+                              if key else (built_in_guides(app,question,urdu) or guide_answer(app,question,urdu)))
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
             if key not in (SUMMARIES.keys() | ALIASES.keys() if summary else REPORT_LINKS):
@@ -488,26 +561,7 @@ def configure_owner_app(app,db,Student,Employee):
                         answer['next_page']=selection_url(key,True,period,urdu,page=page+1,**paging)
                 return render('ask-reports',question='',answer=answer,examples=QUICK_QUESTIONS,
                               guide_examples=GUIDE_QUESTIONS, has_report_context=bool(previous))
-            target = SUMMARIES[key][2] if summary else key
-            widget = None
-            if (not summary or key not in SUMMARY_KEYS) and target in KEYS and target not in WEB_REPORTS:
-                period_widgets = {'income-expenses','daily-profit','class-results','month-results',
-                                  'performance-bands','staff-attendance','sms'}
-                if period and target in period_widgets:
-                    g.owner_start, g.owner_end = period
-                elif period:
-                    g.owner_month = period[1].strftime('%Y-%m')
-                    g.owner_start = period[1].replace(day=1)
-                    month_end = calendar.monthrange(period[1].year, period[1].month)[1]
-                    g.owner_end = min(date(period[1].year, period[1].month, month_end), today)
-                widget = summaries([target])[target]
-                context_label = (f'{g.owner_start} to {g.owner_end}' if period and target in period_widgets
-                                 else f'{g.owner_start:%B %Y}')
-                widget.update(context=f'{context_label} · {g.owner_campus or "All campuses"}')
-            answer = answer_report(
-                app, key, summary, period, request.args.get('lang') == 'ur', g.owner_campus,
-                widget_summary=widget, month=g.owner_month,
-            )
+            answer = existing_answer(key,summary,period,request.args.get('lang')=='ur')
         elif request.args.get('catalogue') == '1':
             answer = catalogue_answer(request.args.get('lang') == 'ur')
         return render('ask-reports', question=question, answer=answer, examples=QUICK_QUESTIONS,

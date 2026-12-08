@@ -1,7 +1,7 @@
 <a class="text-button" href="{{owner_link('owner_app.reports')}}">← Reports</a>
 <section class="panel report-question">
   <h1>Ask for a report</h1>
-  <p class="muted">Speak or type in Urdu, Roman Urdu or English. Ask for a total, then ask for the names or a different period. Reports use the campus selected above.</p>
+  <p class="muted">Speak or type in Urdu, Roman Urdu or English. Ask about a report or how to use any InstituteAxis feature. Reports use the campus selected above.</p>
   <form method="post" action="{{owner_link('owner_app.ask_reports')}}">
     {{csrf()}}
     <label for="report-question">Your question</label>
@@ -23,8 +23,7 @@
       <p class="muted small" data-report-voice-status role="status"></p>
     </div>
     <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
-    <div id="report-answer" tabindex="-1">
-      {% if answer %}
+    {% macro answer_card(answer) %}
         <section class="report-answer" aria-label="{{'رپورٹ کا جواب' if answer.urdu else 'Report answer'}}"
                  lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">
           {% if answer.title %}<h2>{{answer.title}}</h2>{% endif %}
@@ -85,6 +84,16 @@
             <ul class="report-guide-links" lang="en" dir="ltr">{% for title, link in answer.related %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>
           {% endif %}
         </section>
+    {% endmacro %}
+    <div id="report-answer" tabindex="-1">
+      {% if answer and answer.cards %}
+        <div class="report-answer" lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">
+          <h2>{{answer.title}}</h2>
+          {% for card in answer.cards %}{{answer_card(card)}}{% endfor %}
+          {% if answer.message %}<p class="muted small">{{answer.message}}</p>{% endif %}
+        </div>
+      {% elif answer %}
+        {{answer_card(answer)}}
       {% endif %}
     </div>
     <h2>What can I ask?</h2>
