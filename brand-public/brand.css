@@ -1,0 +1,16 @@
+:root{color-scheme:light;--ink:#15342c;--muted:#4a6b61;--accent:#16654b;--paper:#f3f6ee;--line:#d4e1d6;font:16px/1.55 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}
+.shell{width:min(68rem,calc(100% - 2.5rem));margin-inline:auto}.bar,.footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:4.8rem}
+.bar{border-bottom:1px solid var(--line)}.brand{display:inline-flex;align-items:center;gap:.65rem;font-weight:750;letter-spacing:-.025em;color:inherit;text-decoration:none}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;gap:clamp(1.75rem,6vw,6rem);padding-block:clamp(3.5rem,9vw,7.5rem)}
+.eyebrow{margin:0;color:var(--accent);font-size:.79rem;font-weight:750;text-transform:uppercase;letter-spacing:.11em}
+h1{margin:.1em 0;font-size:clamp(2.7rem,8.5vw,5.2rem);line-height:1.04;letter-spacing:-.065em}
+.lead{max-width:27rem;margin:1.15rem 0 1.65rem;color:var(--muted);font-size:clamp(1.08rem,2.2vw,1.35rem)}
+.button{display:inline-flex;gap:.55rem;align-items:center;justify-content:center;padding:.65rem 1rem;min-height:2.75rem;border:1px solid var(--accent);border-radius:.55rem;background:var(--accent);color:#fff;text-decoration:none;font-weight:690}
+.button:hover{background:#0e4936}.button.subtle{background:none;color:var(--ink);border-color:var(--line)}.button.subtle:hover{background:#e7eee5}
+a:focus-visible{outline:3px solid #15755c;outline-offset:4px}.hint{margin:.7rem 0 0;color:var(--muted);font-size:.87rem}
+.overview{padding:clamp(1.2rem,4vw,2rem);border:1px solid var(--line);border-radius:1.15rem;background:#fff;box-shadow:0 12px 30px #16412f0a}
+.overview h2{margin:.4rem 0 1.15rem;font-size:clamp(1.45rem,2.9vw,1.8rem);letter-spacing:-.035em;line-height:1.15}
+.overview ul{padding:0;margin:0;list-style:none}.overview li{padding:.6rem 0;border-top:1px solid var(--line)}.overview li span{display:block;color:var(--muted);font-size:.88rem}
+.footer{border-top:1px solid var(--line);color:var(--muted);font-size:.85rem;min-height:4.1rem}
+@media(max-width:43rem){.hero{grid-template-columns:1fr;padding-block:3rem}.footer{flex-wrap:wrap;justify-content:flex-start;padding-block:1rem}}

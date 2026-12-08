@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://instituteaxis.onrender.com/sitemap.xml
