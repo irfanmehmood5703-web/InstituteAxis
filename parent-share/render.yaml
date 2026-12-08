@@ -1,23 +1,44 @@
 {
-  "services": [{
-    "type": "web",
-    "name": "instituteaxis-admissions",
-    "runtime": "static",
-    "branch": "deploy/parent-inquiry-share",
-    "rootDir": "parent-share",
-    "buildCommand": "test -s web/index.html && test -s web/robots.txt",
-    "staticPublishPath": "web",
-    "autoDeployTrigger": "off",
-    "envVars": [{"key": "SKIP_INSTALL_DEPS", "value": "true"}],
-    "headers": [
-      {"path": "/*", "name": "X-Robots-Tag", "value": "noindex, nofollow"},
-      {"path": "/*", "name": "Referrer-Policy", "value": "no-referrer"},
-      {"path": "/*", "name": "Content-Security-Policy", "value": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
-    ],
-    "routes": [{
-      "type": "redirect",
-      "source": "/apply/:school/:link",
-      "destination": "https://schoolflow-phase1.onrender.com/apply/:school/:link"
-    }]
-  }]
+  "services": [
+    {
+      "type": "web",
+      "name": "apply",
+      "runtime": "static",
+      "branch": "deploy/school-share-address",
+      "rootDir": "parent-share",
+      "buildCommand": "test -s web/index.html && test -s web/robots.txt",
+      "staticPublishPath": "web",
+      "autoDeployTrigger": "off",
+      "envVars": [
+        {
+          "key": "SKIP_INSTALL_DEPS",
+          "value": "true"
+        }
+      ],
+      "headers": [
+        {
+          "path": "/*",
+          "name": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "path": "/*",
+          "name": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "path": "/*",
+          "name": "Content-Security-Policy",
+          "value": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        }
+      ],
+      "routes": [
+        {
+          "type": "redirect",
+          "source": "/apply/:school/:link",
+          "destination": "https://schoolflow-phase1.onrender.com/apply/:school/:link"
+        }
+      ]
+    }
+  ]
 }
