@@ -382,3 +382,49 @@ body { margin: 0; background: var(--canvas); color: var(--ink); font: 16px/1.5 s
   border-radius: 10px;
   background: var(--surface);
 }
+
+/* The assistant's transcript owns its scrolling. An auto-growing iframe would
+   put its controls underneath the Owner navigation on a short phone. */
+.owner-assistant-view [data-assistant-frame] {
+  display: block;
+  height: clamp(420px, 78vh, 780px);
+  height: clamp(420px, 78dvh, 780px);
+  min-height: 0;
+}
+@media (max-width: 700px) {
+  .owner-assistant-view {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    overflow: hidden;
+  }
+  .owner-assistant-view .owner-header,
+  .owner-assistant-view .owner-main > .context-help,
+  .owner-assistant-view .sync-note { display: none; }
+  .owner-assistant-view .owner-main {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    padding: 0 8px 5px;
+  }
+  .owner-assistant-view .tool-heading {
+    flex: none;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 44px;
+    margin: 0;
+    padding-inline: 5px;
+  }
+  .owner-assistant-view .tool-heading h1 { margin: 0; font-size: 1.25rem; }
+  .owner-assistant-view [data-assistant-frame] { flex: 1 1 0; height: auto; }
+  .owner-assistant-view .bottom-nav {
+    position: static;
+    flex: none;
+    align-self: center;
+    transform: none;
+  }
+}

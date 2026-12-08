@@ -27,7 +27,7 @@ window.addEventListener('schoolflow:resume', () => {
   if (Date.now() - refreshed > 60000 && !document.querySelector('dialog[open], [data-tool-frame]')
       && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) location.reload();
 });
-for(const frame of document.querySelectorAll('[data-tool-frame]'))frame.addEventListener('load',()=>{try{const doc=frame.contentDocument;const resize=()=>frame.style.height=Math.max(500,doc.documentElement.scrollHeight)+'px';resize();new ResizeObserver(resize).observe(doc.body);}catch{/* Authentication and same-origin policy remain authoritative. */}});
+for(const frame of document.querySelectorAll('[data-tool-frame]:not([data-assistant-frame])'))frame.addEventListener('load',()=>{try{const doc=frame.contentDocument;const resize=()=>frame.style.height=Math.max(500,doc.documentElement.scrollHeight)+'px';resize();new ResizeObserver(resize).observe(doc.body);}catch{/* Authentication and same-origin policy remain authoritative. */}});
 
 const dictation = document.querySelector('[data-report-dictation]');
 if (dictation) {

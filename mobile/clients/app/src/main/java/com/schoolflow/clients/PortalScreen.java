@@ -25,6 +25,7 @@ final class PortalScreen {
  private long navigation;private boolean waitingForProbe,firstPage=true,initialRetry;
  private static final int MICROPHONE_PERMISSION=91,LOCATION_PERMISSION=92,REPORT_DICTATION=93;
  private long reportDictationNavigation=-1;
+ private boolean guideDictation;
  private GeolocationPermissions.Callback location;private String locationOrigin,locationPage;
  private PermissionRequest microphone;private boolean foreground,loading;
  private ValueCallback<Uri[]> files;private String downloadUrl;private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -51,7 +52,9 @@ final class PortalScreen {
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){if("schoolflow:report-dictation".equals(message)){
-    result.confirm(startReportDictation(url,value)?"started":"unavailable");return true;
+    result.confirm(startReportDictation(url,value,false)?"started":"unavailable");return true;
+   }if("schoolflow:guide-dictation".equals(message)){
+    result.confirm(startReportDictation(url,value,true)?"started":"unavailable");return true;
    }if(!EndpointPolicy.allowed(url)){result.cancel();return true;}EditText field=new EditText(a);field.setText(value==null?"":value);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5000)});new AlertDialog.Builder(a).setMessage(message).setView(field).setPositiveButton("Save",(d,w)->result.confirm(field.getText().toString())).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("OK",(d,w)->result.confirm()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("Confirm",(d,w)->result.confirm()).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
@@ -128,6 +131,8 @@ final class PortalScreen {
      web.evaluateJavascript("window.print=function(){window.location.assign('"+EndpointPolicy.BASE+"/mobile/print-current');};",null);
      if(EndpointPolicy.reportQuestions(BuildConfig.ROLE,url)){
       web.evaluateJavascript("document.body.setAttribute('data-native-report-dictation','');",null);
+     }else if(EndpointPolicy.guideTool(BuildConfig.ROLE,url)){
+      web.evaluateJavascript("document.body.setAttribute('data-native-guide-dictation','');",null);
      }
      CookieManager.getInstance().flush();
      String path=android.net.Uri.parse(url).getPath();if(path!=null&&(path.endsWith("/login")||path.endsWith("/auth/institute")))NoticeJob.clear(a);else NoticeJob.schedule(a);
@@ -164,9 +169,11 @@ final class PortalScreen {
   });
  }
  private void printPage(){if(!foreground||a.isFinishing()||a.isDestroyed())return;String label=a.getString(com.schoolflow.clients.R.string.app_name);((PrintManager)a.getSystemService(Context.PRINT_SERVICE)).print(label,web.createPrintDocumentAdapter(label),null);}
- private boolean startReportDictation(String page,String language){
+ private boolean startReportDictation(String caller,String language,boolean guide){
+  String page=web.getUrl();
   if(!foreground||loading||a.isFinishing()||a.isDestroyed()||reportDictationNavigation!=-1
-      ||!EndpointPolicy.reportQuestions(BuildConfig.ROLE,page)||!page.equals(web.getUrl())
+      ||!(guide?EndpointPolicy.guideDictation(BuildConfig.ROLE,page,caller)
+          :EndpointPolicy.reportQuestions(BuildConfig.ROLE,page)&&page.equals(caller))
       ||!("ur-PK".equals(language)||"en-PK".equals(language)))return false;
   Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
   intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -175,21 +182,27 @@ final class PortalScreen {
   intent.putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak your report question");
   try{
    a.startActivityForResult(intent,REPORT_DICTATION);
-   reportDictationNavigation=navigation;
+   reportDictationNavigation=navigation;guideDictation=guide;
    return true;
   }catch(ActivityNotFoundException|SecurityException unavailable){return false;}
  }
  private void finishReportDictation(int result,Intent data){
   long startedOn=reportDictationNavigation;
-  reportDictationNavigation=-1;
+  boolean guide=guideDictation;reportDictationNavigation=-1;guideDictation=false;
   if(startedOn!=navigation||a.isFinishing()||a.isDestroyed()
-      ||!EndpointPolicy.reportQuestions(BuildConfig.ROLE,web.getUrl()))return;
+      ||!(guide?EndpointPolicy.guideTool(BuildConfig.ROLE,web.getUrl())
+          :EndpointPolicy.reportQuestions(BuildConfig.ROLE,web.getUrl())))return;
   java.util.ArrayList<String> results=result==Activity.RESULT_OK&&data!=null
       ?data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS):null;
   String transcript=results==null||results.isEmpty()||results.get(0)==null?"":results.get(0);
-  String quoted=JSONObject.quote(transcript.substring(0,Math.min(transcript.length(),240)))
+  String quoted=JSONObject.quote(transcript.substring(0,Math.min(transcript.length(),guide?2000:240)))
       .replace("\u2028","\\u2028").replace("\u2029","\\u2029");
-  web.evaluateJavascript("window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail:"+quoted+"}));",null);
+  if(guide){
+   web.evaluateJavascript("(()=>{try{const child=document.querySelector('iframe[data-tool-frame]')?.contentWindow;"
+       +"if(child?.location.origin!==location.origin||child.location.pathname!=='/workspace/assistant')return;"
+       +"child.dispatchEvent(new child.CustomEvent('schoolflow:guide-dictation-result',{detail:"+quoted+"}));"
+       +"}catch{}})();",null);
+  }else web.evaluateJavascript("window.dispatchEvent(new CustomEvent('schoolflow:report-dictation-result',{detail:"+quoted+"}));",null);
  }
  void result(int code,int result,Intent data){
   if(code==REPORT_DICTATION){finishReportDictation(result,data);return;}

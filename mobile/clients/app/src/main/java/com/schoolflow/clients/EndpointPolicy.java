@@ -9,6 +9,14 @@ final class EndpointPolicy {
   return "owner".equals(role) && allowed(value)
       && "/owner-app/reports/ask".equals(URI.create(value).getRawPath());
  }
+ static boolean guideTool(String role, String value){
+  return "owner".equals(role) && allowed(value)
+      && "/owner-app/open/assistant".equals(URI.create(value).getRawPath());
+ }
+ static boolean guideDictation(String role,String page,String caller){
+  return guideTool(role,page)&&allowed(caller)
+      && (page.equals(caller)||"/workspace/assistant".equals(URI.create(caller).getRawPath()));
+ }
  static boolean external(String value){
   try{URI u=new URI(value);
    if("https".equals(u.getScheme()))return u.getHost()!=null&&u.getRawUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);
