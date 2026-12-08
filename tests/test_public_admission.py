@@ -4,7 +4,7 @@ import re
 import tempfile
 import unittest
 from html import unescape
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from flask import g
 from sqlalchemy import func
@@ -201,6 +201,56 @@ class PublicAdmissionTests(unittest.TestCase):
         self.assertNotIn(b'Only West sibling', listing.data)
         self.assertNotIn(b'parent-inquiry-url', listing.data)
         self.assertEqual(clerk.post(MANAGE, data={'_csrf': self.csrf(clerk), 'action': 'disable'}).status_code, 403)
+
+    def rename_school(self, sid, name):
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](sid)
+            profile = db.session.get(app.extensions['institute_setup_models']['profile'], 1)
+            profile.data = {**profile.data, 'name': name}
+            db.session.commit()
+            db.session.remove()
+
+    def test_copied_url_names_its_school_and_old_urls_still_submit(self):
+        a_link = self.enable(self.a)
+        b_link = self.enable(self.b)
+        self.assertRegex(a_link, r'^/apply/fictional-school-a/[a-f0-9]{48}$')
+        self.assertRegex(b_link, r'^/apply/fictional-school-b/[a-f0-9]{48}$')
+        self.assertIn(b'Link for parents', self.a.get(REGISTER).data)
+        legacy = '/apply/' + a_link.rsplit('/', 1)[1]
+        self.assertIn(b'Fictional School A', self.parent.get(legacy).data)
+        self.assertEqual(self.submit(legacy).status_code, 303)
+        self.assertEqual(len(self.state(self.school_a)[0]), 1)
+        self.assertEqual(self.state(self.school_b), ([], 0, 0))
+
+    def test_renamed_school_keeps_links_and_uses_readable_urdu(self):
+        old = self.enable(self.a)
+        new_name = 'نمونہ اسکول / کیمپس'
+        self.rename_school(self.school_a, new_name)
+        page = self.a.get(REGISTER).get_data(as_text=True)
+        actual_link = self.extract(page, 'id', 'parent-inquiry-url')
+        self.assertIn('Link for parents · ' + new_name, page)
+        self.assertIn('/apply/نمونہ-اسکول-کیمپس/', actual_link)
+        self.assertEqual(old.rsplit('/', 1)[1], actual_link.rsplit('/', 1)[1])
+        result = self.parent.get(old+'?lang=ur')
+        self.assertEqual(result.status_code, 302)
+        self.assertIn('/apply/نمونہ-اسکول-کیمپس/', unquote(result.location))
+        new_page = self.parent.get(result.location).get_data(as_text=True)
+        self.assertIn(new_name, new_page)
+        self.assertIn('lang="ur"', new_page)
+        response = self.submit(urlsplit(actual_link).path)
+        self.assertEqual(response.status_code, 303)
+        self.assertIn(b'The school has received your inquiry.', self.parent.get(response.location).data)
+
+    def test_wrong_school_label_resolves_only_to_the_token_owners_name(self):
+        a_link = self.enable(self.a)
+        b_link = self.enable(self.b)
+        wrong = a_link.replace('fictional-school-a', 'fictional-school-b')
+        result = self.parent.get(wrong)
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(urlsplit(result.location).path, a_link)
+        self.assertNotEqual(urlsplit(result.location).path, b_link)
+        self.assertIn(b'Fictional School A', self.parent.get(result.location).data)
+        self.assertEqual(self.parent.get('/apply/fictional-school-a/' + '0'*48).status_code, 404)
 
     def test_fake_success_url_cannot_show_a_receipt_to_new_visitor(self):
         link = self.enable(self.a)

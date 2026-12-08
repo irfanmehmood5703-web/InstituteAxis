@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 import unicodedata
+from urllib.parse import unquote
 
 from flask import Blueprint, abort, flash, g, make_response, redirect, request, session, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -22,6 +23,18 @@ TWENTY_FOUR_HOURS = 24 * 60 * 60
 
 def choice_key(campus, class_name):
     return json.dumps([campus, class_name], ensure_ascii=False, separators=(',', ':'))
+
+
+def school_link_name(name):
+    """Readable URL segment, with no separators, controls or bidi overrides."""
+    letters = []
+    for char in unicodedata.normalize('NFKC', name).casefold():
+        category = unicodedata.category(char)
+        if category[0] in ('L', 'N') or (category[0] == 'M' and letters and letters[-1] != '-'):
+            letters.append(char)
+        elif char not in ('\u200c', '\u200d') and letters and letters[-1] != '-':
+            letters.append('-')
+    return ''.join(letters[:80]).rstrip('-') or 'school'
 
 
 def configure_public_admission(app, db):
@@ -53,6 +66,10 @@ def configure_public_admission(app, db):
             return None
         return Institute.query.filter_by(id=session.get('institute_id'), storage_key=scope['scope'], active=True).first()
 
+    def school_name(school):
+        profile = db.session.get(setup['profile'], 1)
+        return ((profile.data or {}).get('name') if profile else None) or school.name
+
     def admin_panel():
         school = owner_institute()
         if school is None:
@@ -60,12 +77,16 @@ def configure_public_admission(app, db):
         link = db.session.get(PublicAdmissionLink, school.id)
         if not link or not link.enabled:
             return {'enabled': False}
-        path = url_for('public_admission.form', token=link.token)
+        name = school_name(school)
+        args = {'token': link.token, 'school_slug': school_link_name(name)}
+        path = url_for('public_admission.form', **args)
         # Use the established public address on Render; never turn the inbound
         # Host header into a shareable production link.
         base = app.config.get('PUBLIC_ADMISSION_ORIGIN')
-        url = base.rstrip('/') + path if base else url_for('public_admission.form', token=link.token, _external=True)
-        return {'enabled': True, 'url': url, 'path': path}
+        url = base.rstrip('/') + path if base else url_for('public_admission.form', **args, _external=True)
+        # The limited slug contains no URL syntax; make Urdu names readable in
+        # the copied link. The actual anchor uses the normal encoded path.
+        return {'enabled': True, 'url': unquote(url), 'path': path, 'school_name': name}
 
     app.extensions['public_admission_panel'] = admin_panel
 
@@ -117,7 +138,8 @@ def configure_public_admission(app, db):
 
     def page(token, language, *, school_name='', groups=None, values=None, errors=None, saved=False, inactive=False, code=200):
         csrf = ''
-        own_url = url_for('public_admission.form', token=token)
+        args = {'school_slug': school_link_name(school_name)} if school_name else {}
+        own_url = url_for('public_admission.form', token=token, **args)
         if not inactive and not saved:
             if 'public_admission_seed' not in session:
                 session['public_admission_seed'] = secrets.token_urlsafe(24)
@@ -215,7 +237,8 @@ def configure_public_admission(app, db):
         db.session.commit()
 
     @public.route('/<token>', methods=['GET', 'POST'])
-    def form(token):
+    @public.route('/<school_slug>/<token>', methods=['GET', 'POST'])
+    def form(token, school_slug=None):
         language = 'ur' if request.args.get('lang') == 'ur' else 'en'
         if not LINK_RE.fullmatch(token):
             return page(token, language, inactive=True, code=404)
@@ -224,10 +247,16 @@ def configure_public_admission(app, db):
             return page(token, language, inactive=True, code=404)
         link, school = resolved
         g.institute_engine = identity['engine'](school.id)
-        profile = db.session.get(setup['profile'], 1)
-        name = ((profile.data or {}).get('name') if profile else None) or school.name
+        name = school_name(school)
+        current_slug = school_link_name(name)
+        has_receipt = session.get('public_admission_saved') == token and request.args.get('saved') == '1'
+        if request.method == 'GET' and school_slug is not None and school_slug != current_slug:
+            # Ignore the supplied label when routing to a school. A stale or
+            # edited name can only lead to the actual token owner's current name.
+            return redirect(url_for('public_admission.form', token=token, school_slug=current_slug,
+                                    lang=language, saved=1 if has_receipt else None), code=302)
 
-        if request.method == 'GET' and session.get('public_admission_saved') == token and request.args.get('saved') == '1':
+        if request.method == 'GET' and has_receipt:
             return page(token, language, school_name=name, saved=True)
         groups = selections()
         if request.method == 'GET':
@@ -255,7 +284,7 @@ def configure_public_admission(app, db):
             return page(token, language, school_name=name, groups=fresh_groups, values=values, errors=errors, code=422)
         save_once(link, data)
         session['public_admission_saved'] = token
-        return redirect(url_for('public_admission.form', token=token, lang=language, saved=1), code=303)
+        return redirect(url_for('public_admission.form', token=token, school_slug=current_slug, lang=language, saved=1), code=303)
 
     app.register_blueprint(public)
     app.register_blueprint(admin)

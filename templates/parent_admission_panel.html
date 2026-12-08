@@ -5,7 +5,7 @@
   </div>
   <p>Share this link with parents. No login is needed. The form sends an inquiry to this school and does not enroll a student.</p>
   {% if parent_link.enabled %}
-  <label for="parent-inquiry-url">Link for parents</label>
+  <label for="parent-inquiry-url">Link for parents · {{ parent_link.school_name }}</label>
   <div class="parent-inquiry-controls">
     <input id="parent-inquiry-url" type="url" readonly value="{{ parent_link.url }}">
     <button type="button" id="copy-parent-inquiry-url">Copy link</button>
