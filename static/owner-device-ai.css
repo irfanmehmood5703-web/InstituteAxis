@@ -1,0 +1,3 @@
+body:not([data-native-owner-ai]) .owner-device-ai,
+.owner-device-ai [hidden] { display: none !important; }
+.owner-device-ai { margin-block-start: 0.8rem; }

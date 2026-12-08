@@ -411,6 +411,29 @@ class OwnerAppTests(unittest.TestCase):
         self.assertIsNone(ambiguous.request.args.get('class_name'))
         self.assertNotIn(b'1,700.25',ambiguous.data)
 
+    def test_local_device_ai_pilot_is_optional_and_cannot_supply_report_numbers(self):
+        from unittest.mock import patch
+
+        def ask(q):
+            with self.c.session_transaction() as owner:
+                csrf=owner['record_csrf']
+            response=self.c.post('/owner-app/reports/ask',data=dict(_csrf=csrf,campus='North',question=q),follow_redirects=True)
+            self.assertEqual(response.status_code,200)
+            return response
+
+        self.assertNotIn(b'data-owner-device-ai',ask('daily activity').data)
+        with patch.dict(app.config,OWNER_DEVICE_AI_PILOT=True):
+            suggested=ask('daily activity')
+            self.assertIn(b'data-owner-device-ai',suggested.data)
+            self.assertIn(b'data-owner-ai-option',suggested.data)
+            self.assertIn(b'campus=North',suggested.data)
+            self.assertNotIn(b'PKR 1,000.25',suggested.data)
+            self.assertNotIn(b'data-owner-device-ai',ask('class Unknown daily activity').data)
+            self.assertNotIn(b'data-owner-device-ai',ask('daily activity tomorrow').data)
+            report=ask('How much fee was collected today?')
+            self.assertIn(b'PKR 1,000.25',report.data)
+            self.assertNotIn(b'data-owner-device-ai',report.data)
+
     def test_payer_pagination_keeps_dates_and_all_rows(self):
         from html import unescape
         import re

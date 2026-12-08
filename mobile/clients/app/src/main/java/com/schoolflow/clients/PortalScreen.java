@@ -25,6 +25,7 @@ final class PortalScreen {
  private long navigation;private boolean waitingForProbe,firstPage=true,initialRetry;
  private static final int MICROPHONE_PERMISSION=91,LOCATION_PERMISSION=92,REPORT_DICTATION=93;
  private long reportDictationNavigation=-1;
+ private OwnerDeviceAi ownerAi;private boolean ownerAiChecked,ownerAiReady,ownerAiBusy;
  private GeolocationPermissions.Callback location;private String locationOrigin,locationPage;
  private PermissionRequest microphone;private boolean foreground,loading;
  private ValueCallback<Uri[]> files;private String downloadUrl;private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -52,6 +53,8 @@ final class PortalScreen {
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){if("schoolflow:report-dictation".equals(message)){
     result.confirm(startReportDictation(url,value)?"started":"unavailable");return true;
+   }if("schoolflow:owner-report-ai".equals(message)){
+    result.confirm(startOwnerAi(url,value)?"started":"unavailable");return true;
    }if(!EndpointPolicy.allowed(url)){result.cancel();return true;}EditText field=new EditText(a);field.setText(value==null?"":value);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5000)});new AlertDialog.Builder(a).setMessage(message).setView(field).setPositiveButton("Save",(d,w)->result.confirm(field.getText().toString())).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("OK",(d,w)->result.confirm()).setOnCancelListener(d->result.cancel()).show();return true;}
    @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){if(!EndpointPolicy.allowed(url)){result.cancel();return true;}new AlertDialog.Builder(a).setMessage(message).setPositiveButton("Confirm",(d,w)->result.confirm()).setNegativeButton("Cancel",(d,w)->result.cancel()).setOnCancelListener(d->result.cancel()).show();return true;}
@@ -82,7 +85,7 @@ final class PortalScreen {
  }
  private void clearPageTimeout(){if(pageTimeout!=null){ui.removeCallbacks(pageTimeout);pageTimeout=null;}}
  private void beginPage(){
-  loading=true;status.setText("");opening.show();clearPageTimeout();
+  loading=true;ownerAiReady=false;status.setText("");opening.show();clearPageTimeout();
   long current=++navigation;
   pageTimeout=()->{if(navigation==current&&loading&&!waitingForProbe)unavailable("The school page is taking longer than usual. Try again to reconnect.",firstPage);};
   ui.postDelayed(pageTimeout,75_000);
@@ -128,6 +131,7 @@ final class PortalScreen {
      web.evaluateJavascript("window.print=function(){window.location.assign('"+EndpointPolicy.BASE+"/mobile/print-current');};",null);
      if(EndpointPolicy.reportQuestions(BuildConfig.ROLE,url)){
       web.evaluateJavascript("document.body.setAttribute('data-native-report-dictation','');",null);
+      probeOwnerAi(url);
      }
      CookieManager.getInstance().flush();
      String path=android.net.Uri.parse(url).getPath();if(path!=null&&(path.endsWith("/login")||path.endsWith("/auth/institute")))NoticeJob.clear(a);else NoticeJob.schedule(a);
@@ -138,6 +142,40 @@ final class PortalScreen {
  private void finishNavigation(){navigation++;clearPageTimeout();loading=false;status.setText("");opening.dismiss();}
  private boolean canRefresh(){
   return foreground&&!loading&&!a.isFinishing()&&!a.isDestroyed()&&EndpointPolicy.allowed(web.getUrl());
+ }
+ private boolean ownerAiPage(String page,long source){
+  return foreground&&!loading&&!a.isFinishing()&&!a.isDestroyed()&&source==navigation
+      &&EndpointPolicy.reportQuestions(BuildConfig.ROLE,page)&&page.equals(web.getUrl());
+ }
+ private void probeOwnerAi(String page){
+  long source=navigation;
+  if(!ownerAiPage(page,source))return;
+  if(!ownerAiChecked){ownerAiChecked=true;ownerAi=OwnerDeviceAi.load(BuildConfig.ROLE);}
+  if(ownerAi==null)return;
+  try{
+   ownerAi.check(available->ui.post(()->{
+    if(!ownerAiPage(page,source))return;
+    ownerAiReady=available;
+    web.evaluateJavascript("document.body.toggleAttribute('data-native-owner-ai',"+available+");",null);
+   }));
+  }catch(RuntimeException|LinkageError ignored){ownerAiReady=false;}
+ }
+ private boolean startOwnerAi(String page,String payload){
+  long source=navigation;
+  if(!ownerAiPage(page,source)||ownerAi==null||!ownerAiReady||ownerAiBusy)return false;
+  OwnerAiPrompt request=OwnerAiPrompt.read(payload);
+  if(request==null)return false;
+  ownerAiBusy=true;
+  try{
+   ownerAi.select(request.prompt(),reply->ui.post(()->{
+    ownerAiBusy=false;
+    if(!ownerAiPage(page,source))return;
+    int choice=request.choice(reply);
+    web.evaluateJavascript("window.dispatchEvent(new CustomEvent('schoolflow:owner-report-ai-result',"
+       +"{detail:{ticket:"+JSONObject.quote(request.ticket())+",choice:"+choice+"}}));",null);
+   }));
+   return true;
+  }catch(RuntimeException|LinkageError ignored){ownerAiBusy=false;return false;}
  }
  private void refresh(){
   final String page=web.getUrl();

@@ -54,6 +54,16 @@
             <ul class="report-guide-links">{% for title, link in answer.choices %}<li><a href="{{link}}">{{title}}</a></li>{% endfor %}</ul>
             {% if answer.catalogue %}</details>{% endif %}
           {% endif %}
+          {% if answer.device_ai_choices %}
+            <div class="owner-device-ai" data-owner-device-ai data-question="{{question}}"
+                 data-working="{{'فون سوال سمجھ رہا ہے…' if answer.urdu else 'Checking for a likely match on this phone…'}}"
+                 data-unavailable="{{'واضح تجویز نہیں ملی۔ موجودہ فہرست سے رپورٹ منتخب کریں۔' if answer.urdu else 'No reliable suggestion. You can still select a report normally.'}}"
+                 data-suggestion="{{'ممکنہ متعلقہ رپورٹ یا رہنمائی:' if answer.urdu else 'Possible report or guide:'}}">
+              <button type="button" class="chip" data-request-owner-ai>{{'فون پر اے آئی سے رپورٹ تلاش کریں' if answer.urdu else 'Find a report with on-device AI'}}</button>
+              <p class="muted small" role="status" data-owner-ai-status></p>
+              {% for title, link in answer.device_ai_choices %}<a class="chip" data-owner-ai-option href="{{link}}" hidden>{{title}}</a>{% endfor %}
+            </div>
+          {% endif %}
           {% if answer.widget %}
             <p>{{answer.widget.display}} · {{answer.widget.unit}}</p>
             <p class="small">{{answer.widget.context}}</p>

@@ -280,7 +280,7 @@ def configure_owner_app(app,db,Student,Employee):
             spoken_today_conflict,
         )
         from owner_report_data import answer as data_answer
-        from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
+        from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison, catalogue, ranked_sources
 
         def report_classes(campus):
             # Keep historical pupils in scope and recognize an empty configured class.
@@ -527,6 +527,21 @@ def configure_owner_app(app,db,Student,Employee):
                 else:
                     answer = (answer_report(app, key, summary, period, urdu, g.owner_campus)
                               if key else (built_in_guides(app,question,urdu) or guide_answer(app,question,urdu)))
+            # The native pilot can suggest a source, not replace a verified answer.
+            # Do not offer a broader source when a date, class or campus is unclear.
+            if (app.config.get('OWNER_DEVICE_AI_PILOT') and answer and not key and safe_multi
+                    and not any(answer.get(field) for field in ('rows','guide','cards','url','widget','preview_url'))):
+                detected, bounds = period_in(question,today)
+                if not detected or bounds is not None:
+                    inventory = catalogue(app,question)
+                    reports, guides = ranked_sources(app,inventory,question)
+                    options = [(report_name(report,urdu),selection_url(report,False,bounds,urdu))
+                               for _,report in reports[:5]]
+                    options += [(inventory['guides'][slug]['title'],url_for('how_to.article',slug=slug))
+                                for _,slug in guides[:3]]
+                    options = list(dict(options).items())
+                    if len(options)>=2:
+                        answer['device_ai_choices'] = options
         elif (key := request.args.get('report')):
             summary = request.args.get('summary') == '1'
             if key not in (SUMMARIES.keys() | ALIASES.keys() if summary else REPORT_LINKS):
