@@ -111,6 +111,9 @@ class IdentityTests(unittest.TestCase):
     def test_public_landing_and_every_workspace_entry_is_gated(self):
         landing = self.client.get('/').data
         self.assertIn(b'Run your institute.', landing)
+        self.assertIn(b'<title>InstituteAxis | Complete Education Management System</title>', landing)
+        self.assertIn(b'property="og:site_name" content="InstituteAxis"', landing)
+        self.assertIn(b'"@type":"WebSite","name":"InstituteAxis","url":"https://schoolflow-phase1.onrender.com/"', landing)
         self.assertIn(b'href="/auth/institute"', landing)
         self.assertNotIn(b'/vendor/login', landing)
         for path in ['/workspace/dashboard', '/records/student', '/records/files/1', '/workspace/certificates', '/admissions', '/hrm', '/attendance', '/exams', '/settings']:

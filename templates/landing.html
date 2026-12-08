@@ -19,7 +19,16 @@
   {% endif %}
 {% endmacro %}
 
+{% block public_title %}InstituteAxis | Complete Education Management System{% endblock %}
+{% block public_description %}InstituteAxis brings school admissions, fees, attendance, payroll, exams and family communication into one workspace.{% endblock %}
 {% block public_head %}
+{# This stays on the existing host until a verified branded domain is configured. #}
+<link rel="canonical" href="https://schoolflow-phase1.onrender.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://schoolflow-phase1.onrender.com/">
+<meta property="og:title" content="InstituteAxis | Complete Education Management System">
+<meta property="og:description" content="Run admissions, fees, attendance, staff and exams in one school workspace.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"InstituteAxis","url":"https://schoolflow-phase1.onrender.com/"}</script>
 <link rel="stylesheet" href="{{ asset_url('landing.css') }}">
 {% endblock %}
 {% block public_body_class %} landing-page{% endblock %}
