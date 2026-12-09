@@ -1,0 +1,32 @@
+.guided-videos {max-width: 72rem; margin-inline: auto}
+.guided-videos .form-card {margin-block: 0 1rem}
+.guided-videos h2 {font-size: 1.2rem; margin: 0 0 .6rem}
+.guide-written-link {white-space: nowrap}
+.guide-search label {display: block; font-weight: 700; margin-block-end: .55rem}
+.guide-search > div {display: flex; align-items: center; flex-wrap: wrap; gap: .6rem}
+.guide-search input {flex: 1 1 16rem; width: auto; min-width: 0; margin: 0}
+.guide-search button {white-space: nowrap}
+.guide-list {list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; grid-template-columns: repeat(2,minmax(0,1fr))}
+.guide-playlists {grid-template-columns: repeat(auto-fill,minmax(min(100%,11rem),1fr))}
+.guide-list a {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  box-sizing: border-box; min-height: 44px; height: 100%; padding: .6rem .7rem;
+  border: 1px solid var(--line,#c8ded1); border-radius: .65rem;
+  color: var(--ink,#19342d); text-decoration: none; overflow-wrap: anywhere;
+}
+.guide-list a:hover {background: #edf5ef; border-color: #739786; text-decoration: underline}
+.guide-list a:focus-visible {outline: 2px solid #176b4a; outline-offset: 2px}
+.guide-list .guide-lesson {justify-content: flex-start; padding: .8rem}
+.guide-lesson-text {min-width: 0}
+.guide-lesson-text small {display: block; margin-block-start: .2rem; color: var(--muted,#435b50)}
+.guide-play {
+  display: grid; place-items: center; flex: 0 0 2rem; height: 2rem;
+  border-radius: .4rem; color: #176b4a; background: #e4f1ea;
+}
+.guide-play::before {content: ""; width: 0; height: 0; border: 5px solid transparent; border-left: 8px solid currentColor; margin-inline-start: 5px}
+.guide-pagination {display: flex; align-items: center; flex-wrap: wrap; gap: .9rem; margin-block-start: .8rem}
+@media (max-width: 620px) {
+  .guide-playlists {grid-template-columns: repeat(2,minmax(0,1fr))}
+  .guide-list:not(.guide-playlists) {grid-template-columns: 1fr}
+  .guide-search button {min-height: 44px}
+}

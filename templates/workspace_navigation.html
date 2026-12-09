@@ -2,6 +2,7 @@
   <button class="workspace-nav-toggle" type="button" aria-controls="workspace-navigation" aria-expanded="true">Management</button>
   <nav class="workspace-navigation" id="workspace-navigation" aria-label="Main navigation">
     <a class="workspace-dashboard-link" href="/workspace/dashboard"{% if request.endpoint == 'ops.dashboard' %} aria-current="page"{% endif %}>Dashboard</a>
+    <a class="workspace-tool-link workspace-apps-link" href="{{url_for('how_to.videos')}}"{% if request.endpoint == 'how_to.videos' %} aria-current="page"{% endif %}><strong>Guided Videos</strong><small>Watch Urdu tutorials</small></a>
     <p class="workspace-sidebar-heading">Management</p>
     {% for module, groups in module_menus.items() %}
     <details class="workspace-module">

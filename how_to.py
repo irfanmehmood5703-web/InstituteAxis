@@ -3,6 +3,7 @@ import re
 from unicodedata import normalize
 
 from flask import Blueprint, abort, g, render_template, request, session, url_for
+from guided_videos import FEATURED, PLAYLISTS, search_videos
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
 from workspace_actor import private_school_owner
@@ -131,6 +132,19 @@ def configure_how_to(app):
         return render_template('how_to_article.html', title=found['title']+' · Help Center',
                                article=found, related=[a for a in articles
                                if a['category']==found['category'] and a['slug']!=slug][:5])
+
+    @bp.get('/videos')
+    def videos():
+        q = request.args.get('q', '').strip()[:160]
+        matches = search_videos(q) if q else []
+        per_page = 24
+        pages = max(1, (len(matches) + per_page - 1) // per_page)
+        page = min(pages, max(1, request.args.get('page', 1, type=int)))
+        offset = (page - 1) * per_page
+        return render_template('guided_videos.html', title='Guided Videos', q=q,
+                               playlists=PLAYLISTS, featured=FEATURED,
+                               matches=matches[offset:offset + per_page], total=len(matches),
+                               page=page, pages=pages)
 
     app.register_blueprint(bp)
     app.extensions['how_to_catalogue'] = catalogue
