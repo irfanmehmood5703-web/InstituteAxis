@@ -82,6 +82,7 @@ ALIASES = {
 
 FILLER = frozenset('''
 a an and can do for from how i in is it me my new of on or please show the to using want way what when with
+guide guided help instituteaxis learn steps tutorial video videos
 hame hamen hai hain ho hon hoga ka kai kaise kaisy kaisay kese kesay kar karain kare karein karen
 karna karne karnay karo kro krna krain kren ke ki ko main mein men mujhe naya pe par per se say tareeqa tarika ye
 آپ اور یہ وہ کو ہے ہیں کے کی کا پر میں سے کیسے کس کب کیا مجھے کریں کرو کرنا کرناہے بتائیں طریقہ نیا نئی
@@ -89,11 +90,12 @@ karna karne karnay karo kro krna krain kren ke ki ko main mein men mujhe naya pe
 
 SYNONYMS = {
     'student': 'students pupil pupils learner learners child children bacha bache bachon طالب طلبہ طالبعلم بچہ بچے بچوں اسٹوڈنٹ سٹوڈنٹ',
-    'employee': 'employees ملازم ملازمین',
+    'employee': 'employees mulazim mulazimeen ملازم ملازمین',
     'teacher': 'teachers ustad اساتذہ استاد ٹیچر',
     'add': 'adding added include shamil dakhil شامل داخل ایڈ',
     'update': 'updates updating edit edits editing change changes correct correction modify badal badalna tabdeel تبدیلی تبدیل اپڈیٹ',
     'record': 'records information info data detail details maloomat کوائف معلومات ریکارڈ',
+    'find': 'search searchfor locate dhoond dhoondna dhoondein تلاش',
     'fee': 'fees فیس فیسیں',
     'challan': 'challans voucher invoice challaan chalan chalans challaanon چالان چالانوں',
     'create': 'creates creating make making banao banaye banayen banana banane banay بنائیں بنانا بنائے',
@@ -140,40 +142,109 @@ def terms(text):
     text = plain(text)
     text = re.sub(r'\b(?:date[ -]sheet|ڈیٹ\s+شیٹ)\b', 'datesheet', text)
     text = re.sub(r'\bطالب\s+علم\b', 'student', text)
+    text = re.sub(r'\bstaff\s+members?\b', 'employee', text)
     return tuple(VOCABULARY.get(word, word) for word in WORD.findall(text) if word not in STOP)
 
 
 INDEX = tuple((video, terms(video.title), terms(ALIASES.get(video.id, '')), terms(video.playlist.name))
               for video in VIDEOS)
+INDEX_WORDS = {word for _, title, aliases, group in INDEX for words in (title, aliases, group) for word in words}
+GENERIC = frozenset('add apply approve change check create enter find generate make manage mark open print read '
+                    'record review save set show start update use verify view'.split())
+
+
+def one_typo(a, b):
+    """One inserted, omitted, swapped or mistyped letter, never a substring guess."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            if len(a) < len(b):
+                return a[i:] == b[i+1:]
+            return (a[i+1:] == b[i+1:] or
+                    (a[i:i+2] == b[i:i+2][::-1] and a[i+2:] == b[i+2:]))
+    return True
+
+
+def employee_onboarding(tokens):
+    return 'employee' in tokens and not {'student', 'salary'} & set(tokens) and any(
+        verb in tokens for verb in ('add', 'create', 'register'))
+
+
+def rank_videos(query, *, live=False):
+    """Return strong matches and, only if there are none, closely related lessons."""
+    keywords = tuple(dict.fromkeys(terms(query)))
+    if not keywords or len(keywords) > 15:
+        return [], []
+    phrase = ' '.join(keywords)
+    typo = {}
+    prefix = {}
+    active_word = keywords[-1] if live and not query[-1:].isspace() else None
+    for word in keywords:
+        if len(word) >= (3 if word == active_word else 4):
+            prefix[word] = {candidate for candidate in INDEX_WORDS if candidate.startswith(word)}
+        if len(word) >= 5 and word.isascii() and word.isalpha() and word not in INDEX_WORDS:
+            typo[word] = {candidate for candidate in INDEX_WORDS if candidate.isascii()
+                          and len(candidate) >= 5 and one_typo(word, candidate)}
+
+    strong, loose = [], []
+    for video, title, aliases, group in INDEX:
+        score, hits, content_hits, topical = 0, 0, 0, 0
+        for word in keywords:
+            if word in title:
+                weight, is_topic = 14, True
+            elif word in aliases:
+                weight, is_topic = 10, True
+            elif word in group:
+                weight, is_topic = 5, False
+            else:
+                near = prefix.get(word, set()) | typo.get(word, set())
+                if near.intersection(title):
+                    weight, is_topic = 7, True
+                elif near.intersection(aliases):
+                    weight, is_topic = 5, True
+                elif near.intersection(group):
+                    weight, is_topic = 2, False
+                else:
+                    continue
+            hits += 1
+            score += weight
+            content_hits += is_topic
+            if is_topic and word not in GENERIC:
+                topical += 1
+        if hits == len(keywords):
+            if len(keywords) > 1 and any(f' {phrase} ' in f' {" ".join(words)} ' for words in (title, aliases)):
+                score += 9
+            strong.append(((score,), video))
+        elif topical and content_hits * 2 >= len(keywords) and len(keywords) > 1:
+            # A shared action ("add", "print") alone is not a related result.
+            # Within equal topical coverage, prefer a general record guide to
+            # a narrower lesson about one aspect like employee payroll.
+            loose.append(((hits, topical, score, -len(title)), video))
+
+    def ordered(rows):
+        seen = set()
+        videos = []
+        for _, video in sorted(rows, key=lambda row: row[0], reverse=True):
+            if video.id not in seen:
+                seen.add(video.id)
+                videos.append(video)
+        return videos
+
+    if strong:
+        return ordered(strong), []
+    if employee_onboarding(keywords):
+        return [], [VIDEO_BY_ID['lGEFgACINLU']]
+    return [], ordered(loose)[:4]
 
 
 def search_videos(query):
-    keywords = tuple(dict.fromkeys(terms(query)))
-    if not keywords or len(keywords) > 15:
-        return []
-    phrase = ' '.join(keywords)
-    ranked = []
-    for video, title, aliases, group in INDEX:
-        score = 0
-        for word in keywords:
-            if word in title:
-                score += 12
-            elif word in aliases:
-                score += 9
-            elif word in group:
-                score += 5
-            elif len(word) >= 4 and any(t.startswith(word) for t in (*title, *aliases, *group)):
-                score += 3
-            else:
-                break
-        else:
-            if len(keywords) > 1 and any(f' {phrase} ' in f' {" ".join(words)} ' for words in (title, aliases)):
-                score += 8
-            ranked.append((score, video))
-    seen = set()
-    hits = []
-    for _, video in sorted(ranked, key=lambda row: row[0], reverse=True):
-        if video.id not in seen:
-            seen.add(video.id)
-            hits.append(video)
-    return hits
+    return rank_videos(query)[0]
+
+
+def written_fallback(query, matches):
+    # Do not label the existing employee lookup lesson as an onboarding video.
+    if not matches and employee_onboarding(terms(query)):
+        return 'employees', 'Add an employee: written guide'

@@ -2,8 +2,8 @@
 import re
 from unicodedata import normalize
 
-from flask import Blueprint, abort, g, render_template, request, session, url_for
-from guided_videos import FEATURED, PLAYLISTS, search_videos
+from flask import Blueprint, abort, g, jsonify, render_template, request, session, url_for
+from guided_videos import FEATURED, PLAYLISTS, rank_videos, written_fallback
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
 from workspace_actor import private_school_owner
@@ -136,7 +136,8 @@ def configure_how_to(app):
     @bp.get('/videos')
     def videos():
         q = request.args.get('q', '').strip()[:160]
-        matches = search_videos(q) if q else []
+        matches, related = rank_videos(q)
+        guide = written_fallback(q, matches)
         per_page = 24
         pages = max(1, (len(matches) + per_page - 1) // per_page)
         page = min(pages, max(1, request.args.get('page', 1, type=int)))
@@ -144,7 +145,18 @@ def configure_how_to(app):
         return render_template('guided_videos.html', title='Guided Videos', q=q,
                                playlists=PLAYLISTS, featured=FEATURED,
                                matches=matches[offset:offset + per_page], total=len(matches),
-                               page=page, pages=pages)
+                               related=related, guide=guide, page=page, pages=pages)
+
+    @bp.get('/videos/suggestions')
+    def video_suggestions():
+        q = request.args.get('q', '')[:160].lstrip()
+        matches, related = rank_videos(q, live=True)
+        guide = written_fallback(q, matches)
+        return jsonify(
+            matches=[dict(title=v.title, module=v.playlist.name, url=v.url) for v in (matches or related)[:5]],
+            related=bool(related),
+            guide=dict(title=guide[1], url=url_for('how_to.article', slug=guide[0])) if guide else None,
+        ), 200, {'Cache-Control': 'no-store'}
 
     app.register_blueprint(bp)
     app.extensions['how_to_catalogue'] = catalogue

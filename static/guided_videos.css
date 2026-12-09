@@ -25,6 +25,13 @@
 }
 .guide-play::before {content: ""; width: 0; height: 0; border: 5px solid transparent; border-left: 8px solid currentColor; margin-inline-start: 5px}
 .guide-pagination {display: flex; align-items: center; flex-wrap: wrap; gap: .9rem; margin-block-start: .8rem}
+.guide-suggestions {border-top: 1px solid var(--line,#c8ded1); margin-top: .8rem; padding-top: .65rem}
+.guide-search [data-guide-status] {position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap}
+.guide-suggestions h2 {font-size: 1rem}
+.guide-suggestions p {margin: 0 0 .55rem}
+.guide-suggestions .guide-list {grid-template-columns: 1fr}
+.guide-suggestions .guide-lesson {padding: .55rem .7rem}
+.guide-suggestions a:focus-visible {outline: 2px solid #176b4a; outline-offset: 2px}
 @media (max-width: 620px) {
   .guide-playlists {grid-template-columns: repeat(2,minmax(0,1fr))}
   .guide-list:not(.guide-playlists) {grid-template-columns: 1fr}

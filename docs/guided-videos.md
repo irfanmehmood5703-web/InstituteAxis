@@ -2,8 +2,11 @@
 
 The workspace sidebar and Help Center link to `/workspace/how-to/videos`.
 The landing page shows playlist names and four starting lessons. A submitted
-search uses the local index; no search query, school data, or account identifier
-is passed to YouTube. Links open directly on YouTube.
+search and the suggestions that appear while typing use the same local index.
+No search query, school data, or account identifier is passed to YouTube.
+Links open directly on YouTube. Closely related results are labelled separately
+when no exact lesson is indexed. The regular Search button also works without
+JavaScript.
 
 To add a lesson, first confirm that it is public on the InstituteAxis channel
 and appears in the relevant public training playlist. Append its video ID, one

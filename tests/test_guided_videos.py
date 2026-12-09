@@ -4,7 +4,7 @@ import unittest
 from urllib.parse import urlsplit
 
 from tests import test_how_to as fixture
-from guided_videos import FEATURED, PLAYLISTS, VIDEOS, search_videos
+from guided_videos import FEATURED, PLAYLISTS, VIDEOS, one_typo, rank_videos, search_videos
 
 
 PATH = '/workspace/how-to/videos'
@@ -46,6 +46,23 @@ class VideoIndexTests(unittest.TestCase):
                 self.assertEqual(search_videos(phrase)[0].id,video_id)
         self.assertFalse(search_videos('unknown sales tax e-bike'))
         self.assertFalse(search_videos('how do I'))
+
+    def test_typing_prefixes_and_ordinary_typos_return_a_relevant_lesson(self):
+        for phrase, video_id in (
+            ('add stu', '6q5zaDrC2QU'),
+            ('student ko edit kaisy krna hai', '6q5zaDrC2QU'),
+            ('modify stdent record', '6q5zaDrC2QU'),
+            ('how to creat monthly fee challn', 'bPNWIR-OwTk'),
+            ('فیس چالان پرنٹ', 'idlu9UcbD_4'),
+        ):
+            with self.subTest(phrase=phrase):
+                matches, related = rank_videos(phrase, live=True)
+                self.assertEqual(matches[0].id, video_id)
+                self.assertFalse(related)
+        self.assertTrue(one_typo('stdent', 'student'))
+        self.assertTrue(one_typo('feeclreks', 'feeclerks'))
+        self.assertFalse(one_typo('fee', 'receipts'))
+        self.assertEqual(rank_videos('pizza update',live=True),([], []))
 
 
 class GuidedVideoRoutes(unittest.TestCase):
@@ -90,3 +107,35 @@ class GuidedVideoRoutes(unittest.TestCase):
         anonymous = self.client.get(PATH)
         self.assertEqual(anonymous.status_code, 302)
         self.assertIn('/auth/institute', anonymous.location)
+
+    def test_suggestion_route_ranks_limits_and_preserves_safe_access(self):
+        path = PATH + '/suggestions'
+        response = self.client.get(path,query_string={'q':'add stu'})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.headers['Cache-Control'],'no-store')
+        data = response.get_json()
+        self.assertFalse(data['related'])
+        self.assertIsNone(data['guide'])
+        self.assertEqual(data['matches'][0]['url'],MANAGE_STUDENTS)
+        self.assertLessEqual(len(self.client.get(path,query_string={'q':'admissions'}).get_json()['matches']),5)
+        self.assertEqual(self.client.get(path,query_string={'q':'xyz pizza'}).get_json()['matches'],[])
+        fixture.app.config['IDENTITY_ENFORCE_IN_TESTS'] = True
+        self.assertEqual(self.client.get(path,query_string={'q':'add student'}).status_code,302)
+
+    def test_missing_video_not_mislabelled_and_written_guide_still_available(self):
+        response = self.client.get(PATH + '/suggestions',query_string={'q':'How to add a employee'})
+        data = response.get_json()
+        exact = search_videos('How to add a employee')
+        if exact:
+            # Once the actual onboarding video is published and indexed, the
+            # same phrase must open that direct video, not the interim guide.
+            self.assertFalse(data['related'])
+            self.assertIsNone(data['guide'])
+            self.assertNotEqual(data['matches'][0]['url'],'https://www.youtube.com/watch?v=lGEFgACINLU')
+        else:
+            self.assertTrue(data['related'])
+            self.assertEqual(data['guide']['url'],'/workspace/how-to/employees')
+            self.assertEqual(data['matches'][0]['url'],'https://www.youtube.com/watch?v=lGEFgACINLU')
+            submitted = self.client.get(PATH,query_string={'q':'How to add a employee'})
+            self.assertIn(b'No exact video is indexed for this task',submitted.data)
+            self.assertIn(b'Related videos',submitted.data)

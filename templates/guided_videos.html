@@ -1,5 +1,8 @@
 {% extends 'base.html' %}
-{% block page_styles %}<link rel="stylesheet" href="{{asset_url('guided_videos.css')}}">{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{asset_url('guided_videos.css')}}">
+<script src="{{asset_url('guided-video-suggestions.js')}}" defer></script>
+{% endblock %}
 {% macro lesson_link(video) %}
   <li><a class="guide-lesson" href="{{video.url}}" target="_blank" rel="noopener noreferrer">
     <span class="guide-play" aria-hidden="true"></span>
@@ -13,23 +16,31 @@
 <div class="guided-videos">
   <header class="page-heading">
     <div><p class="eyebrow">InstituteAxis / Help</p><h1>Guided Videos</h1>
-      <p class="muted">Search for a task in English, Urdu or Roman Urdu. Videos open on YouTube.</p>
+      <p class="muted">Start typing a task in English, Urdu or Roman Urdu. Videos open on YouTube.</p>
     </div>
     <a class="guide-written-link" href="{{url_for('how_to.index')}}">Written guides</a>
   </header>
-  <form class="form-card guide-search" method="get" action="{{url_for('how_to.videos')}}" role="search" aria-label="Guided videos search">
+  <form class="form-card guide-search" method="get" action="{{url_for('how_to.videos')}}"
+        role="search" aria-label="Guided videos search" data-guide-search="{{url_for('how_to.video_suggestions')}}">
     <label for="guide-query">What do you want to do?</label>
     <div>
-      <input type="search" id="guide-query" name="q" value="{{q}}" maxlength="160" dir="auto"
+      <input type="search" id="guide-query" name="q" value="{{q}}" maxlength="160" dir="auto" autocomplete="off"
+             aria-controls="video-suggestions"
              placeholder="Example: Add or update a student">
       <button type="submit">Search videos</button>
       {% if q %}<a href="{{url_for('how_to.videos')}}">Clear</a>{% endif %}
     </div>
+    <p class="sr-only" data-guide-status role="status"></p>
+    <section class="guide-suggestions" id="video-suggestions" aria-label="Video suggestions" hidden></section>
   </form>
   {% if q %}
   <section class="form-card" aria-labelledby="guide-result-title" id="video-results">
     <h2 id="guide-result-title">Search results</h2>
+    {% if not guide and related %}
+    <p class="muted">No exact video for “<bdi>{{q}}</bdi>”.</p>
+    {% elif not guide %}
     <p class="muted">{{total}} {{'video' if total == 1 else 'videos'}} for “<bdi>{{q}}</bdi>”</p>
+    {% endif %}
     {% if matches %}
     <ul class="guide-list">{% for video in matches %}{{lesson_link(video)}}{% endfor %}</ul>
     {% if pages > 1 %}
@@ -40,8 +51,14 @@
     </nav>
     {% endif %}
     {% else %}
-    <p>Try a shorter phrase, such as <a href="{{url_for('how_to.videos',q='add student')}}">add student</a> or
-      <a href="{{url_for('how_to.videos',q='fee challan')}}">fee challan</a>.</p>
+    {% if guide %}<p>No exact video is indexed for this task. <a href="{{url_for('how_to.article', slug=guide[0])}}">{{guide[1]}}</a></p>{% endif %}
+    {% if related %}
+      <h3>Related videos</h3>
+      <ul class="guide-list">{% for video in related %}{{lesson_link(video)}}{% endfor %}</ul>
+    {% elif not guide %}
+      <p>Try a task or topic, such as <a href="{{url_for('how_to.videos',q='add student')}}">add student</a> or
+        <a href="{{url_for('how_to.videos',q='fee challan')}}">fee challan</a>.</p>
+    {% endif %}
     {% endif %}
   </section>
   {% else %}
