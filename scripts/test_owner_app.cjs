@@ -58,6 +58,15 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   });
   await page.getByRole('link',{name:'Ask for a report',exact:true}).click();
   if (width === 390) await page.setViewportSize({width:320,height:844});
+  async function checkVoiceRow() {
+   const language=await page.getByRole('combobox',{name:'Voice language'}).boundingBox();
+   const speak=await page.getByRole('button',{name:'Speak',exact:true}).boundingBox();
+   const layout=await page.evaluate(()=>({width:innerWidth,full:document.documentElement.scrollWidth}));
+   if (!language || !speak || Math.abs(language.y-speak.y)>1 || Math.abs(language.height-speak.height)>1 ||
+       speak.x<language.x+language.width || speak.x+speak.width>layout.width || language.height<44 ||
+       layout.full>layout.width+1) throw Error('Voice language and Speak must remain aligned at '+layout.width+'px');
+  }
+  await checkVoiceRow();
   const questionField = await page.getByRole('textbox',{name:'Your question'}).boundingBox();
   const askButton = await page.getByRole('button',{name:'Ask',exact:true}).boundingBox();
   if (!questionField || !askButton || questionField.width < 200) {
@@ -70,7 +79,10 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
    const headerPosition = await page.locator('.owner-header').evaluate(header => getComputedStyle(header).position);
    if (headerPosition !== 'static') throw Error('The mobile header should scroll away from the report question');
    await check('report form at 320px');
+   await page.setViewportSize({width:360,height:844});
+   await checkVoiceRow();
    await page.setViewportSize({width,height:844});
+   await checkVoiceRow();
   }
   await page.getByRole('button',{name:'How many admissions this month?',exact:true}).click();
   await page.getByRole('heading',{name:'New admissions',exact:true}).waitFor();
@@ -94,10 +106,13 @@ const output=process.env.OWNER_UI_OUTPUT||'/tmp/owner-app-ui';let activePage;
   await voiceLanguage.selectOption('ur-PK');
   await speak.click();
   await page.getByText('No speech was captured.',{exact:false}).waitFor();
+  await checkVoiceRow();
   if (await question.inputValue() !== 'How many fees collected today?') throw Error('Cancelled speech changed the existing question');
   await speak.click();
   const answer = page.locator('.report-answer');
   await page.locator('.report-answer[dir=rtl]').waitFor();
+  await checkVoiceRow();
+  await page.locator('.report-question').screenshot({path:`${output}/voice-layout-${width}.png`});
   await page.evaluate(() => {
    const now = Date.now;
    Date.now = () => now() + 61000;

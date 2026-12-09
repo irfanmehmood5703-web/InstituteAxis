@@ -10,19 +10,21 @@
              required dir="auto" placeholder="How much fee was collected today?">
       <button class="primary" type="submit">Ask</button>
     </div>
-    <div data-report-thread>
-      {% if has_report_context %}<button type="submit" class="text-button" name="reset_report" value="1" formnovalidate>Start a new question</button>{% endif %}
-    </div>
     <div class="report-dictation" data-report-dictation hidden>
-      <label for="report-speech-language">Voice language</label>
-      <select id="report-speech-language">
-        <option value="ur-PK" lang="ur">اردو</option>
-        <option value="en-PK" lang="en">English</option>
-      </select>
-      <button class="chip" type="button" data-report-speak>{{icon('mic')}} Speak</button>
+      <div class="report-voice-row">
+        <label for="report-speech-language">Voice language</label>
+        <select id="report-speech-language">
+          <option value="ur-PK" lang="ur">اردو</option>
+          <option value="en-PK" lang="en">English</option>
+        </select>
+        <button class="report-speak-button" type="button" data-report-speak>{{icon('mic')}}<span>Speak</span></button>
+      </div>
       <p class="muted small" data-report-voice-status role="status"></p>
     </div>
-    <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
+    <div class="report-question-help">
+      <div data-report-thread>{% if has_report_context %}<button type="submit" class="text-button" name="reset_report" value="1" formnovalidate>Start a new question</button>{% endif %}</div>
+      <p class="muted small" lang="ur" dir="rtl">مثال: آج کتنی فیس وصول ہوئی؟</p>
+    </div>
     {% macro answer_card(answer) %}
         <section class="report-answer" aria-label="{{'رپورٹ کا جواب' if answer.urdu else 'Report answer'}}"
                  lang="{{'ur' if answer.urdu else 'en'}}" dir="{{'rtl' if answer.urdu else 'ltr'}}">

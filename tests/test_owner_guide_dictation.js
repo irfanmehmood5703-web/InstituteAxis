@@ -18,13 +18,13 @@ function setup({native=false,android=false,browser=false,embedded=true,answer='s
   const notices={...node(),querySelector:()=>node()};
   const root={dataset:{notices:'/fixture/notifications',assistant:'/fixture/assistant'},hasAttribute:()=>embedded};
   const mockBrowser=function(){this.start=()=>recognitions.push(this);this.stop=()=>this.onend();this.abort=()=>this.onend();};
-  const window={addEventListener:(type,fn)=>{handlers[type]=fn;}};
+  const window={addEventListener:(type,fn)=>{handlers[type]=fn;},setInterval:()=>1};
   if(browser)window.SpeechRecognition=mockBrowser;
   window.parent=embedded?{document:{body:{hasAttribute:key=>native&&key==='data-native-guide-dictation'}},prompt:(method,lang)=>{
     requests.push([method,lang]);return answer;
   }}:window;
   const document={body:{dataset:{}},querySelector:s=>({'#workspace-tools':root,'#assistant-dialog':assistant,'#notices-dialog':notices}[s]??null),
-    querySelectorAll:()=>[],createElement:()=>node()};
+    querySelectorAll:()=>[],createElement:()=>node(),addEventListener:(type,fn)=>{handlers[type]=fn;}};
   vm.runInNewContext(source,{window,document,location:{pathname:'/workspace/assistant'},navigator:{userAgent:android?'Mozilla/5.0 (Linux; Android 14; Device; wv) AppleWebKit/537.36':'Chrome'},
     sessionStorage:{getItem:()=>null},fetch:async path=>{requests.push(path);return {ok:true,json:async()=>({events:[]})};},
     setTimeout:fn=>{pending.set(++timer,fn);return timer;},clearTimeout:id=>pending.delete(id)});
