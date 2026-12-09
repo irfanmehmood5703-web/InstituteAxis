@@ -19,6 +19,7 @@ from receipt_particulars import saved_allocation
 from school_clock import school_today
 
 BATCH_LIMIT = 200
+NOTICE_PRINT_PREVIEW_SIZE = 500
 APPLY_LIMIT = 1000
 PREVIEW_TTL = 15 * 60
 MAX_HEADS = 6
@@ -502,7 +503,7 @@ def configure_special_fees(app, db, Student):
         return render_template('special_fee_notice_detail.html', title='General Payment Notice', notice=notice,
                                campaign=campaign, campuses=campuses, classes=classes,
                                school_scope=not staff and not notice.campus, review=review, scope=scope,
-                               approval=approval, max_copies=BATCH_LIMIT, max_apply=APPLY_LIMIT,
+                               approval=approval, max_apply=APPLY_LIMIT,
                                can_print=not staff or access.has('fees.print', notice.campus),
                                can_apply=campaign.month >= school_today().strftime('%Y-%m') and campaign.due >= school_today(),
                                total=amount(campaign), exact_cash=exact_cash)
@@ -659,18 +660,32 @@ def configure_special_fees(app, db, Student):
     def print_batch(cid):
         mode = request.form.get('mode', '')
         raw = request.form.get('copies', '1').strip()
-        if not re.fullmatch(r'[0-9]{1,3}', raw) or not 1 <= int(raw) <= BATCH_LIMIT:
-            raise ValueError(f'Print between 1 and {BATCH_LIMIT} copies.')
-        copies = int(raw)
         if mode == 'notice':
             notice = visible_notices('fees.print').filter_by(campaign_id=cid).first_or_404()
             layout = request.form.get('layout', 'diary')
             if layout not in ('diary', 'full'):
                 raise ValueError('Choose a compact diary slip or full-page notice.')
+            raw_offset = request.form.get('print_offset', '0').strip()
+            try:
+                if not re.fullmatch(r'[0-9]+', raw) or not re.fullmatch(r'[0-9]+', raw_offset):
+                    raise ValueError()
+                requested, offset = int(raw), int(raw_offset)
+                if not 0 <= offset < requested or offset % NOTICE_PRINT_PREVIEW_SIZE:
+                    raise ValueError()
+            except ValueError:
+                raise ValueError('Enter a positive whole number of copies and open the preview again.') from None
+            # The total is not capped; keep each rendered preview bounded so a
+            # large request does not freeze the browser or build huge HTML.
+            stop = min(offset + NOTICE_PRINT_PREVIEW_SIZE, requested)
             return render_template('special_fee_notice_print.html', title='General Payment Notice',
                                    notice=notice, campaign=notice.campaign, total=amount(notice.campaign),
-                                   exact_cash=exact_cash, copies=copies, full_page=layout == 'full',
+                                   exact_cash=exact_cash, copies=stop - offset, layout=layout,
+                                   full_page=layout == 'full', requested=requested,
+                                   first_copy=offset + 1, last_copy=stop,
                                    back=url_for('special_fees.detail', cid=cid)), 200, {'Cache-Control': 'no-store'}
+        if not re.fullmatch(r'[0-9]{1,3}', raw) or not 1 <= int(raw) <= BATCH_LIMIT:
+            raise ValueError(f'Print between 1 and {BATCH_LIMIT} copies.')
+        copies = int(raw)
         if mode not in ('voucher', 'receipt'):
             raise ValueError('Choose vouchers or receipts.')
         selected = ids('charge_ids')

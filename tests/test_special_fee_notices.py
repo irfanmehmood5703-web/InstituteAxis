@@ -75,7 +75,7 @@ class GeneralNoticeTests(TestCase):
         self.assertIn(b'PKR 1,250.55', page.data)
         self.assertIn(b'School Day &lt;2027&gt;', self.c.get(PATH+'?mode=notice').data)
         self.assertNotIn(b'School Day &lt;2027&gt;', self.c.get(PATH).data)
-        for copies in (1, 2, 200):
+        for copies in (1, 2, 200, 205):
             printed = self.post(location+'/print', dict(mode='notice', copies=str(copies)))
             self.assertEqual(printed.status_code, 200)
             self.assertEqual(printed.headers['Cache-Control'], 'no-store')
@@ -87,7 +87,7 @@ class GeneralNoticeTests(TestCase):
             self.assertNotIn(b'Fictional Child', printed.data)
             self.assertNotIn(b'Name / Class', printed.data)
             self.assertIn(b'This is not a receipt.', printed.data)
-        for invalid in ('0', '201', '2.5', '1e1', '-1'):
+        for invalid in ('0', '2.5', '1e1', '-1'):
             self.assertEqual(self.post(location+'/print', dict(mode='notice', copies=invalid)).status_code, 422)
         self.assertIn(b'special-full-page', self.post(location+'/print', dict(mode='notice', layout='full')).data)
         result = self.preview(self.scope(location))
@@ -96,6 +96,27 @@ class GeneralNoticeTests(TestCase):
         self.assertEqual(self.tenant(lambda: self.ops['receipt'].query.count()), 0)
         stats = self.dashboard()
         self.assertEqual((stats['due'], stats['collected']), (0,0))
+
+    def test_large_print_runs_continue_without_reentering_total_or_posting_fees(self):
+        location, _ = self.save(title='Sports Day')
+        detail = self.c.get(location)
+        self.assertNotRegex(detail.data, rb'name="copies"[^>]+max=')
+        data = dict(mode='notice', copies='1205', layout='full')
+        first = self.post(location+'/print', data)
+        second = self.post(location+'/print', {**data, 'print_offset':'500'})
+        last = self.post(location+'/print', {**data, 'print_offset':'1000'})
+        for p, expected, start, stop, next_batch in ((first,500,1,500,True),
+                (second,500,501,1000,True), (last,205,1001,1205,False)):
+            self.assertEqual(p.status_code, 200)
+            self.assertEqual(p.data.count(b'special-diary-slip special-full-page'), expected)
+            self.assertIn(f'Copies {start:,}–{stop:,} of 1,205'.encode(), p.data)
+            self.assertEqual(b'Open next print batch' in p.data, next_batch)
+            self.assertNotIn(b'Fictional Child', p.data)
+        for invalid in ('-500', '123', '1500'):
+            self.assertEqual(self.post(location+'/print', {**data,'print_offset':invalid}).status_code,422)
+        self.assertEqual(self.post(location+'/print',dict(mode='voucher',copies='205')).status_code,422)
+        self.assertEqual(self.count('charge'), 0)
+        self.assertFalse(self.bill_stats())
 
     def test_school_application_updates_and_queues_then_merges_one_challan(self):
         for sid in (1, 2):

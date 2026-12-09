@@ -3,10 +3,25 @@
 <head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}</title><link rel="stylesheet" href="{{asset_url('special-fees.css')}}"></head>
 <body class="special-print-body">
-<nav class="special-print-toolbar">
+{% import 'ops_macros.html' as m with context %}
+<nav class="special-print-toolbar special-notice-toolbar" aria-label="Print controls">
   <a href="{{back}}">← Back</a>
   <button type="button" onclick="window.print()">Print / Save PDF</button>
-  <span>{{copies}} {{'copy' if copies==1 else 'copies'}}</span>
+  {% if copies == requested %}
+  <span>{{'{:,}'.format(copies)}} {{'copy' if copies==1 else 'copies'}}</span>
+  {% else %}
+  <span>Copies {{'{:,}'.format(first_copy)}}–{{'{:,}'.format(last_copy)}} of {{'{:,}'.format(requested)}}</span>
+  {% if last_copy < requested %}
+  <form method="post" action="{{url_for('special_fees.print_batch',cid=campaign.id)}}">
+    {{m.csrf()}}
+    <input type="hidden" name="mode" value="notice">
+    <input type="hidden" name="layout" value="{{layout}}">
+    <input type="hidden" name="copies" value="{{requested}}">
+    <input type="hidden" name="print_offset" value="{{last_copy}}">
+    <button type="submit">Open next print batch</button>
+  </form>
+  {% endif %}
+  {% endif %}
 </nav>
 <main aria-label="Printable general notices">
 {% for i in range(copies) %}
@@ -14,7 +29,7 @@
   <header class="special-slip-header">
     <p class="special-print-school" dir="auto">{{school_profile.get('name') or (school_identity.name if school_identity else 'School')}}</p>
     {% if notice.campus %}<p class="special-slip-campus" dir="auto">{{notice.campus}}</p>{% endif %}
-    <p class="special-kicker">Payment notice</p>
+    <p class="special-slip-kind">Payment Notice</p>
     <h1 dir="auto">{{campaign.title}}</h1>
   </header>
   <div class="special-slip-deadline"><strong>Payment deadline</strong> <time datetime="{{campaign.due}}">{{campaign.due.strftime('%d %b %Y')}}</time></div>

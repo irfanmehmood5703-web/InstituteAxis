@@ -18,12 +18,12 @@
 </section>
 <section class="form-card">
   <h2>1. Print nameless copies</h2>
-  <p class="muted">Print one or two slips, or a batch for the school. Printing does not charge any students.</p>
+  <p class="muted">Enter as many copies as you need. Large runs open in batches. Printing does not charge any students.</p>
   {% if can_print %}
   <form class="special-print-tools special-notice-tools" method="post" action="{{url_for('special_fees.print_batch',cid=campaign.id)}}">
     {{m.csrf()}}
     <input type="hidden" name="mode" value="notice">
-    <label>Copies (1–{{max_copies}})<input name="copies" type="number" min="1" max="{{max_copies}}" value="1" inputmode="numeric" required></label>
+    <label>Copies<input name="copies" type="text" pattern="[0-9]+" value="1" inputmode="numeric" required></label>
     <label>Paper layout<select name="layout"><option value="diary">Compact diary slips</option><option value="full">One notice on each page</option></select></label>
     <button type="submit">Open print preview</button>
   </form>
