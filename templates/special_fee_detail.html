@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% block page_styles %}<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">{% endblock %}
+{% block content %}
+<p><a href="{{url_for('special_fees.index')}}">← Special Fee Vouchers</a></p>
+{{m.heading(campaign.title,'Voucher #'~campaign.id~' · Challan month '~campaign.month~' · Payment deadline '~campaign.due)}}
+<section class="form-card">
+{% if campaign.message %}<p class="special-message" dir="auto">{{campaign.message}}</p>{% endif %}
+{% for head in campaign.heads %}<p><strong dir="auto">{{head.label}}</strong> · PKR {{head.amount|cash}} per student</p>{% endfor %}
+<p class="muted">{{'Published to linked families in Parent App. No SMS was sent.' if campaign.parent_notice else 'Not published to Parent App.'}}</p>
+</section>
+<section class="form-card">
+<h2>Print a voucher or a paid receipt</h2>
+<p>Tick the students you want to print. For one student, you can also enter several copies. The limit is 200 pages per print batch.</p>
+<form id="special-print-form" class="special-print-tools" method="post" action="{{url_for('special_fees.print_batch',cid=campaign.id)}}">
+{{m.csrf()}}
+<label>Copies per student<input name="copies" type="number" min="1" max="200" value="1" required></label>
+<button name="mode" value="voucher">Print vouchers</button>
+<button name="mode" value="receipt" class="secondary">Print receipts</button>
+</form>
+<div class="table">
+<table>
+<thead><tr><th><input type="checkbox" id="special-print-all" aria-label="Select all printable students"></th><th>Student</th><th>Amount</th><th>Status / receipt</th><th>Actions</th></tr></thead>
+<tbody>
+{% for row in summaries %}
+<tr>
+<td><input form="special-print-form" type="checkbox" name="charge_ids" value="{{row.charge.id}}" aria-label="Print for {{row.student.name}}" {{'disabled' if row.charge.cancelled else ''}} {{'checked' if summaries|length==1 and not row.charge.cancelled else ''}}></td>
+<td>{{row.student.name}}<small>{{row.student.admission_no or '—'}} · {{row.campus or '—'}}</small></td>
+<td>PKR {{row.total|cash}}{% if row.bill and row.trusted and not row.charge.cancelled %}<small>Paid {{row.paid|cash}} · Due {{row.remaining|cash}}</small>{% endif %}</td>
+<td><strong>{{row.state}}</strong>{% if row.bill %}<small>Challan #{{row.bill.id}}</small>{% endif %}{% for part in row.parts %}<small>Receipt #{{part.receipt.id}}</small>{% endfor %}</td>
+<td>
+{% if not row.charge.cancelled %}
+  {% if not row.bill and row.can_issue %}
+  <form method="post" action="{{url_for('special_fees.issue',charge_id=row.charge.id)}}" class="special-inline">
+    {{m.csrf()}}<button name="next" value="{{'payment' if row.can_pay else 'detail'}}">{{'Issue & open payment' if row.can_pay else 'Issue voucher'}}</button>
+  </form>
+  {% elif row.bill and row.remaining > 0 and row.trusted and not row.bill.frozen and row.can_pay %}
+  <a class="button" href="{{url_for('ops.pay',student_id=row.student.id,bill_id=row.bill.id,special_fee=row.charge.id)}}">Receive payment</a>
+  {% endif %}
+  {% if row.can_cancel and (not row.bill or (row.trusted and not row.paid and not row.discount and not row.bill.frozen)) %}
+  <form method="post" action="{{url_for('special_fees.cancel',charge_id=row.charge.id)}}" class="special-inline" onsubmit="return confirm('Cancel this student’s special fee notice?')">
+    {{m.csrf()}}<button type="submit" class="secondary">Cancel fee</button>
+  </form>
+  {% endif %}
+{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p class="muted">Issuing early creates a challan for this special fee only. The regular monthly run will keep the same challan and any recorded payment.</p>
+</section>
+<script>
+document.getElementById('special-print-all').addEventListener('change', function () {
+  document.querySelectorAll('[form="special-print-form"][name="charge_ids"]:not(:disabled)').forEach(box => { box.checked = this.checked; });
+});
+</script>
+{% endblock %}

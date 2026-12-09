@@ -13,7 +13,7 @@ from school_clock import school_today
 from workspace_actor import actor,csrf,scopes,stamp
 
 LIMIT=99999999900
-PROTECTED={'late_fee','late_fee_forward','attendance_fine'}
+PROTECTED={'late_fee','late_fee_forward','attendance_fine','special_fee'}
 
 def adjusted_lines(lines,head,direction,change_by,value,request_id):
     """Pure calculation, integer paisa and half-up percentage rounding."""
@@ -22,7 +22,7 @@ def adjusted_lines(lines,head,direction,change_by,value,request_id):
         raise ValueError('This challan has invalid saved charges. Review it before changing amounts.')
     indexes=[i for i,x in enumerate(result) if x.get('particular')==head['key']]
     if any(result[i].get('kind') in PROTECTED or result[i].get('fine_charge_id') or result[i].get('arrears_key') or result[i].get('billing_rule',{}).get('timing')=='fine' for i in indexes):
-        raise ValueError('Linked fines and opening arrears must be changed through their original workflow.')
+        raise ValueError('Linked fines, special fees and opening arrears must be changed through their original workflow.')
     before=sum(result[i]['amount'] for i in indexes)
     delta=value if change_by=='absolute' else int((Decimal(before)*Decimal(value)/10000).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
     if not delta:raise ValueError('This head has no charge to change by that percentage. Use an absolute amount to add a new charge.')

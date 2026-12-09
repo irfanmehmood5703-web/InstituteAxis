@@ -8,6 +8,7 @@ from flask import Blueprint,abort,flash,g,redirect,render_template,request,sessi
 from itsdangerous import BadData,URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
+from special_fees import is_special_only
 from operations import money
 
 MODES={'none':'No late fee','fixed':'Fixed amount once','fixed_double':'Fixed, double after expiry','daily':'Amount per chargeable day','daily_double':'Per day, double after expiry','percent_actual':'Percentage of actual tuition','percent_decided':'Percentage of decided tuition','percent_owing':'Percentage of remaining original challan','revoke_discount':'Reverse tuition concession'}
@@ -140,14 +141,15 @@ def configure_late_fees(app,db,Student):
             basis=copy.deepcopy(existing[0].get('basis_values',{})) if existing else {}
             if not existing:
                 basis['owing']=max(0,sum(x['amount'] for x in b.lines if x.get('kind') not in ('late_fee','late_fee_forward','attendance_fine'))-b.paid-b.discount)
-                if config['mode'] in TUITION_MODES:
+                if config['mode'] in TUITION_MODES and not is_special_only(b):
                     tuition=[x for x in b.lines if x.get('particular')=='Tuition Fee' and not x.get('arrears_key') and x.get('kind')!='late_fee']
                     if len(tuition)!=1 or not all(k in tuition[0] for k in ('actual','plan_discount')):raise ValueError('This challan has no unambiguous saved actual/decided tuition. Review it manually; no fine was saved.')
                     basis.update(actual=tuition[0]['actual'],decided=tuition[0]['amount'])
                     if basis['actual']-tuition[0]['plan_discount']!=basis['decided']:raise ValueError('The saved tuition basis is inconsistent. Review the challan manually.')
-            calculation=late_calculation(config,basis_due,asof,basis);previous=sum(x['amount'] for x in existing);delta=max(0,calculation['total']-previous)
+            calculation=late_calculation({**config,'mode':'none'} if is_special_only(b) else config,basis_due,asof,basis);previous=sum(x['amount'] for x in existing);delta=max(0,calculation['total']-previous)
             reason='Ready for explicit application' if delta else 'No additional late fee due'
             if existing and any(x.get('origin_bill_id')!=b.id for x in existing):reason='Transferred fine needs manual review';delta=0
+            elif is_special_only(b):reason='Special-only voucher: regular late fees do not apply';delta=0
             elif s.status!='Active':reason='Inactive student: no assessment';delta=0
             elif b.frozen:reason='Frozen challan: no assessment';delta=0
             elif b.paid or b.discount:reason='Paid/part-paid or discounted challan needs manual review';delta=0

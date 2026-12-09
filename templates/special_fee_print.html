@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title><link rel="stylesheet" href="{{asset_url('special-fees.css')}}"></head>
+<body class="special-print-body">
+<nav class="special-print-toolbar"><a href="{{back}}">← Back</a> <button type="button" onclick="window.print()">Print / Save PDF</button><span>{{entries|length * copies}} page{{'s' if entries|length * copies != 1 else ''}}</span></nav>
+{% for row in entries %}
+{% set voucher=row.charge.campaign %}
+{% for i in range(copies) %}
+<article class="special-print-sheet">
+<header>
+<p class="special-print-school" dir="auto">{{parent_school or school_profile.get('name') or (school_identity.name if school_identity else 'School')}}</p>
+<h1>{{title}}</h1>
+<p dir="auto" class="special-print-title">{{voucher.title}}</p>
+</header>
+<div class="special-print-meta">
+  <div><small>Student</small><strong dir="auto">{{row.student.name}}</strong></div>
+  <div><small>Admission / Class</small><strong>{{row.student.admission_no or '—'}} / {{row.student.class_name or '—'}}</strong></div>
+  <div><small>Voucher / Challan</small><strong>#{{row.charge.id}} / {{'#'~row.bill.id if row.bill else 'Not yet issued'}}</strong></div>
+  <div><small>Challan month / deadline</small><strong>{{voucher.month}} / {{voucher.due}}</strong></div>
+</div>
+{% if voucher.message %}<p class="special-message" dir="auto">{{voucher.message}}</p>{% endif %}
+<table>
+<thead><tr><th>Fee head</th><th>Amount (PKR)</th></tr></thead>
+<tbody>{% for head in voucher.heads %}<tr><td dir="auto">{{head.label}}</td><td>{{exact_cash(head.amount)}}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th>Total charge</th><th>{{exact_cash(row.total)}}</th></tr></tfoot>
+</table>
+{% if mode=='receipt' %}
+<h2>Recorded payments</h2>
+<table><thead><tr><th>Receipt / date</th><th>Account</th><th>Received (PKR)</th></tr></thead>
+<tbody>{% for part in row.parts %}<tr><td>#{{part.receipt.id}} · {{part.receipt.day}}{% if part.mixed %}<small>Special-fee portion only</small>{% endif %}</td><td>{{part.receipt.account}}</td><td>{{exact_cash(part.paid)}}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th colspan="2">Total received for this voucher</th><th>{{exact_cash(row.paid)}}</th></tr></tfoot></table>
+{% if row.discount %}<p>Discount: PKR {{exact_cash(row.discount)}}</p>{% endif %}
+<p class="special-print-status">Remaining for this voucher: PKR {{exact_cash(row.remaining)}}</p>
+<p class="special-print-caption">This is a copy of the recorded receipt amounts. Printing does not record another payment.</p>
+{% else %}
+<p class="special-print-status">{% if row.bill and row.trusted %}Remaining for this voucher: PKR {{exact_cash(row.remaining)}}{% elif not row.bill %}Payment requested: PKR {{exact_cash(row.total)}}{% else %}Check the saved challan or contact the school for the current balance.{% endif %}</p>
+<p class="special-print-caption">Payment notice only. This is not a receipt.</p>
+{% endif %}
+</article>
+{% endfor %}
+{% endfor %}
+</body>
+</html>

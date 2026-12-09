@@ -131,6 +131,14 @@ def configure_parent_app(app,db,Student,bp,principal,access,rate):
         fee=fees(s.id)
         for r in fee['receipts'][:12]:add('receipt:'+str(r.id),(r.amount,r.discount,r.voided),'Fee payment · '+str(r.day),'Paid '+f'{r.amount/100:,.2f}'+' · Discount '+f'{r.discount/100:,.2f}',link('fees',s.id),r.day)
         for b in fee['bills'][:12]:add('bill:'+str(b.id),(b.version,b.remaining),'Challan · '+b.month,'Remaining '+f'{b.remaining/100:,.2f}',link('fees',s.id),b.month+'-01')
+        if allowed(s,d,'fees'):
+            special=app.extensions['special_fee_helpers']
+            for charge in special['for_parent'](s.id):
+                campaign=charge.campaign
+                target=url_for('parent_portal.app_special_fee',code=g.parent_school.code,sid=s.id,charge_id=charge.id)
+                add('special-fee:'+str(charge.id),(campaign.title,campaign.message),
+                    campaign.title,'Payment notice · PKR '+f"{special['amount'](campaign)/100:,.2f}"+' · '+campaign.message,
+                    target,campaign.created)
         for kind,feature in [('notices','notice'),('diary','diary')]:
             if allowed(s,d,feature):
                 for e in entries(s,d,kind)[:8]:add(kind+':'+str(e.id),(e.title,e.body,e.data),e.title,'Published '+str(e.starts),feature_link(s.id,feature),e.starts)
@@ -238,6 +246,17 @@ def configure_parent_app(app,db,Student,bp,principal,access,rate):
         s,d=selected(rows,sid);row=rm['file'].query.filter_by(owner_kind='student',owner_id=sid,photo=True).order_by(rm['file'].id.desc()).first_or_404()
         if row.mime not in ('image/jpeg','image/png','image/webp'):abort(404)
         return send_file(io.BytesIO(row.content),mimetype=row.mime)
+    @bp.get('/app/students/<int:sid>/special-fees/<int:charge_id>')
+    def app_special_fee(code,sid,charge_id):
+        f,rows=family_rows()
+        if not f:abort(403)
+        s,d=selected(rows,sid)
+        blocked=check(s,d,'fees')
+        if blocked:return blocked
+        profile=db.session.get(app.extensions['institute_setup_models']['profile'],1)
+        school=(profile.data.get('name') if profile else '') or g.parent_school.name
+        return app.extensions['special_fee_helpers']['parent_print'](s,charge_id,link('notifications',sid),school)
+
     @bp.get('/app/students/<int:sid>/challans/<int:bid>')
     def app_challan(code,sid,bid):
         f,rows=family_rows()

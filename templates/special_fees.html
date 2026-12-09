@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% from 'admission_filters.html' import field with context %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}">
+<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">
+{% endblock %}
+{% block content %}
+{{m.heading(title,'Prepare a one-off payment notice, add it to a challan, and print a receipt after collection.')}}
+<nav class="tab-strip"><a href="{{url_for('ops.fees',mode='payments')}}">Fee payments</a><a href="{{url_for('student_plans.generate')}}">Generate challans</a></nav>
+<section class="form-card">
+<h2>1. Find the students</h2>
+<form method="get" class="admission-filter-bar">
+  {{field('q','Name, admission or family number')}}
+  {{field('campus','Campus',[('','All campuses')]+choices.get('campus',[]))}}
+  {{field('class_name','Class',[('','All classes')]+choices.get('class_name',[]))}}
+  <div class="admission-filter-actions"><button>Find students</button><a href="{{url_for('special_fees.index')}}">Clear</a></div>
+</form>
+{% if over_limit %}<p class="flash info">Showing the first 200 students. Filter by campus or class before selecting everyone.</p>{% endif %}
+</section>
+<form class="form-card special-fee-form" method="post">
+{{m.csrf()}}<input type="hidden" name="token" value="{{token}}">
+<h2>2. Enter the payment notice</h2>
+<div class="fields-grid">
+  <label>Voucher title<input name="title" maxlength="120" required placeholder="e.g. School trip"></label>
+  <label>Challan month<input name="month" type="month" value="{{month}}" min="{{month}}" required></label>
+  <label>Payment deadline on the voucher<input name="due" type="date" value="{{due}}" min="{{due}}" required></label>
+</div>
+<label>Instructions for parents<textarea name="message" maxlength="1200" rows="3" placeholder="e.g. Please pay at the school office." dir="auto"></textarea></label>
+<div class="special-head-row">
+  <label>Fee head<input name="head" maxlength="120" required placeholder="e.g. Trip fee" dir="auto"></label>
+  <label>Amount per student (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal" placeholder="1000" required></label>
+</div>
+<details>
+  <summary>Add more fee heads</summary>
+  {% for i in range(2,head_limit+1) %}
+  <div class="special-head-row">
+    <label>Fee head {{i}}<input name="head" maxlength="120" dir="auto"></label>
+    <label>Amount {{i}} (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal"></label>
+  </div>
+  {% endfor %}
+</details>
+<label class="check"><input name="append_existing" type="checkbox" value="yes"> Also add to the selected students’ already generated challans</label>
+<label class="check"><input name="parent_notice" type="checkbox" value="yes"> Publish this notice to the selected students’ linked families in Parent App</label>
+<p class="muted">If a monthly challan does not exist, the fee waits for generation unless you issue it early. Saving this form never records a payment or sends an SMS.</p>
+<h2>3. Select students</h2>
+<div class="table">
+<table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed students"></th><th>Student</th><th>Admission No.</th><th>Campus / Class</th></tr></thead>
+<tbody>
+{% for s in rows %}
+<tr><td><input type="checkbox" name="student_ids" value="{{s.id}}" aria-label="Select {{s.name}}"></td><td>{{s.name}}</td><td>{{s.admission_no or '—'}}</td><td>{{campuses.get(s.id,{}).get('campus') or '—'}} / {{s.class_name or '—'}}</td></tr>
+{% else %}<tr><td colspan="4">No active students match the filters.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+<div class="form-actions"><button type="submit" data-needs-selection>Save voucher for selected students</button></div>
+</form>
+<section class="form-card">
+<h2>Saved vouchers</h2>
+<div class="table"><table><thead><tr><th>Title</th><th>Challan month</th><th>Deadline</th><th>Students</th><th>Parent App</th></tr></thead>
+<tbody>{% for campaign,count in campaigns %}<tr><td><a href="{{url_for('special_fees.detail',cid=campaign.id)}}" dir="auto">{{campaign.title}}</a></td><td>{{campaign.month}}</td><td>{{campaign.due}}</td><td>{{count}}</td><td>{{'Published' if campaign.parent_notice else 'Not published'}}</td></tr>
+{% else %}<tr><td colspan="5">No vouchers saved yet.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

@@ -1,5 +1,5 @@
 """Database-backed pre-test reports. Unknown allocations are never fabricated."""
-import calendar,csv,io,json
+import calendar,csv,io
 from collections import Counter,defaultdict
 from datetime import date,timedelta
 from school_clock import school_today,attendance_clock
@@ -7,6 +7,7 @@ from decimal import Decimal,InvalidOperation
 from flask import Blueprint,abort,redirect,render_template,request,url_for
 from module_catalog import TITLES
 from report_exports import report_xlsx
+from receipt_particulars import saved_allocation
 from record_schema import HRM_CATALOG_CATEGORIES, hrm_catalog_values
 
 FEE_REPORTS={'fee-sheet','fee-report','daily-fees','class-fees','student-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder'}
@@ -170,18 +171,8 @@ def configure_reports(app,db,Student,Employee):
                 head_paid=defaultdict(int);head_discount=defaultdict(int)
                 unknown=False
                 for receipt in Receipt.query.filter_by(bill_id=bill.id,voided=False).order_by(Receipt.id).all():
-                    allocations=None
-                    notes=receipt.notes or ''
-                    if notes.startswith('[SF-LINES]'):
-                        try:allocations=json.loads(notes.split('\\n',1)[0][10:])
-                        except (ValueError,TypeError):allocations=None
-                    valid=(isinstance(allocations,list) and len(allocations)==len(bill.lines)
-                           and all(isinstance(pair,list) and len(pair)==2 and
-                                   all(type(value) is int and value>=0 for value in pair)
-                                   for pair in allocations)
-                           and sum(pair[0] for pair in allocations)==receipt.amount
-                           and sum(pair[1] for pair in allocations)==receipt.discount)
-                    if valid:
+                    allocations=saved_allocation(receipt,bill.lines)
+                    if allocations is not None:
                         for name,indexes in positions.items():
                             head_paid[name]+=sum(allocations[i][0] for i in indexes)
                             head_discount[name]+=sum(allocations[i][1] for i in indexes)

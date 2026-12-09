@@ -9,6 +9,7 @@ from workspace_actor import private_school_owner
 
 
 SEARCH_ALIASES = {
+    'special-fees': 'trip fees, vacation work fee, separate receipt, bulk voucher, اضافی فیس, ٹرپ فیس, الگ رسید',
     'school-migration': 'student migration, student import, import students, unpaid fees, paid fees, opening dues, مائیگریشن, طلبہ کی منتقلی',
     'setup-institute': 'guided school setup, set up campus, school campus settings, school and campuses management, اسکول سیٹ اپ کیمپس بنائیں',
     'setup-hrm': 'human resources, staff settings, employee setup',

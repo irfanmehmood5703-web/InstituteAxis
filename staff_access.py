@@ -293,7 +293,7 @@ def configure_staff_access(app,db,Student,Employee):
         account=form.get('account','')
         if not account or account not in p.data.get('accounts',[]):abort(403,'This receiving account is not granted.')
         from operations import money
-        if any(k.startswith('discount_') and k!='discount_account' and money(v)>0 for k,v in form.items()) and form.get('discount_account','Discounts') not in p.data.get('accounts',[]):abort(403,'The discount account is not granted.')
+        if any(k.startswith(('discount_','line_discount_')) and k!='discount_account' and money(v)>0 for k,v in form.items()) and form.get('discount_account','Discounts') not in p.data.get('accounts',[]):abort(403,'The discount account is not granted.')
         try:paid=date.fromisoformat(form.get('paid_date',''))
         except ValueError:raise ValueError('Choose the payment date explicitly.')
         today=datetime.now(ZoneInfo('Asia/Karachi')).date();mode=p.data.get('payment_mode','none')
@@ -301,12 +301,25 @@ def configure_staff_access(app,db,Student,Employee):
     def payment_snapshot(form, endpoint):
         from operations import money
         Bill=ops['bill'];selected=[];scope=set()
+        requested={}
         for key,value in form.items():
             match=re.fullmatch(r'(amount|discount)_(\d+)',key)
-            if not match or not money(value):continue
-            if endpoint=='ops.batch_payment' and match[1]=='discount':raise ValueError('Use the individual challan form for discounts.')
-            bid=int(match[2])
-            if bid in selected:continue
+            line=re.fullmatch(r'line_(amount|discount)_(\d+)_(\d+)',key)
+            if not (match or line) or not money(value):
+                continue
+            kind,raw=(match or line).groups()[:2]
+            if len(raw)>10 or line and len(line[3])>6:raise ValueError('Reload the payment form.')
+            if endpoint=='ops.batch_payment' and (line or kind=='discount'):
+                raise ValueError('Use the individual challan form for fee particulars or discounts.')
+            requested.setdefault(int(raw),[]).append((kind,int(line[3]) if line else None,money(value)))
+        special=None
+        if raw_special:=form.get('special_fee'):
+            if not re.fullmatch(r'[1-9][0-9]{0,9}',raw_special):raise ValueError('Choose the special fee again.')
+            special,_=app.extensions['special_fee_helpers']['scope_charge'](int(raw_special))
+            if (special.cancelled or endpoint!='ops.pay' or form.get('mode','current')!='current'
+                or str(special.student_id)!=form.get('student_id') or set(requested)!={special.bill_id}):
+                raise ValueError('Choose the special fee again.')
+        for bid,items in requested.items():
             bill=db.session.get(Bill,bid)
             if not bill:abort(403,'A selected challan is outside the available campus scope.')
             student=db.get_or_404(Student,bill.student_id);detail=rm['student'].query.filter_by(student_id=student.id).first();campus=(detail.data if detail else {}).get('campus','')
@@ -318,8 +331,21 @@ def configure_staff_access(app,db,Student,Employee):
             else:
                 lookup=form.get('lookup','sid');actual=str(bill.id) if lookup=='challan' else str((detail.data if detail else {}).get('roll_no','')) if lookup=='roll' else str(student.id)
                 if actual!=form.get('number',''):raise ValueError('A selected challan is outside this lookup.')
-            amount=money(form.get('amount_'+str(bid)));discount=money(form.get('discount_'+str(bid)))
-            if bill.frozen or amount+discount>bill.remaining:raise ValueError('Unfreeze challans and check current balances before requesting approval.')
+            aggregate=any(index is None for _,index,_ in items)
+            per_line=any(index is not None for _,index,_ in items)
+            if bill.frozen or sum(value for _,_,value in items)>bill.remaining or (aggregate and (per_line or special)):
+                raise ValueError('Unfreeze challans and check current balances before requesting approval.')
+            if per_line:
+                if special and not app.extensions['special_fee_helpers']['assess'](special,student)['trusted']:
+                    raise ValueError('Review the saved allocation before requesting this special fee payment.')
+                available=app.extensions['operation_helpers']['payment_particulars'](bill)
+                wanted={}
+                for kind,index,value in items:
+                    if not 0<=index<len(available) or (special and (kind=='discount' or bill.lines[index].get('special_fee_charge_id')!=special.id)):
+                        raise ValueError('A selected amount is outside this fee particular.')
+                    wanted[index]=wanted.get(index,0)+value
+                if any(value>available[index] for index,value in wanted.items()):
+                    raise ValueError('A payment exceeds the saved fee particular balance.')
             selected.append(bid);scope.add(campus)
         if not selected:raise ValueError('Enter a payment or discount amount.')
         return [dict(id=b.id,version=b.version,paid=b.paid,discount=b.discount,lines=b.lines,student_id=b.student_id) for b in Bill.query.filter(Bill.id.in_(selected)).order_by(Bill.id).all()],scope
@@ -376,6 +402,10 @@ def configure_staff_access(app,db,Student,Employee):
 
     def required_permission():
         ep=request.endpoint or '';args=request.view_args or {};area=None
+        if ep.startswith('special_fees.'):
+            return {'special_fees.index':'fees.view', 'special_fees.detail':'fees.view',
+                    'special_fees.create':'fees.create', 'special_fees.issue':'fees.update',
+                    'special_fees.cancel':'fees.adjust', 'special_fees.print_batch':'fees.print'}.get(ep)
         if ep.startswith('challan_amounts.'):
             return 'fees.adjust' if request.method=='POST' else 'fees.export' if request.args.get('export') else 'fees.view'
         if ep.startswith('assistant.'):return 'assistant.view'
@@ -491,7 +521,8 @@ def configure_staff_access(app,db,Student,Employee):
             if not request.form.get('_csrf') or not hmac.compare_digest(request.form['_csrf'],session.get('record_csrf','')):abort(400,'Reload this form.')
             # Adjustment previews are read-only. Applies lock the selected bill
             # rows, matching receipt updates without a reversed lock order.
-            if request.blueprint!='challan_amounts':app.extensions['admission_capacity']['lock']()
+            if request.blueprint!='challan_amounts' and request.endpoint!='special_fees.print_batch':
+                app.extensions['admission_capacity']['lock']()
             db.session.refresh(p)
             if not resolve(p.id,session.get('staff_version')) or not request_grant(p,code):abort(403,'Your access changed. Sign in again.')
         allowed=request_grant(p,code);g.access_campuses=allowed

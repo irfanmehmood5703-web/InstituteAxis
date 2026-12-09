@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint,abort,g,has_request_context,render_template,request,session,url_for
 from sqlalchemy import event,select
 from finance_ledger import TABS
+from receipt_particulars import saved_allocation
 
 KINDS=('Amount increased','Amount decreased','Payment voided','Discount voided','Generated challan deleted')
 
@@ -114,7 +115,8 @@ def configure_finance_audit(app,db,Student):
             form=w.data.get('form',{})
             for b in w.data.get('bills',[]):
                 from operations import money
-                pending[b['id']]+=money(form.get('amount_'+str(b['id']),'0'))
+                pending[b['id']]+=money(form.get('amount_'+str(b['id']),'0'))+sum(
+                    money(value) for key,value in form.items() if key.startswith('line_amount_'+str(b['id'])+'_'))
         def row(b):
             c=cohorts.get(b.id);s=students.get(b.student_id);frozen=c.data if c and c.at_generation else {}
             return dict(bill=b,cohort=frozen,verified=bool(frozen),student=s,detail=details.get(b.student_id,{}),cleared=sum(r.amount for r in receipts[b.id]),pending=pending[b.id],fine=sum(x['amount'] for x in b.lines if x.get('kind') in ('late_fee','late_fee_forward','attendance_fine') or x.get('fine') or 'fine' in str(x.get('particular','')).lower()),moved=bool(s and frozen and (s.class_name!=frozen.get('class_name') or details.get(s.id,{}).get('campus','')!=frozen.get('campus'))))
@@ -127,14 +129,24 @@ def configure_finance_audit(app,db,Student):
         for r in selected:
             b=r['bill'];group=groups.setdefault(b.month,dict(students=set(),count=0,payable=0,fine=0,discount=0,cleared=0,pending=0,paid=0,remaining=0));group['students'].add(b.student_id);group['count']+=1
             for key,value in dict(payable=b.total,fine=r['fine'],discount=b.discount,cleared=r['cleared'],pending=r['pending'],paid=r['cleared']+r['pending'],remaining=b.remaining).items():group[key]+=value
-            named={str(x.get('display_name') or x.get('particular') or 'Unnamed fee head') for x in b.lines}
-            for line in b.lines:
-                name=str(line.get('display_name') or line.get('particular') or 'Unnamed fee head');h=heads.setdefault(name,dict(billed=0,paid=0,discount=0,unallocated=False));h['billed']+=line['amount']
+            names=[str(x.get('display_name') or x.get('particular') or 'Unnamed fee head') for x in b.lines]
+            named=set(names)
+            for name,line in zip(names,b.lines):
+                h=heads.setdefault(name,dict(billed=0,paid=0,discount=0,unallocated=False));h['billed']+=line['amount']
             if len(named)==1:
                 h=heads[next(iter(named))];h['paid']+=b.paid;h['discount']+=b.discount
             else:
-                unallocated_paid+=b.paid;unallocated_discount+=b.discount
-                for name in named:heads[name]['unallocated']=True
+                allocated_paid=allocated_discount=0
+                for receipt in receipts[b.id]:
+                    allocations=saved_allocation(receipt,b.lines)
+                    if allocations is None:
+                        continue
+                    for name,(paid,discount) in zip(names,allocations):
+                        heads[name]['paid']+=paid;heads[name]['discount']+=discount
+                        allocated_paid+=paid;allocated_discount+=discount
+                if allocated_paid!=b.paid or allocated_discount!=b.discount:
+                    unallocated_paid+=b.paid-allocated_paid;unallocated_discount+=b.discount-allocated_discount
+                    for name in named:heads[name]['unallocated']=True
         options={key:sorted({c.data.get(key,'') for c in cohorts.values() if c.at_generation and c.data.get(key)}) for key in ('campus','class_name','section','academic_session')}
         search=request.args.get('search','').strip().casefold();listed=selected
         if search:listed=[r for r in listed if search in ' '.join(str(v) for v in (r['bill'].student_id,r['student'].name if r['student'] else r['cohort'].get('student',''),r['student'].admission_no if r['student'] else '',r['detail'].get('roll_no',''))).casefold()]

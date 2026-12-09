@@ -32,7 +32,7 @@ class OperationTests(unittest.TestCase):
         data=dict(employee_id=str(self.e.id),basic=1000000,security_return=0,security_payment=0,incentive_per_lecture=0,annual_increment=0,bonus_amount=0,rules=[dict(status='Absent',allowed=0,type='Abs',amount=10000,frequency='Recursive',jump=0,limit=0)])
         data.update(changes);p=self.m['workflow'](kind='salary-plans',status='Approved',data=data);db.session.add(p);db.session.commit();return p
     def test_all_menu_entries_render_and_keep_order(self):
-        self.assertEqual([len([x for _,items in g for x in items]) for g in MENUS.values()],[5,16,4,9,22,16,12])
+        self.assertEqual([len([x for _,items in g for x in items]) for g in MENUS.values()],[5,17,4,9,22,16,12])
         for groups in MENUS.values():
             for _,items in groups:
                 for _,key in items:
@@ -48,7 +48,7 @@ class OperationTests(unittest.TestCase):
         sections = dict(modules)
         self.assertIn(b'>Manage Students</a>',sections[b'Admissions'])
         self.assertIn(b'>Admission Letter</a>',sections[b'Admissions'])
-        for option in (b'Manage Fee Plans',b'Fee Challans',b'Fee Payments',b'Payment History',b'Detail Fee Report'):
+        for option in (b'Manage Fee Plans',b'Fee Challans',b'Fee Payments',b'Special Fee Vouchers',b'Payment History',b'Detail Fee Report'):
             self.assertNotIn(b'>'+option+b'</a>',sections[b'Admissions'])
             self.assertIn(b'>'+option+b'</a>',sections[b'Fees Section'])
         self.assertIn(b'Student Attendance',nav)

@@ -1,0 +1,32 @@
+.special-head-row{display:grid;grid-template-columns:2fr 1fr;gap:1rem;margin:.75rem 0}
+.special-fee-form>label,.special-print-tools label{display:grid;gap:.3rem;margin:.45rem 0}
+.special-fee-form>label.check{display:flex;align-items:flex-start;margin:.8rem 0}
+.special-message{white-space:pre-wrap;overflow-wrap:anywhere}
+.special-inline{display:inline-block;margin:.2rem .2rem .2rem 0}
+.special-print-tools{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;margin:1rem 0}
+.special-print-tools input{max-width:8rem}
+.special-print-body{margin:0;background:#edf4ef;color:#19342d;font:14px/1.45 system-ui,sans-serif}
+.special-print-toolbar{background:#dbece2;display:flex;align-items:center;gap:12px;padding:12px max(12px,calc((100vw - 740px)/2))}
+.special-print-toolbar a,.special-print-toolbar button{white-space:nowrap}
+.special-print-toolbar button{background:#176b4a;color:white;border:0;border-radius:6px;padding:8px 12px;cursor:pointer}
+.special-print-sheet{margin:16px auto;box-sizing:border-box;width:min(740px,calc(100% - 20px));background:white;border:1px solid #a9c9b8;border-top:5px solid #176b4a;border-radius:8px;padding:20px;overflow-wrap:anywhere}
+.special-print-sheet h1{margin:0;font-size:24px}.special-print-sheet h2{font-size:17px;margin:14px 0 4px}
+.special-print-school{margin:0;color:#176b4a;font-size:17px;font-weight:700}
+.special-print-title{font-weight:700;margin:.25rem 0 .75rem}
+.special-print-meta{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin-bottom:.7rem;padding:10px;background:#edf5ee}
+.special-print-meta small,.special-print-sheet td small{display:block;color:#435b50}
+.special-print-sheet table{width:100%;border-collapse:collapse}
+.special-print-sheet :is(th,td){padding:6px 7px;border-bottom:1px solid #c8ded1;text-align:left}
+.special-print-sheet :is(th,td):last-child{text-align:right}
+.special-print-sheet tfoot{background:#edf5ee}
+.special-print-sheet .special-print-status{font-weight:700;margin:12px 0 5px}
+.special-print-caption{color:#435b50;font-size:12px;margin:4px 0}
+@media(max-width:550px){.special-head-row{grid-template-columns:1fr;gap:0}.special-print-sheet{padding:12px}}
+@media print{
+  @page{size:A4;margin:12mm}
+  .special-print-body{background:white}
+  .special-print-toolbar{display:none}
+  .special-print-sheet{break-after:page;border:1px solid #a9c9b8;border-top:4px solid #176b4a;border-radius:0;width:100%;margin:0;padding:12px}
+  .special-print-sheet:last-child{break-after:auto}
+  .special-print-sheet tr{break-inside:avoid}
+}

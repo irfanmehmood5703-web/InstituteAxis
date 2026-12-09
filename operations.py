@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
 from school_clock import school_today,normalize_clock,attendance_clock
+from receipt_particulars import allocation_for_payment
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for, has_request_context, send_file, make_response
 from sqlalchemy import case
@@ -274,6 +275,7 @@ def configure_operations(app, db, Student, Employee):
         if key=='certificates': return url_for('certificates.index')
         if key=='fee-plans': return url_for('student_plans.index')
         if key=='payment-history': return url_for('ops.history')
+        if key=='special-fees': return url_for('special_fees.index')
         if key in ('student-fees','fee-report','daily-fees','class-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder','fee-sheet'): return url_for('reports.fees',view=key)
         if key=='staff-attendance': return url_for('ops.take_attendance',kind='staff',mode='take')
         if key=='student-attendance': return url_for('ops.take_attendance',kind='student')
@@ -884,11 +886,16 @@ def configure_operations(app, db, Student, Employee):
         app.extensions['admission_capacity']['lock']()
         plans=Workflow.query.filter_by(kind='fee-plans',status='Active').all()
         if request.method=='POST':
+            from special_fees import is_special_only, merge_monthly, normal_bill_filter
             m=month(request.form.get('month'));p=db.get_or_404(Workflow,int(request.form.get('plan_id','0')))
             if p.kind!='fee-plans' or p.status!='Active': raise ValueError('Choose an active fee plan.')
             amount=money(p.data['amount']);ids=selected('student_ids')
             if not ids: raise ValueError('Select students.')
             created=0
+            specials=app.extensions['special_fee_helpers']
+            pending_specials={}
+            for charge in specials['pending'](ids,m):
+                pending_specials.setdefault(charge.student_id,[]).append(charge)
             for id in ids:
                 s=db.get_or_404(Student,id)
                 assigned=app.extensions.get('student_fee_plan_model')
@@ -897,10 +904,24 @@ def configure_operations(app, db, Student, Employee):
                 if (p.data.get('campus') and p.data['campus']!=data.get('campus')) or (p.data.get('class_name') and p.data['class_name']!=s.class_name):raise ValueError('Choose a schedule for the student campus and class.')
                 if helper['scoped_schedule'](s,p.data['name']):raise ValueError('Assign this configured schedule to the student, then generate from Student Fee Plans.')
                 rule=helper['effective_rule'](p.data['particular'])
-                if not helper['eligible'](rule,m,not Bill.query.filter_by(student_id=id).first(),True):continue
+                if not helper['eligible'](rule,m,not Bill.query.filter(Bill.student_id==id,normal_bill_filter(Bill)).first(),True):continue
                 source=f'plan:{p.id}:student:{id}:month:{m}'
                 if Bill.query.filter_by(source=source).first(): continue
-                db.session.add(Bill(student_id=id,month=m,due=day(m+'-'+str(p.data['due_day']).zfill(2)),lines=[{'particular':p.data['particular'],'display_name':rule['label'],'amount':amount,'billing_rule':rule}],source=source));created+=1
+                due=day(m+'-'+str(p.data['due_day']).zfill(2))
+                lines=[{'particular':p.data['particular'],'display_name':rule['label'],'amount':amount,'billing_rule':rule}]
+                existing=Bill.query.filter_by(student_id=id,month=m).with_for_update().populate_existing().all()
+                early=next((b for b in existing if is_special_only(b)),None)
+                queued_specials=pending_specials.get(id,[])
+                if (early and len(existing)!=1) or (queued_specials and existing and not early):
+                    raise ValueError('Review the existing challans before adding the special fee.')
+                if early:
+                    bill=early
+                    merge_monthly(bill,lines,source,due)
+                else:
+                    bill=Bill(student_id=id,month=m,due=due,lines=lines,source=source);db.session.add(bill)
+                if queued_specials:
+                    specials['attach'](bill,queued_specials)
+                created+=1
             audit('Generate challans',count=created,month=m);commit();flash(f'{created} challans generated; duplicates skipped.','success')
             return redirect(url_for('ops.fees',mode='payments'))
         return render('generate_fees.html',title='Generate Fee Challans',plans=plans,students=people(active=False))
@@ -910,19 +931,8 @@ def configure_operations(app, db, Student, Employee):
         remaining=[int(line['amount']) for line in b.lines]
         receipts=Receipt.query.filter_by(bill_id=b.id,voided=False).order_by(Receipt.id).all()
         for receipt in receipts:
-            allocation=None
-            if (receipt.notes or '').startswith('[SF-LINES]'):
-                try:
-                    allocation=json.loads(receipt.notes.split('\n',1)[0][10:])
-                except (ValueError,TypeError): allocation=None
-            if isinstance(allocation,list) and len(allocation)==len(remaining) and all(isinstance(x,list) and len(x)==2 and all(isinstance(v,int) and v>=0 for v in x) for x in allocation) and sum(x[0] for x in allocation)==receipt.amount and sum(x[1] for x in allocation)==receipt.discount:
-                for i,(paid,discount) in enumerate(allocation): remaining[i]-=paid+discount
-            else:
-                # Old receipts did not record particulars. Display a stable estimate.
-                old=receipt.amount+receipt.discount
-                for i in range(len(remaining)):
-                    applied=min(max(0,remaining[i]),old)
-                    remaining[i]-=applied;old-=applied
+            for i,(paid,discount) in enumerate(allocation_for_payment(receipt,b.lines,remaining)):
+                remaining[i]-=paid+discount
         if sum(remaining)!=b.remaining or any(v<0 for v in remaining):
             # Legacy records can have no receipts; never overstate the total outstanding.
             remaining=[int(line['amount']) for line in b.lines]
@@ -940,6 +950,14 @@ def configure_operations(app, db, Student, Employee):
         rows=Bill.query.filter_by(student_id=s.id).order_by(Bill.month,Bill.id).all()
         if mode=='current': rows=[b for b in rows if str(b.id)==bill_id]
         rows=[b for b in rows if b.remaining>0]
+        special=None
+        if raw_special:=request.values.get('special_fee'):
+            if not re.fullmatch(r'[1-9][0-9]{0,9}',raw_special):abort(404)
+            special_helpers=app.extensions['special_fee_helpers']
+            special,_=special_helpers['scope_charge'](int(raw_special))
+            if special.cancelled or special.student_id!=s.id or mode!='current' or str(special.bill_id)!=bill_id:abort(404)
+            if not special_helpers['assess'](special,s)['trusted']:
+                raise ValueError('Review the saved allocation before taking a payment for this special fee.')
         if request.method=='POST':
             token=request.form.get('token','')
             if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}',token): raise ValueError('Reload this payment form.')
@@ -954,6 +972,7 @@ def configure_operations(app, db, Student, Employee):
                 has_aggregate=any(key in request.form for key in aggregate_keys)
                 has_lines=any(key.startswith(('line_amount_'+str(b.id)+'_','line_discount_'+str(b.id)+'_')) for key in request.form)
                 if has_aggregate and has_lines:raise ValueError('Use either the particular amounts or the total payment form, then reload.')
+                if special and has_aggregate:raise ValueError('Use the selected special fee amounts.')
                 legacy_paid=money(request.form.get(aggregate_keys[0])) if has_aggregate else 0
                 legacy_discount=money(request.form.get(aggregate_keys[1])) if has_aggregate else 0
                 if legacy_paid+legacy_discount>b.remaining:raise ValueError('Payment and discount cannot exceed the remaining challan amount.')
@@ -965,6 +984,8 @@ def configure_operations(app, db, Student, Employee):
                 for i,left in enumerate(available):
                     paid=money(request.form.get('line_amount_'+str(b.id)+'_'+str(i)))
                     discount_line=money(request.form.get('line_discount_'+str(b.id)+'_'+str(i)))
+                    if special and (discount_line or (paid and b.lines[i].get('special_fee_charge_id')!=special.id)):
+                        raise ValueError('This shortcut only accepts payments against the selected special fee. Use the ordinary challan screen for discounts.')
                     if has_aggregate:
                         discount_line=min(left,legacy_discount);legacy_discount-=discount_line
                         paid=min(left-discount_line,legacy_paid);legacy_paid-=paid
@@ -983,10 +1004,17 @@ def configure_operations(app, db, Student, Employee):
                 app.extensions['fee_ledger_helpers']['post'](receipt)
                 count+=1
             if not count: raise ValueError('Enter a payment or discount amount.')
-            if request.form.get('action')=='send': queue('Fee receipt',[s.id])
-            audit('Fee payment',student=s.id,count=count,changes=changes);commit();flash('Payment saved. Requested messages are recorded, but no provider is connected.','success')
+            if not special and request.form.get('action')=='send': queue('Fee receipt',[s.id])
+            audit('Fee payment',student=s.id,count=count,changes=changes)
+            commit()
+            if special:
+                flash('Payment saved. The special fee receipt is ready to print.','success')
+                return redirect(url_for('special_fees.detail',cid=special.campaign_id))
+            flash('Payment saved. Requested messages are recorded, but no provider is connected.','success')
             return redirect(url_for('ops.history',student_id=s.id,detail='1'))
-        return render('pay.html',title='Pay all dues' if mode=='all' else 'Pay this challan',student=s,rows=rows,token=secrets.token_urlsafe(24),mode=mode,particulars=payment_particulars)
+        title='Pay special fee' if special else 'Pay all dues' if mode=='all' else 'Pay this challan'
+        return render('pay.html',title=title,student=s,rows=rows,token=secrets.token_urlsafe(24),
+                      mode=mode,particulars=payment_particulars,special=special)
 
     @bp.route('/fee-action',methods=['POST'])
     def fee_action():
@@ -1003,6 +1031,8 @@ def configure_operations(app, db, Student, Employee):
             if any(b.paid or b.discount or b.frozen for b in rows): raise ValueError('Paid, discounted or frozen challans cannot be deleted. Reverse receipts first.')
             if request.form.get('confirm')!='yes': raise ValueError('Tick the confirmation box before deleting selected unpaid challans.')
             if any(app.extensions.get('fine_queue_helpers',{}).get('bill_used',lambda bid:False)(b.id) or app.extensions.get('fine_automation_helpers',{}).get('bill_used',lambda bid:False)(b.id) for b in rows):raise ValueError('A selected challan contains posted fine liabilities. Review those charges before deletion; no debt was discarded.')
+            if any(line.get('special_fee_charge_id') for b in rows for line in b.lines):
+                raise ValueError('A selected challan is linked to a special fee. Cancel the fee from Special Fee Vouchers instead.')
             for b in rows: db.session.delete(b)
             audit('Delete unpaid challans',ids=ids);commit();flash('Selected unpaid challans deleted successfully.','success');return redirect(url_for('ops.fees',mode='payments'))
         raise ValueError('Choose an available action.')
@@ -2478,6 +2508,8 @@ def configure_operations(app, db, Student, Employee):
         b=db.get_or_404(Bill,bill_id)
         if request.method=='POST':
             if b.frozen or b.paid or b.discount: raise ValueError('Only unpaid, undiscounted, unfrozen challans can be split in this pre-test build.')
+            if any(line.get('special_fee_charge_id') or line.get('merged_monthly_head') for line in b.lines):
+                raise ValueError('Review linked special fees before splitting this challan.')
             if any(line.get('kind') in ('late_fee','late_fee_forward','attendance_fine') for line in b.lines):raise ValueError('Challans with assessed late fees need manual review before splitting; no fine history was discarded.')
             m=month(request.form.get('month'));due=day(request.form.get('due'))
             lines=[];left=[]
@@ -2520,7 +2552,14 @@ def configure_operations(app, db, Student, Employee):
                 if not value: continue
                 if b.frozen or value>b.remaining: raise ValueError('Unfreeze challans and enter amounts no greater than the balance.')
                 before=dict(paid_paisa=b.paid,remaining_paisa=b.remaining)
-                b.paid+=value;changes.append(dict(student_id=b.student_id,bill_id=b.id,before=before,after=dict(paid_paisa=b.paid,remaining_paisa=b.remaining)));receipt=Receipt(student_id=b.student_id,bill_id=b.id,amount=value,discount=0,day=d,account=account,token=token+':'+str(b.id));db.session.add(receipt)
+                left=value;allocations=[]
+                for available in payment_particulars(b):
+                    part=min(max(available,0),left);allocations.append([part,0]);left-=part
+                if left:raise ValueError('The saved fee particulars do not match the challan balance.')
+                b.paid+=value;changes.append(dict(student_id=b.student_id,bill_id=b.id,before=before,after=dict(paid_paisa=b.paid,remaining_paisa=b.remaining)))
+                note='[SF-LINES]'+json.dumps(allocations,separators=(',',':'))+'\n'
+                receipt=Receipt(student_id=b.student_id,bill_id=b.id,amount=value,discount=0,day=d,
+                                account=account,token=token+':'+str(b.id),notes=note);db.session.add(receipt)
                 app.extensions['fee_ledger_helpers']['post'](receipt);saved.append(b.student_id)
             if not saved: raise ValueError('Enter at least one payment amount.')
             if request.form.get('action')=='send': queue('Fee receipt',list(set(saved)))
@@ -2636,4 +2675,4 @@ def configure_operations(app, db, Student, Employee):
         return jsonify(dashboard_data())
 
     app.register_blueprint(bp)
-    app.extensions['operation_helpers']=dict(details=details,dashboard=dashboard_data,lecture_amount=lecture_amount)
+    app.extensions['operation_helpers']=dict(details=details,dashboard=dashboard_data,lecture_amount=lecture_amount,payment_particulars=payment_particulars)

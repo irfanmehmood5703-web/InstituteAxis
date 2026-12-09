@@ -11,6 +11,7 @@ from flask import Blueprint,abort,flash,g,redirect,render_template,request,sessi
 from itsdangerous import BadData,URLSafeTimedSerializer
 from sqlalchemy import and_,func
 from sqlalchemy.exc import IntegrityError
+from special_fees import normal_bill_filter
 from sqlalchemy.orm.exc import StaleDataError
 
 
@@ -84,7 +85,7 @@ def configure_fine_automation(app,db,Student):
         details_model=rm['student']
         pupils=Student.query.join(details_model,details_model.student_id==Student.id).filter(Student.status=='Active',details_model.data['campus'].as_string()==campus).all()
         pupils_by={s.id:s for s in pupils}
-        bills=Bill.query.filter(Bill.student_id.in_(pupils_by),Bill.due<=at,Bill.paid==0,Bill.discount==0,Bill.frozen==False).order_by(Bill.id).all()
+        bills=Bill.query.filter(Bill.student_id.in_(pupils_by),Bill.due<=at,Bill.paid==0,Bill.discount==0,Bill.frozen==False,normal_bill_filter(Bill)).order_by(Bill.id).all()
         charges=Charge.query.filter(Charge.kind=='late',Charge.origin_bill_id.in_([b.id for b in bills])).order_by(Charge.id).all()
         latest={};done=set()
         if sid:
