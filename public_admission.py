@@ -228,6 +228,7 @@ def configure_public_admission(app, db):
             row = Workflow(kind='queries', status='Active', data={
                 **data, 'query_date': school_today().isoformat(),
                 'source': 'Online parent form', 'online_parent_form': True, 'sms_consent': False,
+                'online_inquiry_notice_at': now,
             })
             db.session.add(row)
             db.session.flush()

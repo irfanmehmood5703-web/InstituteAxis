@@ -81,9 +81,34 @@ mic.addEventListener('click',()=>{
 assistant.addEventListener('close',()=>{stopNativeDictation();if(recognizer){const recent=recognizer;recognizer=null;mic.textContent='Microphone';try{recent.abort();}catch{}}if('speechSynthesis'in window)speechSynthesis.cancel();});
 if(document.querySelector('[data-auto-assistant]'))document.querySelector('[data-assistant-open]').click();
 }
-const list=notices.querySelector('[data-notice-list]'),noticeStatus=notices.querySelector('[data-notice-status]');let visible=[];
-const refresh=async()=>{try{const d=await request(root.dataset.notices);visible=d.events;document.querySelectorAll('[data-notice-count]').forEach(n=>{n.textContent=String(d.count);n.hidden=!d.count;});list.replaceChildren();if(!d.events.length)list.append(el('p','You’re up to date. No recent events available.'));for(const event of d.events){const row=el('article',undefined,event.read?'notice-item read':'notice-item');row.append(el('strong',event.title),el('p',event.detail));const a=el('a','Open');a.href=event.url;a.addEventListener('click',async e=>{e.preventDefault();try{await request(root.dataset.notices+'/read',form({key:event.key,revision:event.revision}));location.assign(a.href);}catch(err){noticeStatus.textContent=err.message;}});row.append(a);list.append(row);}noticeStatus.textContent=d.events.length>=d.limit?'Showing the most recent events. Open the source reports for all records.':'';}catch(e){noticeStatus.textContent=e.message;}};
+const list=notices.querySelector('[data-notice-list]'),noticeStatus=notices.querySelector('[data-notice-status]');
+let visible=[],syncing=false,lastNoticeSnapshot='';
+const refresh=async()=>{
+ if(syncing)return;syncing=true;
+ try{
+  const d=await request(root.dataset.notices);
+  document.querySelectorAll('[data-notice-count]').forEach(n=>{n.textContent=String(d.count);n.hidden=!d.count;});
+  noticeStatus.textContent=d.events.length>=d.limit?'Showing the most recent events. Open the source reports for all records.':'';
+  const snapshot=JSON.stringify(d.events);
+  if(snapshot===lastNoticeSnapshot)return;
+  lastNoticeSnapshot=snapshot;visible=d.events;
+  list.replaceChildren();
+  if(!visible.length)list.append(el('p','You’re up to date. No recent events available.'));
+  for(const event of visible){
+   const row=el('article',undefined,event.read?'notice-item read':'notice-item');
+   row.append(el('strong',event.title),el('p',event.detail));
+   const a=el('a','Open');a.href=event.url;
+   a.addEventListener('click',async e=>{e.preventDefault();try{await request(root.dataset.notices+'/read',form({key:event.key,revision:event.revision}));location.assign(a.href);}catch(err){noticeStatus.textContent=err.message;}});
+   row.append(a);list.append(row);
+  }
+ }catch(e){noticeStatus.textContent=e.message;}finally{syncing=false;}
+};
 document.querySelectorAll('[data-notices-open]').forEach(b=>b.addEventListener('click',()=>{open(notices);refresh();}));notices.querySelector('[data-notice-refresh]').addEventListener('click',refresh);
 notices.querySelector('[data-notice-read-all]').addEventListener('click',async()=>{try{await request(root.dataset.notices+'/read',form({items:JSON.stringify(visible.map(e=>({key:e.key,revision:e.revision})))}));await refresh();}catch(e){noticeStatus.textContent=e.message;}});
 if(document.querySelector('[data-auto-notices]'))document.querySelector('[data-notices-open]').click();else refresh();
+// A logged-in school tab can receive new parent inquiries without a reload.
+const refreshWhenVisible=()=>{if(!document.hidden)refresh();};
+document.addEventListener('visibilitychange',refreshWhenVisible);
+window.setInterval(refreshWhenVisible,60000);
+
 })();

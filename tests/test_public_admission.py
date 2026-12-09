@@ -1,4 +1,5 @@
 """Use real owner sign-in and two separately provisioned fictional schools."""
+import json
 import os
 import re
 import tempfile
@@ -98,6 +99,67 @@ class PublicAdmissionTests(unittest.TestCase):
             db.session.remove()
             return result
 
+    def inquiry_notices(self, client):
+        response = client.get('/workspace/notifications')
+        self.assertEqual(response.status_code, 200, response.data[:400])
+        return [e for e in response.json['events'] if e['key'].startswith('online-inquiry:')]
+
+    def test_one_parent_submission_notifies_web_owner_app_and_native_feed_privately(self):
+        link = self.enable(self.a)
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_a)
+            W = app.extensions['ops_models']['workflow']
+            db.session.add(W(kind='queries', status='Active', data={'online_parent_form': True,
+                           'source': 'Online parent form', 'name': 'Existing pre-release inquiry', 'campus': 'East'}))
+            db.session.commit()
+            db.session.remove()
+        self.assertEqual(self.inquiry_notices(self.a), [])
+        self.assertEqual(self.submit(link, phone='invalid').status_code, 422)
+        self.assertEqual(self.inquiry_notices(self.a), [])
+        self.assertEqual(self.submit(link, name='Private Fictional Name').status_code, 303)
+        self.assertEqual(self.submit(link, name='Private Fictional Name', phone='+92 300 000 0000').status_code, 303)
+        web, = self.inquiry_notices(self.a)
+        self.assertFalse(web['read'])
+        self.assertEqual(self.inquiry_notices(self.b), [])
+        query_id = web['key'].split(':')[1]
+        self.assertEqual(web['url'], f'{REGISTER}?sid={query_id}')
+        self.assertNotIn('Private Fictional Name', json.dumps(web))
+        self.assertNotIn('923000000000', json.dumps(web))
+        target = self.a.get(web['url'])
+        self.assertIn(b'Private Fictional Name', target.data)
+        self.assertNotIn(b'Existing pre-release inquiry', target.data)
+        screen = self.a.get('/owner-app/notifications?campus=East')
+        self.assertIn(b'New online admission inquiry', screen.data)
+        self.assertIn(f'/owner-app/open/admission-queries?sid={query_id}'.encode(), screen.data)
+        self.assertNotIn(b'New online admission inquiry', self.a.get('/owner-app/notifications?campus=West').data)
+        owner_tool = self.a.get(f'/owner-app/open/admission-queries?sid={query_id}')
+        self.assertIn(f'{REGISTER}?sid={query_id}&amp;owner_embed=1'.encode(), owner_tool.data)
+        self.assertEqual(self.a.get('/owner-app/open/admission-queries?sid=invalid').status_code, 404)
+        def mobile(client):
+            response = client.get('/owner-app/notification-feed?campus=West' if client == self.a
+                                  else '/owner-app/notification-feed')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            return [e for e in response.json['events'] if e['title'] == web['title']]
+        native, = mobile(self.a)
+        self.assertRegex(native['id'], r'^[a-f0-9]{64}$')
+        self.assertEqual(mobile(self.a), [native])
+        self.assertEqual(mobile(self.b), [])
+        self.assertNotIn('Private Fictional Name', native['body'])
+        self.assertNotIn('923000000000', native['body'])
+        result = self.a.post('/workspace/notifications/read', data={'_csrf': self.csrf(self.a),
+                             'key': web['key'], 'revision': web['revision']})
+        self.assertEqual(result.status_code, 204)
+        self.assertTrue(self.inquiry_notices(self.a)[0]['read'])
+        self.assertEqual(mobile(self.a), [])
+        self.assertEqual(self.a.post(REGISTER, data={'_csrf': self.csrf(self.a),
+                         'query_id': query_id, 'action': 'delete_query'}).status_code, 302)
+        self.assertEqual(self.inquiry_notices(self.a), [])
+        self.assertEqual(self.a.post(REGISTER, data={'_csrf': self.csrf(self.a),
+                         'query_id': query_id, 'action': 'restore_query'}).status_code, 302)
+        self.assertTrue(self.inquiry_notices(self.a)[0]['read'])
+        self.assertEqual(mobile(self.a), [])
+
     def test_shareable_form_saves_only_one_inquiry_in_linked_school(self):
         self.assertIn(b'Create parent link', self.a.get(REGISTER).data)
         link = self.enable(self.a)
@@ -187,7 +249,8 @@ class PublicAdmissionTests(unittest.TestCase):
             db.session.flush()
             staff = app.extensions['staff_account_model']
             db.session.add(staff(employee_id=e.id, username='clerk.east', password_hash=generate_password_hash(PASSWORD),
-                                 active=True, data={'role': 'Staff', 'campuses': ['East'], 'permissions': {'hrm.view': ['East']}}))
+                                 active=True, data={'role': 'Staff', 'campuses': ['East'],
+                                                    'permissions': {'hrm.view': ['East'], 'admissions.view': ['East']}}))
             db.session.commit()
             db.session.remove()
         clerk = app.test_client()
@@ -201,6 +264,11 @@ class PublicAdmissionTests(unittest.TestCase):
         self.assertNotIn(b'Only West sibling', listing.data)
         self.assertNotIn(b'parent-inquiry-url', listing.data)
         self.assertEqual(clerk.post(MANAGE, data={'_csrf': self.csrf(clerk), 'action': 'disable'}).status_code, 403)
+        notice, = self.inquiry_notices(clerk)
+        latest = clerk.get(notice['url'])
+        self.assertEqual(latest.status_code, 200, latest.data[:400])
+        self.assertIn(b'Only East sibling', latest.data)
+        self.assertNotIn(b'Only West sibling', latest.data)
 
     def rename_school(self, sid, name):
         with app.test_request_context('/'):

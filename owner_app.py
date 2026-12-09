@@ -867,6 +867,10 @@ def configure_owner_app(app,db,Student,Employee):
             if not re.fullmatch(r'[A-Za-z0-9_-]{43}',ticket):
                 abort(404)
             path=url_for('support.thread',tid=ticket)
+        if key=='admission-queries' and (sid:=request.args.get('sid')):
+            if not re.fullmatch(r'[1-9][0-9]{0,9}',sid):
+                abort(404)
+            path=url_for('ops.register',kind='queries',sid=sid)
         separator='&' if '?' in path else '?'
         target=path+separator+'owner_embed=1&from='+g.owner_start.isoformat()+'&to='+g.owner_end.isoformat()+'&month='+g.owner_month+('&campus='+quote(g.owner_campus,safe='') if g.owner_campus else '')
         return render('tool',tool_title=title,tool_url=target)

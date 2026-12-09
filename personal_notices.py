@@ -14,6 +14,32 @@ def configure_notices(app,db,Student):
         revision=db.Column(db.String(80),nullable=False)
         read_at=db.Column(db.Float,nullable=False,default=time.time)
     app.extensions['notice_model']=State
+    def parent_inquiry_events(a):
+        if a['demo'] or not getattr(g,'school_identity',None):
+            return []
+        read=scopes(app,'admissions.view')
+        # The register currently uses the HRM view grant for staff. Require
+        # both permissions so a notice never reveals a row or link they cannot open.
+        allowed=None if read is None else read & (scopes(app,'hrm.view') or set())
+        if allowed is not None and not allowed:
+            return []
+        W=app.extensions['ops_models']['workflow']
+        campus=W.data['campus'].as_string()
+        q=db.session.query(W.id).filter(W.kind=='queries',W.status.in_(('Active','Follow-up')),
+            W.data['online_parent_form'].as_boolean().is_(True),
+            W.data['online_inquiry_notice_at'].as_integer()>=int(time.time())-7*24*60*60)
+        if allowed is not None:
+            q=q.filter(campus.in_(allowed))
+        # Native checks explicitly use all campuses. Unassigned enquiries stay
+        # visible to owners, since only the school can assign them later.
+        in_owner_app=request.blueprint=='owner_app'
+        if in_owner_app and (selected:=getattr(g,'owner_campus','')):
+            q=q.filter(or_(campus==selected,campus=='',campus.is_(None)))
+        return [dict(key='online-inquiry:'+str(sid),revision='received',title='New online admission inquiry',
+                     detail='A parent submitted an inquiry. Open Admission Queries to review it.',
+                     url=(url_for('owner_app.open_tool',key='admission-queries',sid=sid,campus='') if in_owner_app
+                          else url_for('ops.register',kind='queries',sid=sid)))
+                for (sid,) in q.order_by(W.id.desc()).limit(20).all()]
     def events():
         a=actor(app);result=[];M=app.extensions['message_models'];C=M['conversation'];Msg=M['message'];Seen=M['seen'];message_key='owner:demo' if a['demo'] else a['key'];permitted=scopes(app,'messages.view')
         staff=getattr(g,'staff_principal',None);teacher=staff and staff.data.get('role')=='Teacher'
@@ -53,7 +79,7 @@ def configure_notices(app,db,Student):
                 if allowed is not None and not required<=allowed:continue
                 result.append(dict(key='payment:'+str(row.id),revision=str(row.version) if hasattr(row,'version') else 'pending',title='Payment request pending',detail='Request #'+str(row.id),url=url_for('staff_access.payment_requests')))
                 if sum(e['key'].startswith('payment:') for e in result)>=10:break
-        result=app.extensions['automatic_report_events']()+result
+        result=parent_inquiry_events(a)+app.extensions['automatic_report_events']()+result
         states={s.source:s.revision for s in State.query.filter(State.actor==a['key'],State.source.in_([e['key'] for e in result])).all()} if result else {}
         for e in result:e['read']=states.get(e['key'])==e['revision']
         return result[:40]
