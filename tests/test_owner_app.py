@@ -172,6 +172,167 @@ class OwnerAppTests(unittest.TestCase):
             owner_session['staff_id'] = 99
         self.assertIn(self.c.get(path).status_code, (302, 403))
 
+    def test_owner_student_fee_question_never_substitutes_a_different_student(self):
+        from html import unescape
+        import re
+        from owner_report_intents import speech_is_roman_urdu
+        from whatsapp_reports import prefers_urdu
+
+        with self.tenant():
+            for sid, name, father, cohort in (
+                (1,'Noor Fatima','Fictional guardian A','2027'),
+                (2,'نور فاطمہ','Fictional guardian B','2026'),
+                (4,'Zara Rashid','Fictional guardian C','2027'),
+            ):
+                student=db.session.get(Student,sid)
+                student.name,student.father=name,father
+                profile=self.rm['student'].query.filter_by(student_id=sid).one()
+                profile.data={**profile.data,'academic_session':cohort}
+            voided=self.ops['receipt'].query.filter_by(student_id=1,voided=True).one()
+            voided.amount=999999
+            db.session.commit()
+
+        def ask(q, *, campus='North', client=None):
+            c=client or self.c
+            with c.session_transaction() as session:
+                csrf=session['record_csrf']
+            reply=c.post('/owner-app/reports/ask',data=dict(question=q,_csrf=csrf,campus=campus),
+                         follow_redirects=True)
+            self.assertEqual(reply.status_code,200)
+            self.assertEqual(reply.headers['Cache-Control'],'no-store')
+            return reply.get_data(as_text=True)
+
+        exact=ask("Show me Noor Fatima's fee details today")
+        self.assertIn('<dt>Student</dt><dd>Noor Fatima</dd>',exact)
+        self.assertIn('<dt>Admission no.</dt><dd>QA-1</dd>',exact)
+        self.assertIn('PKR 1,000.25',exact)
+        self.assertIn('PKR 2,499.75',exact)  # Current balance on that billed month.
+        self.assertIn(str(self.today),exact)
+        self.assertIn('person_id=1',exact)
+        for forbidden in ('PKR 2,000.00','PKR 9,999.99','Zara Rashid','Fictional guardian A'):
+            self.assertNotIn(forbidden,exact)
+        source=unescape(re.search(r'class="details-link" href="([^"]+)"',exact)[1])
+        receipt_report,ctx=self.page(source)
+        self.assertTrue(ctx['rows'])
+        self.assertEqual({row[3] for row in ctx['rows']},{'Noor Fatima'})
+        self.assertEqual({row[6] for row in ctx['rows']},{'North'})
+        self.assertNotIn(b'OWNER-B',receipt_report.data)
+
+        by_id=ask('Fee record for admission number QA-1 this month')
+        self.assertIn('<dt>Student</dt><dd>Noor Fatima</dd>',by_id)
+        self.assertIn('PKR 1,000.25',by_id)
+        by_sid=ask('Student ID 1 fee detail today')
+        self.assertIn('PKR 1,000.25',by_sid)
+        urdu=ask('مجھے نُور فاطمہ کی جو ہے نا وہ فیس کی تفصیل دو')
+        self.assertIn('<dt>طالب علم</dt><dd>نور فاطمہ</dd>',urdu)
+        self.assertNotIn('1,000.25 روپے',urdu)
+        roman=ask('Mujhe Noor Fatima ki fee ki details batao')
+        self.assertIn('<dt>طالب علم</dt><dd>Noor Fatima</dd>',roman)
+        after_urdu=ask('مجھے فیس کا ریکارڈ نور فاطمہ کا دو')
+        self.assertIn('<dt>طالب علم</dt><dd>نور فاطمہ</dd>',after_urdu)
+        after_roman=ask('Fees ka record Noor Fatima ka batao')
+        self.assertIn('<dt>طالب علم</dt><dd>Noor Fatima</dd>',after_roman)
+        self.assertIn('PKR 1,000.25',ask('Fee record student Noor Fatima'))
+        self.assertIn('PKR 1,000.25',ask('Fee details for Noor Fatima in North campus',campus='South'))
+        self.assertIn('PKR 1,000.25',ask("Give me Noor Fatima’s payment history"))
+        self.assertIn('report-inline-preview',ask('Payment History'))
+        self.assertIn('Fictional guardian A',ask("Noor Fatima's fee details and father name"))
+        dated=ask('Fee detail for Noor Fatima yesterday')
+        self.assertIn('No fee receipts in this period.',dated)
+        self.assertNotIn('PKR 1,000.25',dated)
+
+        for q,campus in (
+            ('Give me Noora Fatima fee detail today','North'),
+            ('Give me Noor fee details today','North'),
+            ('Fee details for Zara Rashiid today','South'),
+            ('Zara Rashid ki fee ki tafseel batao','North'),
+            ('Fees for Noor Fatima today','South'),
+            ('Fee record for admission number QA-4','North'),
+            ("Show me Zoya Hamid's fee details; fee collected today",'North'),
+            ('مجھے نورہ فاطمہ کی فیس کی تفصیل دو','North'),
+            ('مجھے فیس کا ریکارڈ نورہ فاطمہ کا دو','North'),
+            ('Fees ka record Noora Fatima ka batao','North'),
+            ('Give me Noora Fatima’s payment history','North'),
+            ('जारा राशिद की जो है ना वो फीस की डिटेल दो','South'),
+        ):
+            with self.subTest(question=q,campus=campus):
+                result=ask(q,campus=campus)
+                self.assertIn('کوئی فیس ریکارڈ نہیں دکھایا گیا' if prefers_urdu(q) or speech_is_roman_urdu(q)
+                              else 'record was shown',result)
+                self.assertNotIn('<table>',result.split('id="report-answer"',1)[1])
+                self.assertNotIn('person_id=',result)
+                self.assertNotIn('1,000.25',result)
+                self.assertNotIn('2,000.00',result)
+
+        mismatch=ask("Noor Fatima's fee details for admission number QA-2")
+        self.assertIn('No unique student matched',mismatch)
+        self.assertNotIn('person_id=',mismatch)
+        other=ask("Fee history for Noor Fatima",client=self.login(1))
+        self.assertIn('No unique student matched',other)
+        self.assertNotIn('person_id=',other)
+        self.assertIn('PKR 1,000.25',ask('Fee collected today for class One'))
+
+        with self.tenant():
+            student=db.session.get(Student,2)
+            student.name,student.class_name='NOOR   FATIMA','Two'
+            db.session.commit()
+        repeated=ask("Fee records for Noor Fatima")
+        self.assertIn('No unique student matched',repeated)
+        self.assertNotIn('1,000.25',repeated)
+        self.assertNotIn('person_id=',repeated)
+        self.assertIn('PKR 1,000.25',ask('Fees for Noor Fatima class One'))
+        self.assertIn('PKR 1,000.25',ask('Fees for Noor Fatima session 2027'))
+        self.assertNotIn('PKR 1,000.25',ask('Fees for Noor Fatima class Unknown'))
+        self.assertNotIn('PKR 1,000.25',ask('Fees for Noor Fatima session 2022'))
+        with self.c.session_transaction() as session:
+            self.assertNotIn('owner_report_context',session)
+
+    def test_failed_named_fee_question_does_not_reuse_class_total_on_follow_up(self):
+        with self.tenant():
+            for ident,name in ((1,'Noor Fatima'),(2,'Noor Fatima'),(4,'Zara Rashid')):
+                db.session.get(Student,ident).name=name
+            db.session.commit()
+
+        def ask(question):
+            with self.c.session_transaction() as owner_session:
+                csrf=owner_session['record_csrf']
+            reply=self.c.post('/owner-app/reports/ask',data=dict(
+                _csrf=csrf,campus='North',question=question),follow_redirects=True)
+            self.assertEqual(reply.status_code,200)
+            self.assertEqual(reply.headers['Cache-Control'],'no-store')
+            return reply,reply.get_data(as_text=True).split('id="report-answer"',1)[1]
+
+        for name in ('Noora Fatima','Noor Fatima'):
+            with self.subTest(name=name):
+                seeded,total=ask('Fee collected today for class One')
+                self.assertEqual(seeded.request.args.get('report'),'fee-received')
+                self.assertIn('PKR 1,000.25',total)
+                with self.c.session_transaction() as owner_session:
+                    self.assertIn('owner_report_context',owner_session)
+
+                _,failure=ask(f"Give me {name}'s fee details today")
+                self.assertIn('No unique student matched',failure)
+                for query, message in (
+                    ('اور اس کی پچھلے مہینے کی ادائیگی؟','داخلہ نمبر'),
+                    ('اور اس کی فیس کل کتنی آئی؟','داخلہ نمبر'),
+                    ('And their fee payment yesterday?','admission number'),
+                ):
+                    reply,follow_up=ask(query)
+                    self.assertNotIn('report',reply.request.args)
+                    self.assertIn(message,follow_up)
+                    for forbidden in ('1,000.25','2,000.00','person_id=','Noor Fatima',
+                                      'Zara Rashid','<table','<iframe','data-report-source'):
+                        self.assertNotIn(forbidden,follow_up)
+                    with self.c.session_transaction() as owner_session:
+                        self.assertNotIn('owner_report_context',owner_session)
+
+                _,recovery=ask('Fee details for Zara Rashid in South campus today')
+                self.assertIn('<dt>Student</dt><dd>Zara Rashid</dd>',recovery)
+                self.assertIn('PKR 2,000.00',recovery)
+                self.assertIn('person_id=4',recovery)
+                self.assertNotIn('1,000.25',recovery)
+                self.assertNotIn('Noor Fatima',recovery)
+
     def test_report_catalogue_choices_use_real_scoped_inline_reports(self):
         from owner_report_questions import REPORT_LINKS, detailed_report_url, preview_url
         from urllib.parse import parse_qs, urlsplit

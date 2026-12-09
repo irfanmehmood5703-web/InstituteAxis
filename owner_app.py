@@ -307,6 +307,7 @@ def configure_owner_app(app,db,Student,Employee):
         from owner_report_data import answer as data_answer
         from owner_report_periods import source_period, valid_report_period
         from owner_assistant import compound, clauses, guide_card, built_in_guides, semantic_dataset, library_actions, time_comparison
+        from owner_student_fees import answer_student_fees, person_fee_question
 
         def existing_answer(key, summary, period, urdu, class_name=''):
             target = SUMMARIES[key][2] if summary else key
@@ -403,8 +404,18 @@ def configure_owner_app(app,db,Student,Employee):
             question = (request.form.get('example') or request.form.get('question', '')).strip()
             if not 1 <= len(question) <= 240:
                 abort(422, 'Enter a report question of up to 240 characters.')
-            key, summary, period = report_selection(question, today)
             urdu = prefers_urdu(question) or speech_is_roman_urdu(question)
+            # Typed questions and dictated text use the same POST. Intercept
+            # attempts to name an individual before generic report selection
+            # can discard the name and show someone else's financial details.
+            subject = person_fee_question(question,g.owner_campuses,clarify_reference=previous is None)
+            if subject is not None:
+                session.pop(context_key, None)
+                answer = answer_student_fees(app, db, Student, subject, question, urdu, g.owner_campus,
+                                             g.owner_campuses, report_classes, today, (g.owner_start, g.owner_end))
+                return render('ask-reports',question=question,answer=answer,examples=QUICK_QUESTIONS,
+                              guide_examples=GUIDE_QUESTIONS,has_report_context=False)
+            key, summary, period = report_selection(question, today)
             # Keep English labels for mixed-language attendance measure words.
             if not prefers_urdu(question) and has(words(question), ('present', 'absent', 'late')):
                 urdu = False
