@@ -1,19 +1,26 @@
+{% set values = form_values|default({}) %}
+{% set labels = values.get('labels', []) %}
+{% set amounts = values.get('amounts', []) %}
 <div class="fields-grid">
-  <label>{{'Notice title' if general else 'Voucher title'}}<input name="title" maxlength="120" required placeholder="e.g. School trip"></label>
-  <label>Challan month<input name="month" type="month" value="{{month}}" min="{{month}}" required></label>
-  <label>{{'Payment deadline on the notice' if general else 'Payment deadline on the voucher'}}<input name="due" type="date" value="{{due}}" min="{{due}}" required></label>
+  <label>{{'Notice title' if general else 'Voucher title'}}<input name="title" maxlength="120" required placeholder="e.g. School trip" value="{{values.get('title', '')}}" dir="auto"></label>
+  {% if not locked %}
+  <label>Challan month<input name="month" type="month" value="{{values.get('month', month)}}" {% if month_min|default(month) %}min="{{month_min|default(month)}}"{% endif %} required></label>
+  <label>{{'Payment deadline on the notice' if general else 'Payment deadline on the voucher'}}<input name="due" type="date" value="{{values.get('due', due)}}" {% if due_min|default(due) %}min="{{due_min|default(due)}}"{% endif %} required></label>
+  {% endif %}
 </div>
-<label>Instructions for parents<textarea name="message" maxlength="1200" rows="3" placeholder="e.g. Please pay at the school office." dir="auto"></textarea></label>
+<label>Instructions for parents<textarea name="message" maxlength="1200" rows="3" placeholder="e.g. Please pay at the school office." dir="auto">{{values.get('message', '')}}</textarea></label>
+{% if not locked %}
 <div class="special-head-row">
-  <label>Fee head<input name="head" maxlength="120" required placeholder="e.g. Trip fee" dir="auto"></label>
-  <label>Amount per student (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal" placeholder="1000" required></label>
+  <label>Fee head<input name="head" maxlength="120" required placeholder="e.g. Trip fee" value="{{labels[0]|default('')}}" dir="auto"></label>
+  <label>Amount per student (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal" placeholder="1000" value="{{amounts[0]|default('')}}" required></label>
 </div>
-<details>
+<details{% if labels[1:]|select|list or amounts[1:]|select|list %} open{% endif %}>
   <summary>Add more fee heads</summary>
   {% for i in range(2,head_limit+1) %}
   <div class="special-head-row">
-    <label>Fee head {{i}}<input name="head" maxlength="120" dir="auto"></label>
-    <label>Amount {{i}} (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal"></label>
+    <label>Fee head {{i}}<input name="head" maxlength="120" value="{{labels[i-1]|default('')}}" dir="auto"></label>
+    <label>Amount {{i}} (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal" value="{{amounts[i-1]|default('')}}"></label>
   </div>
   {% endfor %}
 </details>
+{% endif %}

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% set general = true %}
+{% block page_styles %}<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">{% endblock %}
+{% block content %}
+<p><a href="{{url_for('special_fees.detail',cid=campaign.id)}}">← Back to notice</a></p>
+<header class="page-heading"><div>
+  <p class="eyebrow">Special Fee Vouchers / General Payment Notice</p>
+  <h1>{{title}}</h1>
+  <p class="muted">Save your changes, then open the print preview to print the updated notice.</p>
+</div></header>
+<form class="form-card special-fee-form" method="post" action="{{url_for('special_fees.edit_notice',cid=campaign.id)}}">
+  {{m.csrf()}}
+  <input type="hidden" name="version" value="{{version}}">
+  {% if error %}<p class="flash error" role="alert">{{error}}</p>{% endif %}
+  {% if locked %}
+  <p class="muted">Fees have already been assigned. Only the title and instructions can change; the fee heads, amounts and dates are locked.</p>
+  {% endif %}
+  {% include 'special_fee_fields.html' %}
+  <p class="muted">Saving here does not change any challans or payments and does not send a message.</p>
+  <div class="form-actions">
+    <button type="submit">Save changes</button>
+    <a href="{{url_for('special_fees.detail',cid=campaign.id)}}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

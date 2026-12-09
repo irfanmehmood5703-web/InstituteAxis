@@ -35,8 +35,13 @@
   <ul class="special-saved-notices">
   {% for notice in notices %}
     <li>
-      <a href="{{url_for('special_fees.detail',cid=notice.campaign_id)}}" dir="auto">{{notice.campaign.title}}</a>
-      <span>{{notice.campus or 'School notice'}} · {{notice.campaign.month}} · Due {{notice.campaign.due}}</span>
+      <div>
+        <a href="{{url_for('special_fees.detail',cid=notice.campaign_id)}}" dir="auto">{{notice.campaign.title}}</a>
+        <span>{{notice.campus or 'School notice'}} · {{notice.campaign.month}} · Due {{notice.campaign.due}}</span>
+      </div>
+      {% if not staff or notice.campus in edit_campuses %}
+        <a href="{{url_for('special_fees.edit_notice',cid=notice.campaign_id)}}" aria-label="Edit {{notice.campaign.title}}">Edit</a>
+      {% endif %}
     </li>
   {% else %}
     <li class="muted">No general notices saved yet.</li>

@@ -213,31 +213,34 @@ def configure_special_fees(app, db, Student):
             raise ValueError('Choose active students from the permitted campus.')
         return {s.id: s for s in students}
 
-    def validate_create(*, general=False, bound_campus=''):
+    def notice_text(*, general=False):
         form = request.form
-        token = form.get('token', '')
-        if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
-            raise ValueError('Reload the form before saving another voucher.')
         title = text_field(form.get('title', ''), 120, 'title')
         message = text_field(form.get('message', ''), 1200, 'notice', multiline=True)
+        if not title:
+            raise ValueError('Enter a notice title.' if general else 'Enter a voucher title.')
         if general and len(message.splitlines()) > 12:
             raise ValueError('Use no more than 12 lines for the printable notice.')
+        return dict(title=title, message=message)
+
+    def notice_billing(*, previous=None):
+        form = request.form
+        today = school_today()
         try:
             month = form.get('month', '')
             if not re.fullmatch(r'[0-9]{4}-[0-9]{2}', month):
                 raise ValueError()
-            current_month = school_today().strftime('%Y-%m')
-            if not current_month <= month <= str(school_today().year + 2) + '-12':
+            if not (previous and month == previous.month) and not today.strftime('%Y-%m') <= month <= f'{today.year + 2}-12':
                 raise ValueError()
             date.fromisoformat(month + '-01')
             due = date.fromisoformat(form.get('due', ''))
-            if due < school_today():
+            if due < today and not (previous and due == previous.due):
                 raise ValueError()
         except ValueError:
             raise ValueError('Select a current or future challan month and a valid due date.') from None
         labels, amounts = form.getlist('head'), form.getlist('amount')
-        if not title or len(labels) != len(amounts) or not 1 <= len(labels) <= MAX_HEADS:
-            raise ValueError(f'Enter a voucher title and up to {MAX_HEADS} fee heads.')
+        if len(labels) != len(amounts) or not 1 <= len(labels) <= MAX_HEADS:
+            raise ValueError(f'Enter up to {MAX_HEADS} fee heads.')
         heads = []
         for label, raw in zip(labels, amounts):
             if not label.strip() and not raw.strip():
@@ -253,11 +256,17 @@ def configure_special_fees(app, db, Student):
             raise ValueError('Enter at least one fee head without duplicate names.')
         if sum(x['amount'] for x in heads) > MAX_INTEGER_PAISA:
             raise ValueError('The voucher exceeds the supported challan amount.')
+        return dict(month=month, due=due, heads=heads)
+
+    def validate_create(*, general=False, bound_campus=''):
+        form = request.form
+        token = form.get('token', '')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+            raise ValueError('Reload the form before saving another voucher.')
         selected = [] if general else ids('student_ids')
         parent_notice = not general and form.get('parent_notice') == 'yes'
         append_existing = not general and form.get('append_existing') == 'yes'
-        data = dict(title=title, message=message, month=month, due=due,
-                    parent_notice=parent_notice, heads=heads)
+        data = dict(**notice_text(general=general), **notice_billing(), parent_notice=parent_notice)
         payload = [data, sorted(selected), append_existing]
         if general:
             payload.extend(['general-notice', bound_campus])
@@ -280,7 +289,8 @@ def configure_special_fees(app, db, Student):
         staff = getattr(g, 'staff_principal', None) is not None
         create_campuses = access.campuses('fees.view', 'fees.create')
         return render_template('special_fee_notice_index.html', title='Special Fee Vouchers', notices=campaigns,
-                               staff=staff, create_campuses=create_campuses, token=secrets.token_urlsafe(32),
+                               staff=staff, create_campuses=create_campuses, edit_campuses=access.campuses('fees.view', 'fees.update'),
+                               token=secrets.token_urlsafe(32),
                                month=today.strftime('%Y-%m'), due=today.isoformat(), head_limit=MAX_HEADS)
 
     @bp.get('')
@@ -326,6 +336,80 @@ def configure_special_fees(app, db, Student):
         db.session.commit()
         flash('General notice saved. No student was charged and nothing was sent.', 'success')
         return redirect(url_for('special_fees.detail', cid=campaign.id), code=303)
+
+    def notice_content(campaign):
+        return dict(title=campaign.title, message=campaign.message, month=campaign.month,
+                    due=campaign.due, heads=campaign.heads)
+
+    def notice_has_charges(notice):
+        # Financial fields stay locked after the first assignment, even if the
+        # pupil moves campuses or the charge is queued or cancelled. The
+        # tenant-bound query returns only a boolean for an editable notice.
+        charge = SpecialFeeCharge.__table__
+        stmt = charge.select().with_only_columns(charge.c.id).where(
+            charge.c.campaign_id == notice.campaign_id).limit(1)
+        conn = db.session.connection(bind_arguments={'mapper': SpecialFeeCharge.__mapper__})
+        return conn.execute(stmt).scalar() is not None
+
+    @bp.route('/<int:cid>/edit', methods=['GET', 'POST'])
+    def edit_notice(cid):
+        notice = visible_notices('fees.update').filter_by(campaign_id=cid).first_or_404()
+        campaign = notice.campaign
+        locked = notice_has_charges(notice)
+        before = notice_content(campaign)
+        version = digest([cid, before, locked])
+        today = school_today()
+        current_month = today.strftime('%Y-%m')
+
+        def show(error=None, *, draft=False, status=200):
+            form = request.form
+            values = dict(title=campaign.title, message=campaign.message,
+                          month=campaign.month, due=campaign.due.isoformat(),
+                          labels=[head['label'] for head in campaign.heads],
+                          amounts=[str(head['amount'] // 100) + f".{head['amount'] % 100:02d}"
+                                   for head in campaign.heads])
+            if draft:
+                values.update(title=form.get('title', ''), message=form.get('message', ''))
+                if not locked:
+                    values.update(month=form.get('month', ''), due=form.get('due', ''),
+                                  labels=form.getlist('head')[:MAX_HEADS], amounts=form.getlist('amount')[:MAX_HEADS])
+            page = render_template('special_fee_notice_edit.html', title='Edit general notice', notice=notice,
+                                   campaign=campaign, locked=locked, version=version, error=error, form_values=values,
+                                   head_limit=MAX_HEADS, month_min=current_month if campaign.month >= current_month else '',
+                                   due_min=today.isoformat() if campaign.due >= today else '')
+            if error:
+                db.session.rollback()
+            return page, status, {'Cache-Control': 'no-store'}
+
+        if request.method == 'GET':
+            return show()
+        if request.form.get('version') != version:
+            return show('This notice changed. The latest saved version is shown below. Review it before editing again.', status=409)
+        if locked and any(key in request.form for key in ('head', 'amount', 'month', 'due')):
+            return show('This notice is already linked to student charges. You can change only the title and instructions.', status=409)
+        try:
+            changes = notice_text(general=True)
+            if not locked:
+                changes.update(notice_billing(previous=campaign))
+        except ValueError as exc:
+            return show(str(exc), draft=True, status=422)
+
+        changed = [key for key, value in changes.items() if before[key] != value]
+        if changed:
+            for key in changed:
+                setattr(campaign, key, changes[key])
+            # Keep the creation fingerprint intact for idempotent creation
+            # retries. Apply previews are instead tied to the latest content.
+            db.session.add(Audit(action='Edit general payment notice', data=dict(
+                campaign_id=cid, campus=notice.campus, fields=changed,
+                previous_month=before['month'], month=campaign.month,
+                previous_amount=sum(head['amount'] for head in before['heads']), amount=amount(campaign))))
+            db.session.commit()
+            flash('General notice updated. No challans, payments or messages were changed.', 'success')
+        else:
+            db.session.rollback()
+            flash('No changes to save.', 'info')
+        return redirect(url_for('special_fees.detail', cid=cid), code=303)
 
     @bp.post('')
     def create():
@@ -443,7 +527,7 @@ def configure_special_fees(app, db, Student):
             raise ValueError('This scope includes a frozen challan or more than one challan for a student. Review the original challans before applying; nothing was changed.')
         if any(bill.total + amount(campaign) > MAX_INTEGER_PAISA for bill in bills):
             raise ValueError('A challan would exceed the supported amount. Nothing was changed.')
-        signed_state = digest([campaign.id, campaign.fingerprint, scope, roster, assigned,
+        signed_state = digest([campaign.id, campaign.fingerprint, notice_content(campaign), scope, roster, assigned,
                                sorted((bill.id, bill.version, bill.student_id, bill.total) for bill in bills)])
         return dict(state=signed_state, roster=roster, missing=missing, existing=existing, bills=bills,
                     count=len(rows), add_count=len(missing), linked=len(bills),
@@ -504,6 +588,7 @@ def configure_special_fees(app, db, Student):
                                campaign=campaign, campuses=campuses, classes=classes,
                                school_scope=not staff and not notice.campus, review=review, scope=scope,
                                approval=approval, max_apply=APPLY_LIMIT,
+                               can_edit=not staff or notice.campus in access.campuses('fees.view', 'fees.update'),
                                can_print=not staff or access.has('fees.print', notice.campus),
                                can_apply=campaign.month >= school_today().strftime('%Y-%m') and campaign.due >= school_today(),
                                total=amount(campaign), exact_cash=exact_cash)

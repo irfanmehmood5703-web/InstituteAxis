@@ -7,7 +7,9 @@
   <p class="eyebrow">InstituteAxis / School operations</p>
   <h1 dir="auto">{{campaign.title}}</h1>
   <p class="muted">General payment notice · Challan month {{campaign.month}} · Payment deadline {{campaign.due}}</p>
-</div></header>
+</div>
+{% if can_edit %}<div><a class="button secondary" href="{{url_for('special_fees.edit_notice',cid=campaign.id)}}">Edit notice</a></div>{% endif %}
+</header>
 <section class="form-card special-notice-card">
   <p class="special-kicker">Notice details{% if notice.campus %} · {{notice.campus}}{% endif %}</p>
   {% if campaign.message %}<p class="special-message" dir="auto">{{campaign.message}}</p>{% endif %}

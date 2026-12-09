@@ -405,6 +405,7 @@ def configure_staff_access(app,db,Student,Employee):
         if ep.startswith('special_fees.'):
             return {'special_fees.index':'fees.view', 'special_fees.detail':'fees.view',
                     'special_fees.create':'fees.create', 'special_fees.issue':'fees.update',
+                    'special_fees.edit_notice':'fees.update',
                     'special_fees.cancel':'fees.adjust', 'special_fees.print_batch':'fees.print'}.get(ep)
         if ep.startswith('challan_amounts.'):
             return 'fees.adjust' if request.method=='POST' else 'fees.export' if request.args.get('export') else 'fees.view'

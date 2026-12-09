@@ -1,4 +1,5 @@
 """Anonymous school notices and deliberately confirmed special-fee charges."""
+from datetime import timedelta
 import html
 import re
 from unittest import TestCase, mock
@@ -12,6 +13,9 @@ PATH = fixture.PATH
 
 def approval(page):
     return html.unescape(re.search(rb'name="approval" value="([^"]+)"', page.data)[1].decode())
+
+def edit_version(page):
+    return re.search(rb'name="version" value="([0-9a-f]{64})"', page.data)[1].decode()
 
 
 class GeneralNoticeTests(TestCase):
@@ -231,6 +235,91 @@ class GeneralNoticeTests(TestCase):
                                               confirm='yes', **target), c=new_session).status_code, 409)
         self.assertEqual(self.count('charge'), 0)
 
+    def test_edit_draft_in_place_updates_print_and_requires_a_fresh_charge_preview(self):
+        location, original = self.save(title='Sports Day', head=['Activity fee', 'Booklet'],
+                                       amount=['1000.00', '25.75'])
+        edit = location + '/edit'
+        self.assertIn(edit.encode(), self.c.get(PATH+'?mode=notice').data)
+        self.assertIn(b'Edit notice', self.c.get(location).data)
+        editor = self.c.get(edit)
+        self.assertEqual(editor.headers['Cache-Control'], 'no-store')
+        for old in (b'value="Sports Day"', b'value="25.75"', b'<details open>', b'Pay at the office.'):
+            self.assertIn(old, editor.data)
+        target = self.scope(location)
+        preview = self.preview(target)
+        tomorrow = (school_today() + timedelta(days=1)).isoformat()
+        data = dict(version=edit_version(editor), title='School Day <2027>', message='نئی ہدایات',
+                    month=original['month'], due=tomorrow, head=['School Day fee', 'Booklet'], amount=['1200', '25.75'])
+        missing_csrf = self.c.post(edit,data=data)
+        self.assertEqual(missing_csrf.status_code, 400)
+        invalid = self.post(edit,data | {'amount':['0','25.75']})
+        self.assertEqual(invalid.status_code,422)
+        self.assertIn(b'School Day &lt;2027&gt;', invalid.data)
+        self.assertIn(b'Sports Day', self.c.get(location).data)
+        saved = self.post(edit,data)
+        self.assertEqual((saved.status_code,saved.location),(303,location))
+        stale = self.post(edit,data | {'title':'Overwritten by stale edit'})
+        self.assertEqual(stale.status_code,409)
+        self.assertIn(b'School Day &lt;2027&gt;', stale.data)
+        self.assertEqual(self.post(PATH, original).location, location)
+        self.assertEqual((self.count('campaign'),self.count('notice'),self.count('charge')),(1,1,0))
+        self.assertEqual(self.apply(target,approval(preview),confirm='yes').status_code,409)
+        self.assertFalse(self.bill_stats())
+        printed = self.post(location+'/print',dict(mode='notice',copies='2'))
+        for result in (b'School Day &lt;2027&gt;',b'1,225.75',tomorrow.encode(),'نئی ہدایات'.encode()):
+            self.assertIn(result,printed.data)
+        fresh = self.preview(target)
+        self.assertIn(b'PKR 2,451.50',fresh.data)
+        self.assertEqual(self.apply(target,approval(fresh),confirm='yes').status_code,303)
+
+    def test_assigned_notice_edit_preserves_issued_paid_and_queued_fees(self):
+        for sid in (1,2):
+            self.plan(sid)
+        self.assertEqual(self.generate('1').status_code,302)
+        location,_ = self.save()
+        edit = location + '/edit'
+        old_edit = edit_version(self.c.get(edit))
+        target = self.scope(location)
+        self.assertEqual(self.apply(target,approval(self.preview(target)),confirm='yes').status_code,303)
+        self.assertEqual(self.post(edit, dict(version=old_edit,title='Stale edit')).status_code,409)
+        bill_id = self.bill_stats(1)[0][0]
+        charge = self.charge(int(target['notice_id']))
+        payment_page = self.c.get(f'/workspace/pay?bill_id={bill_id}&student_id=1&special_fee={charge}')
+        self.assertEqual(fixture.SpecialFeeTests.collect(
+            self,payment_page,bill_id,charge,amount='500',idx=1).status_code,302)
+        before = self.bill_stats(1)
+        self.assertEqual(before[0][1:4],(50000,420000,370000))
+        editor = self.c.get(edit)
+        for name in (b'month',b'due',b'head',b'amount'):
+            self.assertNotIn(b'name="'+name+b'"',editor.data)
+        text = dict(version=edit_version(editor),title='Updated diary notice',message='Use the main office.')
+        self.assertEqual(self.post(edit,text | {'head':['Changed fee'],'amount':['5']}).status_code,409)
+        self.assertEqual(self.post(edit,text).status_code,303)
+        self.assertEqual(self.bill_stats(1),before)
+        self.assertEqual(self.tenant(lambda:self.ops['receipt'].query.count()),1)
+        self.assertEqual(self.count('charge'),2)
+        self.assertEqual(self.generate('2').status_code,302)
+        self.assertEqual(self.bill_stats(2)[0][1:4],(0,420000,420000))
+        self.assertIn(b'Updated diary notice',self.post(location+'/print',dict(mode='notice')).data)
+        parent = self.parent().get('/parents/PARENT-TEST/app/notifications?sid=1')
+        self.assertNotIn(b'Updated diary notice',parent.data)
+
+    def test_old_notice_can_still_be_corrected_and_individual_voucher_cannot_use_this_editor(self):
+        location,original = self.save()
+        edit = location + '/edit'
+        with mock.patch('special_fees.school_today',return_value=school_today()+timedelta(days=60)):
+            data = original | dict(version=edit_version(self.c.get(edit)),title='Updated old notice')
+            self.assertEqual(self.post(edit,data).status_code,303)
+            self.assertIn(b'Updated old notice',self.c.get(location).data)
+            self.assertEqual(self.preview(self.scope(location)).status_code,422)
+        voucher = self.post(PATH,self.form()).location
+        self.assertEqual(self.c.get(voucher+'/edit').status_code,404)
+        self.assertEqual(self.post(voucher+'/edit',data).status_code,404)
+        self.H['provision']('OTHER-EDITOR','Other fictional school','owner@example.invalid',self.password)
+        other = self.owner('OTHER-EDITOR')
+        self.assertEqual(other.get(edit).status_code,404)
+        self.assertEqual(self.post(edit,data,c=other).status_code,404)
+
 
 class StaffGeneralNoticeTests(TestCase):
     setUp = fixture.SpecialFeeStaffTests.setUp
@@ -291,3 +380,34 @@ class StaffGeneralNoticeTests(TestCase):
         self.assertEqual(self.count('charge'),1)
         self.assertEqual(self.tenant(lambda: self.ops['bill'].query.filter_by(student_id=1).one().total),110000)
         self.assertEqual(self.tenant(lambda: self.ops['bill'].query.filter_by(student_id=2).one().total),10000)
+
+    def test_edit_requires_update_on_same_campus_and_handles_a_transferred_pupil(self):
+        self.login('owner@example.invalid')
+        school,_ = self.save(title='Whole institute notice')
+        a,data = self.save(notice_campus='Campus A')
+        b,_ = self.save(notice_campus='Campus B')
+        self.grants(view=['Campus A','Campus B'],create=['Campus A','Campus B'])
+        self.login()
+        self.assertNotIn(b'Edit notice',self.c.get(a).data)
+        self.assertEqual(self.c.get(a+'/edit').status_code,403)
+        self.grants(view=['Campus A','Campus B'],update=['Campus A'])
+        self.login()
+        self.assertEqual(self.c.get(school+'/edit').status_code,404)
+        self.assertEqual(self.c.get(b+'/edit').status_code,404)
+        version = edit_version(self.c.get(a+'/edit'))
+        revised = data | dict(version=version,title='Campus A revised')
+        self.assertEqual(self.post(b+'/edit',revised).status_code,404)
+        self.assertEqual(self.post(a+'/edit',revised).status_code,303)
+        self.login('owner@example.invalid')
+        scope = self.scope(a,'campus','Campus A')
+        self.assertEqual(self.apply(scope,approval(self.preview(scope)),confirm='yes').status_code,303)
+        def move_student():
+            details = app.extensions['record_models']['student'].query.filter_by(student_id=1).one()
+            details.data = {**details.data,'campus':'Campus B'}
+        self.tenant(move_student)
+        self.login()
+        editor = self.c.get(a+'/edit')
+        self.assertIn(b'Fees have already been assigned.',editor.data)
+        self.assertNotIn(b'name="amount"',editor.data)
+        self.assertEqual(self.post(a+'/edit',dict(version=edit_version(editor),
+                                                   title='Updated instructions',message='Office')).status_code,303)
