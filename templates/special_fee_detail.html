@@ -2,7 +2,7 @@
 {% import 'ops_macros.html' as m with context %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">{% endblock %}
 {% block content %}
-<p><a href="{{url_for('special_fees.index')}}">← Special Fee Vouchers</a></p>
+<p>{% if general_notice %}<a href="{{url_for('special_fees.detail',cid=campaign.id)}}">← General Payment Notice</a>{% else %}<a href="{{url_for('special_fees.index')}}">← Special Fee Vouchers</a>{% endif %}</p>
 {{m.heading(campaign.title,'Voucher #'~campaign.id~' · Challan month '~campaign.month~' · Payment deadline '~campaign.due)}}
 <section class="form-card">
 {% if campaign.message %}<p class="special-message" dir="auto">{{campaign.message}}</p>{% endif %}

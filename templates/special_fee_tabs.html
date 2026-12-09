@@ -1,0 +1,6 @@
+<nav class="tab-strip special-mode-tabs" aria-label="Special fee voucher options">
+  <a href="{{url_for('special_fees.index')}}" {% if not general %}aria-current="page"{% endif %}>Individual vouchers</a>
+  <a href="{{url_for('special_fees.index',mode='notice')}}" {% if general %}aria-current="page"{% endif %}>General Payment Notice</a>
+  <a href="{{url_for('student_plans.generate')}}">Generate challans</a>
+  <a href="{{url_for('ops.fees',mode='payments')}}">Fee payments</a>
+</nav>

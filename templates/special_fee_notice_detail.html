@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% block page_styles %}<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">{% endblock %}
+{% block content %}
+<p><a href="{{url_for('special_fees.index',mode='notice')}}">← General Payment Notice</a></p>
+<header class="page-heading"><div>
+  <p class="eyebrow">InstituteAxis / School operations</p>
+  <h1 dir="auto">{{campaign.title}}</h1>
+  <p class="muted">General payment notice · Challan month {{campaign.month}} · Payment deadline {{campaign.due}}</p>
+</div></header>
+<section class="form-card special-notice-card">
+  <p class="special-kicker">Notice details{% if notice.campus %} · {{notice.campus}}{% endif %}</p>
+  {% if campaign.message %}<p class="special-message" dir="auto">{{campaign.message}}</p>{% endif %}
+  <dl class="special-notice-heads">
+    {% for head in campaign.heads %}<div><dt dir="auto">{{head.label}}</dt><dd>PKR {{exact_cash(head.amount)}}</dd></div>{% endfor %}
+    <div class="special-notice-total"><dt>Total per student</dt><dd>PKR {{exact_cash(total)}}</dd></div>
+  </dl>
+</section>
+<section class="form-card">
+  <h2>1. Print nameless copies</h2>
+  <p class="muted">Print one or two slips, or a batch for the school. Printing does not charge any students.</p>
+  {% if can_print %}
+  <form class="special-print-tools special-notice-tools" method="post" action="{{url_for('special_fees.print_batch',cid=campaign.id)}}">
+    {{m.csrf()}}
+    <input type="hidden" name="mode" value="notice">
+    <label>Copies (1–{{max_copies}})<input name="copies" type="number" min="1" max="{{max_copies}}" value="1" inputmode="numeric" required></label>
+    <label>Paper layout<select name="layout"><option value="diary">Compact diary slips</option><option value="full">One notice on each page</option></select></label>
+    <button type="submit">Open print preview</button>
+  </form>
+  {% else %}<p class="muted">Fee printing permission is required.</p>{% endif %}
+</section>
+<section class="form-card" id="apply-notice">
+  <h2>2. Add this fee to challans <small class="special-optional">Optional</small></h2>
+  <p class="muted">Choose a group of active students without ticking names. Existing challans are updated after you confirm; otherwise the charge waits for normal challan generation. No payment is recorded and no message is sent.</p>
+  {% if review %}
+    <section class="special-review" aria-labelledby="special-review-title">
+      <p class="special-kicker">Review before charging</p>
+      <h3 id="special-review-title">
+        {% if scope[0]=='school' %}Whole school{% elif scope[0]=='campus' %}{{scope[1]}} · All classes{% else %}{{scope[1]}} · {{scope[2]}}{% endif %}
+      </h3>
+      <dl class="special-notice-heads">
+        <div><dt>Active students in this scope</dt><dd>{{review.count}}</dd></div>
+        <div><dt>Already assigned (including cancelled)</dt><dd>{{review.already}}</dd></div>
+        {% if review.cancelled %}<div><dt>Cancelled and left unchanged</dt><dd>{{review.cancelled}}</dd></div>{% endif %}
+        <div><dt>Existing challans to update</dt><dd>{{review.linked}}</dd></div>
+        <div><dt>Charges to add on generation</dt><dd>{{review.queued}}</dd></div>
+        <div class="special-notice-total"><dt>New charges</dt><dd>{{review.add_count}}</dd></div>
+        <div><dt>New charges total, not received</dt><dd>PKR {{exact_cash(total * review.add_count)}}</dd></div>
+      </dl>
+      {% if review.add_count %}
+      <form class="special-confirm" method="post" action="{{url_for('special_fees.create')}}">
+        {{m.csrf()}}
+        <input type="hidden" name="action" value="apply_notice">
+        <input type="hidden" name="notice_id" value="{{campaign.id}}">
+        <input type="hidden" name="approval" value="{{approval}}">
+        <input type="hidden" name="target_scope" value="{{scope[0]}}">
+        <input type="hidden" name="target_campus" value="{{scope[1]}}">
+        <input type="hidden" name="target_class" value="{{scope[2]}}">
+        <label class="check"><input type="checkbox" name="confirm" value="yes" required> I confirm adding PKR {{exact_cash(total)}} per student to these {{review.add_count}} students for {{campaign.month}}.</label>
+        <div class="form-actions"><button type="submit">Add to challans for {{review.add_count}} students</button></div>
+      </form>
+      {% else %}
+      <p class="muted">No new active students to charge in this scope. Nothing has been changed.</p>
+      {% endif %}
+      <p><a href="{{url_for('special_fees.detail',cid=campaign.id)}}#apply-notice">Choose a different scope</a></p>
+    </section>
+  {% elif not can_apply %}
+    <p class="muted">This notice’s month or deadline has passed. You can still print it, but save a new notice to add fees.</p>
+  {% elif school_scope or campuses %}
+    <form class="special-apply-tools" method="post" action="{{url_for('special_fees.create',_anchor='apply-notice')}}" id="special-choose-scope">
+      {{m.csrf()}}
+      <input type="hidden" name="action" value="preview_notice_apply">
+      <input type="hidden" name="notice_id" value="{{campaign.id}}">
+      <div class="fields-grid">
+        <label>Charge scope
+          <select name="target_scope" required>
+            <option value="">Choose a scope</option>
+            {% if school_scope %}<option value="school">Whole school (every campus)</option>{% endif %}
+            {% if campuses %}<option value="campus">One campus (all classes)</option>{% endif %}
+            {% if campuses and classes %}<option value="class">One class within a campus</option>{% endif %}
+          </select>
+        </label>
+        {% if campuses %}<label data-scope-field="campus">Campus
+          <select name="target_campus"><option value="">Choose a campus</option>{% for campus in campuses %}<option value="{{campus}}">{{campus}}</option>{% endfor %}</select>
+        </label>{% endif %}
+        {% if classes %}<label data-scope-field="class">Class
+          <select name="target_class"><option value="">Choose a class</option>{% for cls in classes %}<option value="{{cls}}">{{cls}}</option>{% endfor %}</select>
+        </label>{% endif %}
+      </div>
+      <div class="form-actions"><button type="submit">Preview student count</button></div>
+      <p class="muted">For more than {{max_apply}} active students, apply by campus or class. Reapplying the same notice never adds a second charge for the same student.</p>
+    </form>
+  {% else %}
+    <p class="muted">Fee creation permission is required to add charges.</p>
+  {% endif %}
+  <p><a href="{{url_for('special_fees.detail',cid=campaign.id,view='students')}}">View student charges and receipts</a></p>
+</section>
+{% if not review %}
+<script>
+(() => {
+  const form = document.getElementById('special-choose-scope');
+  if (!form) return;
+  const scope = form.elements.target_scope;
+  function sync() {
+    for (const field of form.querySelectorAll('[data-scope-field]')) {
+      const active = scope.value === 'class' || (scope.value === 'campus' && field.dataset.scopeField === 'campus');
+      const select = field.querySelector('select');
+      field.hidden = !active;
+      select.disabled = !active;
+      select.required = active;
+      if (active && select.options.length === 2) select.selectedIndex = 1;
+    }
+  }
+  scope.addEventListener('change', sync);
+  sync();
+})();
+</script>
+{% endif %}
+{% endblock %}

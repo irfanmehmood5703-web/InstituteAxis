@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title><link rel="stylesheet" href="{{asset_url('special-fees.css')}}"></head>
+<body class="special-print-body">
+<nav class="special-print-toolbar">
+  <a href="{{back}}">← Back</a>
+  <button type="button" onclick="window.print()">Print / Save PDF</button>
+  <span>{{copies}} {{'copy' if copies==1 else 'copies'}}</span>
+</nav>
+<main aria-label="Printable general notices">
+{% for i in range(copies) %}
+<article class="special-print-sheet special-diary-slip{{' special-full-page' if full_page else ''}}">
+  <header class="special-slip-header">
+    <p class="special-print-school" dir="auto">{{school_profile.get('name') or (school_identity.name if school_identity else 'School')}}</p>
+    {% if notice.campus %}<p class="special-slip-campus" dir="auto">{{notice.campus}}</p>{% endif %}
+    <p class="special-kicker">Payment notice</p>
+    <h1 dir="auto">{{campaign.title}}</h1>
+  </header>
+  <div class="special-slip-deadline"><strong>Payment deadline</strong> <time datetime="{{campaign.due}}">{{campaign.due.strftime('%d %b %Y')}}</time></div>
+  {% if campaign.message %}<p class="special-message" dir="auto">{{campaign.message}}</p>{% endif %}
+  <table>
+    <thead><tr><th scope="col">Fee head</th><th scope="col">Amount (PKR)</th></tr></thead>
+    <tbody>{% for head in campaign.heads %}<tr><td dir="auto">{{head.label}}</td><td>{{exact_cash(head.amount)}}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th scope="row">Total per student</th><td>{{exact_cash(total)}}</td></tr></tfoot>
+  </table>
+  <p class="special-print-caption">Payment notice only. This is not a receipt.</p>
+</article>
+{% endfor %}
+</main>
+</body>
+</html>

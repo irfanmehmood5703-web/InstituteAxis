@@ -7,7 +7,7 @@
 {% endblock %}
 {% block content %}
 {{m.heading(title,'Prepare a one-off payment notice, add it to a challan, and print a receipt after collection.')}}
-<nav class="tab-strip"><a href="{{url_for('ops.fees',mode='payments')}}">Fee payments</a><a href="{{url_for('student_plans.generate')}}">Generate challans</a></nav>
+{% include 'special_fee_tabs.html' %}
 <section class="form-card">
 <h2>1. Find the students</h2>
 <form method="get" class="admission-filter-bar">
@@ -21,25 +21,7 @@
 <form class="form-card special-fee-form" method="post">
 {{m.csrf()}}<input type="hidden" name="token" value="{{token}}">
 <h2>2. Enter the payment notice</h2>
-<div class="fields-grid">
-  <label>Voucher title<input name="title" maxlength="120" required placeholder="e.g. School trip"></label>
-  <label>Challan month<input name="month" type="month" value="{{month}}" min="{{month}}" required></label>
-  <label>Payment deadline on the voucher<input name="due" type="date" value="{{due}}" min="{{due}}" required></label>
-</div>
-<label>Instructions for parents<textarea name="message" maxlength="1200" rows="3" placeholder="e.g. Please pay at the school office." dir="auto"></textarea></label>
-<div class="special-head-row">
-  <label>Fee head<input name="head" maxlength="120" required placeholder="e.g. Trip fee" dir="auto"></label>
-  <label>Amount per student (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal" placeholder="1000" required></label>
-</div>
-<details>
-  <summary>Add more fee heads</summary>
-  {% for i in range(2,head_limit+1) %}
-  <div class="special-head-row">
-    <label>Fee head {{i}}<input name="head" maxlength="120" dir="auto"></label>
-    <label>Amount {{i}} (PKR)<input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" inputmode="decimal"></label>
-  </div>
-  {% endfor %}
-</details>
+{% include 'special_fee_fields.html' %}
 <label class="check"><input name="append_existing" type="checkbox" value="yes"> Also add to the selected students’ already generated challans</label>
 <label class="check"><input name="parent_notice" type="checkbox" value="yes"> Publish this notice to the selected students’ linked families in Parent App</label>
 <p class="muted">If a monthly challan does not exist, the fee waits for generation unless you issue it early. Saving this form never records a payment or sends an SMS.</p>

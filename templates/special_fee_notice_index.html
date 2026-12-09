@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% set general = true %}
+{% block page_styles %}<link rel="stylesheet" href="{{asset_url('special-fees.css')}}">{% endblock %}
+{% block content %}
+<header class="page-heading"><div>
+  <p class="eyebrow">InstituteAxis / School operations</p>
+  <h1>{{title}}</h1>
+  <p class="muted">Make a general payment notice for school diaries without selecting student names.</p>
+</div></header>
+{% include 'special_fee_tabs.html' %}
+{% if not staff or create_campuses %}
+<form class="form-card special-fee-form" method="post" action="{{url_for('special_fees.create')}}">
+  {{m.csrf()}}
+  <input type="hidden" name="action" value="save_notice">
+  <input type="hidden" name="token" value="{{token}}">
+  <p class="special-kicker">Print without names</p>
+  <h2>Create a general payment notice</h2>
+  <p class="muted">Use your own title, instructions and fee heads. Save it to print now or later. Adding the fee to challans is a separate step.</p>
+  {% if staff %}
+  <label>Campus
+    <select name="notice_campus" required>
+      <option value="">Choose a campus</option>
+      {% for campus in create_campuses %}<option value="{{campus}}" {% if create_campuses|length==1 %}selected{% endif %}>{{campus}}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% include 'special_fee_fields.html' %}
+  <p class="muted">Saving the notice does not charge students, record a payment or send any messages.</p>
+  <div class="form-actions"><button type="submit">Save general notice</button></div>
+</form>
+{% endif %}
+<section class="form-card">
+  <h2>Saved general notices</h2>
+  <ul class="special-saved-notices">
+  {% for notice in notices %}
+    <li>
+      <a href="{{url_for('special_fees.detail',cid=notice.campaign_id)}}" dir="auto">{{notice.campaign.title}}</a>
+      <span>{{notice.campus or 'School notice'}} · {{notice.campaign.month}} · Due {{notice.campaign.due}}</span>
+    </li>
+  {% else %}
+    <li class="muted">No general notices saved yet.</li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}
