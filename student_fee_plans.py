@@ -8,6 +8,7 @@ from sqlalchemy import String,cast,and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from operations import money
+from school_clock import school_today
 from special_fees import SPECIAL_ONLY, is_special_only, merge_monthly, normal_bill_filter
 
 PARTICULARS = ('Admission Fee','Tuition Fee','Annual Charges','Tie and Badge Amount','File Charges','Books Payment','Badge Amount','Registration Fee')
@@ -243,6 +244,7 @@ def configure_student_fee_plans(app, db, Student):
             try: ids=list(dict.fromkeys(int(x) for x in request.form.getlist('student_ids')))
             except ValueError: raise ValueError('Invalid student selection.')
             heads=set(request.form.getlist('particular'))
+            include_arrears=request.form.get('include_arrears')=='on'
             mode=request.form.get('timing_mode','selected')
             if mode not in ('selected','auto'):raise ValueError('Choose automatic timings or selected particulars.')
             if not ids or (mode=='selected' and not heads) or not heads<=set(all_heads): raise ValueError('Select students and the fee particulars to charge for this run.')
@@ -271,7 +273,9 @@ def configure_student_fee_plans(app, db, Student):
                     if not selected and (mode=='selected' or rule['timing'] in ('manual','fine')):continue
                     if x['net'] and helper['eligible'](rule,at,first,selected):lines.append(dict(particular=x['particular'],display_name=rule['label'],amount=x['net'],actual=x['actual'],plan_discount=x['discount'],plan_id=p.id,billing_rule=rule))
                     key=f"student:{sid}:particular:{x['particular']}"
-                    if request.form.get('include_arrears')=='on' and x['arrears'] and key not in used and not FeeArrearsClaim.query.filter_by(student_id=sid,particular=x['particular']).first():
+                    # Ticked heads narrow arrears without changing automatic regular fees.
+                    # An unticked automatic run retains the explicit all-auto arrears choice.
+                    if include_arrears and (selected or not heads) and x['arrears'] and key not in used and not FeeArrearsClaim.query.filter_by(student_id=sid,particular=x['particular']).first():
                         lines.append(dict(particular=x['particular']+' — First Time Arrears',display_name=rule['label']+' — First Time Arrears',amount=x['arrears'],arrears_key=key,plan_id=p.id));claim_heads.append(x['particular'])
                 pending_fines=fine_helper['for_generation'](s,at,fine_review) if fine_review else []
                 queued_specials=pending_specials.get(sid,[])
@@ -298,7 +302,8 @@ def configure_student_fee_plans(app, db, Student):
             filters['month']=[at]
             return redirect(url_for('student_plans.generate',**filters))
         # Show only students who still need a challan for the selected month.
-        selected_month=month(request.args.get('month') or date.today().strftime('%Y-%m'))
+        school_date=school_today()
+        selected_month=month(request.args.get('month') or school_date.strftime('%Y-%m'))
         already_billed={sid for (sid,) in db.session.query(Bill.student_id).filter(Bill.month==selected_month,normal_bill_filter(Bill)).distinct().all()}
         filtered=app.extensions['record_helpers']['filter_students']().filter(Student.status=='Active').order_by(Student.name).all()
         eligible_students=[s for s in filtered if s.id not in already_billed and current(s.id,selected_month)]
@@ -327,5 +332,5 @@ def configure_student_fee_plans(app, db, Student):
                 if is_special_only(bill):
                     special_due[bill.student_id]+=bill.remaining
         fine_helper=app.extensions.get('fine_queue_helpers');pending_fines=fine_helper['rows']() if fine_helper else []
-        return render('student_fee_plan_generate.html',special_due=special_due,pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,previews=previews,filter_choices=app.extensions['record_helpers']['choices'](),heads=all_heads,today=date.today().isoformat(),selected_month=selected_month)
+        return render('student_fee_plan_generate.html',special_due=special_due,pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,previews=previews,filter_choices=app.extensions['record_helpers']['choices'](),heads=all_heads,today=school_date.isoformat(),selected_month=selected_month)
     app.register_blueprint(bp)

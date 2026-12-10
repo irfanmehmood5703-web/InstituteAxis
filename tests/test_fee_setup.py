@@ -176,6 +176,39 @@ class FeeSetupTests(unittest.TestCase):
         self.configured();self.assign(arrears_1='100');self.generate(include_arrears='on');self.generate('2026-10',include_arrears='on')
         self.assertEqual(self.B.query.filter_by(month='2026-09').one().total,450000);self.assertEqual(self.B.query.filter_by(month='2026-10').one().total,220000)
         self.assertEqual(app.extensions['fee_arrears_claim_model'].query.count(),1)
+    def test_automatic_regular_fees_preserved_but_ticked_heads_limit_arrears(self):
+        self.configured()
+        self.assertEqual(self.assign(arrears_1='300',arrears_2='900').status_code,302)
+        self.assertEqual(self.generate('2026-10',particular='Tuition Fee',include_arrears='on').status_code,302)
+        bill=self.B.query.filter_by(month='2026-10').one()
+        self.assertEqual(bill.total,470000)
+        self.assertIn('Admission Fee',[line['particular'] for line in bill.lines])
+        self.assertEqual([line['particular'] for line in bill.lines if line.get('arrears_key')],
+                         ['Tuition Fee — First Time Arrears'])
+        claims=app.extensions['fee_arrears_claim_model']
+        self.assertEqual([row.particular for row in claims.query.all()],['Tuition Fee'])
+        self.assertEqual(self.generate('2026-11',particular='Annual Charges',include_arrears='on').status_code,302)
+        next_bill=self.B.query.filter_by(month='2026-11').one()
+        self.assertEqual(next_bill.total,310000)
+        self.assertEqual([line['particular'] for line in next_bill.lines if line.get('arrears_key')],
+                         ['Annual Charges — First Time Arrears'])
+        self.assertEqual(bill.total,470000)
+
+    def test_blank_generation_month_uses_pakistan_calendar_and_preserves_explicit_month(self):
+        from unittest.mock import patch
+        from datetime import datetime,timezone
+        with patch('school_clock.datetime') as school_time:
+            utc=datetime(2026,12,31,20,tzinfo=timezone.utc)
+            school_time.now.side_effect=lambda zone: utc.astimezone(zone)
+            base='/workspace/student-fee-plans/generate'
+            default=self.c.get(base)
+            previous=self.c.get(base,query_string={'month':'2026-12'})
+        self.assertEqual(default.status_code,200)
+        self.assertIn(b'type="hidden" name="month" value="2027-01"',default.data)
+        self.assertEqual(previous.status_code,200)
+        self.assertIn(b'type="hidden" name="month" value="2026-12"',previous.data)
+        self.assertEqual(self.B.query.count(),0)
+
     def test_preview_is_read_only_and_short_month_due_day_is_clamped(self):
         row=self.configured();before=self.ops['audit'].query.count()
         page=self.c.get(f'/workspace/core/fees/preview/{row.id}?month=2027-02&first=1')

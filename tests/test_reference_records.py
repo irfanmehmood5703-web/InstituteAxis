@@ -1,6 +1,7 @@
 """End-to-end record tests with fictional data and an in-memory database."""
 import io
 import os
+import re
 import unittest
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -179,6 +180,21 @@ class ReferenceRecordTests(unittest.TestCase):
         r = self.client.post("/records/employee/new",data=self.employee())
         self.assertEqual(r.status_code,422)
         self.assertEqual(Employee.query.count(),1)
+
+    def test_employee_without_a_login_can_be_updated_without_creating_credentials(self):
+        self.assertEqual(self.client.post('/records/employee/new',data=self.employee(username='',password='')).status_code,302)
+        employee=Employee.query.one()
+        path=f'/records/employee/{employee.id}/edit'
+        page=self.client.get(path)
+        self.assertEqual(page.status_code,200)
+        username=re.search(rb'name="username"[^>]*value="([^"]*)"',page.data)[1].decode()
+        self.assertEqual(username,'')
+        edited=self.employee(username=username,password='',notes='Updated without a staff login')
+        self.assertEqual(self.client.post(path,data=edited).status_code,302)
+        detail=self.models['employee'].query.one()
+        self.assertEqual(detail.data['notes'],'Updated without a staff login')
+        self.assertIsNone(detail.username)
+        self.assertFalse(detail.password_hash)
 
     def test_employee_permissions_and_password_storage(self):
         r = self.client.post("/records/employee/new",data=self.employee())

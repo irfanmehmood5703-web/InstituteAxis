@@ -78,6 +78,22 @@ ALIASES = {
     'G0V0ByQ4tNs': 'make create monthly staff salary generate payroll; ماہانہ تنخواہ بنائیں',
     'iNcf5hGrKR8': 'add record school expense ledger expenditure; خرچہ اخراجات درج کریں',
     '8OFoekIN1RU': 'download APK Android install update app link mobile; موبائل ایپ ڈاؤن لوڈ',
+    'qiF8FRp-yZc': 'share online admission application form parent link; send public admission inquiry form to parents; parent form ka link share; والدین کو داخلہ فارم کا لنک بھیجیں؛ آن لائن داخلہ انکوائری فارم',
+    'YJRoMXYbpa0': 'add amount in generated challan; increase generated challan fee; challan me amount barhana; جاری چالان کی رقم بڑھائیں',
+    'wUXX14rmFgg': 'approve fee payment; fee approve kaise karain; fee payment approval; فیس ادائیگی منظور کریں',
+    'zDA_FU4Xvwg': 'issue special fee voucher and receipt; trip fee separate receipt; special fee voucher banayen; اضافی فیس کا واؤچر اور رسید',
+    'IfTiroUa3JA': 'make a fee notice; print fee payment notice; school day payment notice; فیس کا نوٹس؛ فیس نوٹس پرنٹ',
+    'o-ebuOYdZWE': 'pay siblings challans together; collect family fee; sibling fees record; ایک خاندان کی فیس وصول کریں',
+    'rnXNEeTgw1U': 'split a fee into installments; fee ki qist banayen; فیس کی قسط بنائیں',
+    'VdNW3G75YeQ': 'undo fee receipt reverse payment discount; cancel fee receipt; فیس رسید واپس کریں',
+    'bCWDQt8j-UE': 'cancel freeze unfreeze unpaid bill; unpaid challan delete; بقایا چالان منجمد یا حذف کریں',
+    '-OiEwDbFRBo': 'add employee; create employee profile; add new staff record; mulazim add kaise karain; naya mulazim shamil karein; نیا ملازم شامل کریں؛ ملازم کا ریکارڈ بنائیں',
+    'M_D1VBaw4Og': 'update employee; change staff record; edit employee profile; mulazim ka record update; ملازم کا ریکارڈ تبدیل کریں',
+    'sYF79Qn-Mwo': 'void posted journal entry; correct transaction in ledger; journal entry reverse; جرنل اندراج درست کریں',
+    '1EPV6kP-t2g': 'search guided videos; find a training tutorial; video guide kaise dhoondhain; رہنمائی کی ویڈیو تلاش کریں',
+    'HmtzkjhJoN8': 'change my password; set my grid columns; password change kaise; اپنا پاس ورڈ تبدیل کریں',
+    'HlaNrRNOn20': 'create employee login; add employee login; create staff username; create teacher login and permissions; mulazim ka login banayen; ملازم کا لاگ ان بنائیں',
+    'B8t3lC2x7_s': 'owner app ask for a report by voice; ask ai owner mobile reporting; owner app report voice se; اونر ایپ میں آواز سے رپورٹ پوچھیں',
 }
 
 FILLER = frozenset('''
@@ -143,6 +159,10 @@ def terms(text):
     text = re.sub(r'\b(?:date[ -]sheet|ڈیٹ\s+شیٹ)\b', 'datesheet', text)
     text = re.sub(r'\bطالب\s+علم\b', 'student', text)
     text = re.sub(r'\bstaff\s+members?\b', 'employee', text)
+    # Keep the name of the Guided Videos feature intact; the individual
+    # words are normally filler in a request for some other video.
+    text = re.sub(r'\b(?:guided\s+videos?|رہنمائی\s+کی\s+ویڈیوز?)\b',
+                  ' guidedvideolibrary ', text)
     return tuple(VOCABULARY.get(word, word) for word in WORD.findall(text) if word not in STOP)
 
 
@@ -234,7 +254,11 @@ def rank_videos(query, *, live=False):
         return videos
 
     if strong:
-        return ordered(strong), []
+        matches = ordered(strong)
+        login_words = {'login', 'log', 'account', 'username', 'password', 'access', 'permission', 'لاگ', 'اکاؤنٹ'}
+        if matches[0].id == '-OiEwDbFRBo' and employee_onboarding(keywords) and not login_words.intersection(keywords):
+            matches = [v for v in matches if v.id != 'HlaNrRNOn20']
+        return matches, []
     if employee_onboarding(keywords):
         return [], [VIDEO_BY_ID['lGEFgACINLU']]
     return [], ordered(loose)[:4]

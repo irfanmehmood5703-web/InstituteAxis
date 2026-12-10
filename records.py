@@ -170,7 +170,7 @@ def configure_records(app, db, Student, Employee):
                 data.update(family.data)
                 data.update(family_no=family.number, family_id=str(family.id), family_mode="existing")
         else:
-            data["username"] = detail.username if detail else ""
+            data["username"] = (detail.username or "") if detail else ""
             data["app_active"] = detail.app_active if detail else False
             data.pop("password", None)
         return data

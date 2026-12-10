@@ -122,20 +122,32 @@ class GuidedVideoRoutes(unittest.TestCase):
         fixture.app.config['IDENTITY_ENFORCE_IN_TESTS'] = True
         self.assertEqual(self.client.get(path,query_string={'q':'add student'}).status_code,302)
 
-    def test_missing_video_not_mislabelled_and_written_guide_still_available(self):
-        response = self.client.get(PATH + '/suggestions',query_string={'q':'How to add a employee'})
-        data = response.get_json()
-        exact = search_videos('How to add a employee')
-        if exact:
-            # Once the actual onboarding video is published and indexed, the
-            # same phrase must open that direct video, not the interim guide.
-            self.assertFalse(data['related'])
-            self.assertIsNone(data['guide'])
-            self.assertNotEqual(data['matches'][0]['url'],'https://www.youtube.com/watch?v=lGEFgACINLU')
-        else:
-            self.assertTrue(data['related'])
-            self.assertEqual(data['guide']['url'],'/workspace/how-to/employees')
-            self.assertEqual(data['matches'][0]['url'],'https://www.youtube.com/watch?v=lGEFgACINLU')
-            submitted = self.client.get(PATH,query_string={'q':'How to add a employee'})
-            self.assertIn(b'No exact video is indexed for this task',submitted.data)
-            self.assertIn(b'Related videos',submitted.data)
+    def test_new_public_lessons_resolve_to_the_exact_match_in_both_search_modes(self):
+        for query,video_id in (
+            ('How to add a employee','-OiEwDbFRBo'),
+            ('naya mulazim shamil karein','-OiEwDbFRBo'),
+            ('نیا ملازم شامل کریں','-OiEwDbFRBo'),
+            ('create employee login','HlaNrRNOn20'),
+            ('ملازم کا لاگ ان بنائیں','HlaNrRNOn20'),
+            ('update employee','M_D1VBaw4Og'),
+            ('Share the Online Parent Inquiry Form','qiF8FRp-yZc'),
+            ('اضافی فیس کا واؤچر اور رسید','zDA_FU4Xvwg'),
+            ('search guided videos','1EPV6kP-t2g'),
+            ('رہنمائی کی ویڈیو تلاش کریں','1EPV6kP-t2g'),
+            ('Owner App report voice se','B8t3lC2x7_s'),
+            ('challan me amount barhana','YJRoMXYbpa0'),
+            ('فیس ادائیگی منظور کریں','wUXX14rmFgg'),
+        ):
+            with self.subTest(query=query):
+                expected=f'https://www.youtube.com/watch?v={video_id}'
+                result=self.client.get(PATH+'/suggestions',query_string={'q':query}).get_json()
+                self.assertFalse(result['related'])
+                self.assertIsNone(result['guide'])
+                self.assertEqual(result['matches'][0]['url'],expected)
+                if video_id=='-OiEwDbFRBo':
+                    self.assertFalse(any(item['url'].endswith('HlaNrRNOn20') for item in result['matches']))
+                submitted=self.client.get(PATH,query_string={'q':query})
+                self.assertEqual(submitted.status_code,200)
+                first=re.search(rb'class="guide-lesson" href="([^"]+)"',submitted.data)
+                self.assertIsNotNone(first)
+                self.assertEqual(first[1].decode(),expected)

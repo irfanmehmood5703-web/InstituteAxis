@@ -23,7 +23,7 @@ class ParentExamResultTests(unittest.TestCase):
         self.tenant(seed)
     def review(self):
         r=self.c.get(f'/workspace/core/exam/results/{self.award}');self.assertEqual(r.status_code,200,r.data[:300])
-        return dict(version=re.search(rb'name="version" value="([^"]+)"',r.data)[1].decode(),fingerprint=re.search(rb'name="fingerprint" value="([^"]+)"',r.data)[1].decode(),action='publish')
+        return dict(version=re.search(rb'name="version" value="([^"]+)"',r.data)[1].decode(),fingerprint=re.search(rb'name="fingerprint" value="([^"]+)"',r.data)[1].decode(),review_scope=re.search(rb'name="review_scope" value="([^"]+)"',r.data)[1].decode(),action='publish')
     def publish(self,data=None,c=None):return self.post(f'/workspace/general/parents/exams/{self.award}/publish',data or self.review(),c)
     def test_unpublished_not_exposed_published_is_own_child_only(self):
         self.seed_exam();p=self.parent()
@@ -39,7 +39,7 @@ class ParentExamResultTests(unittest.TestCase):
         self.tenant(edit)
         self.assertIn(b'80 / 100',p.get(path).data);self.assertNotIn(b'90 / 100',p.get(path).data)
         self.assertEqual(self.publish().status_code,302);self.assertIn(b'90 / 100',p.get(path).data)
-        version=self.review()['version'];self.assertEqual(self.publish(dict(version=version,action='unpublish')).status_code,302)
+        version=self.review()['version'];self.assertEqual(self.publish(dict(version=version,action='unpublish',review_scope='full-award')).status_code,302)
         self.assertNotIn(b'Fictional exam',p.get(path).data)
     def test_stale_source_versions_incomplete_rows_and_csrf_are_rejected(self):
         self.seed_exam(complete=False)
@@ -73,6 +73,26 @@ class ParentExamResultTests(unittest.TestCase):
         self.assertIn(b'80 / 100',p.get('/parents/PARENT-TEST/students/1/results').data)
         self.assertEqual(self.publish().status_code,302)
         self.assertIn(b'90 / 100',p.get('/parents/PARENT-TEST/students/1/results').data)
+
+    def test_single_student_preview_cannot_publish_the_whole_award(self):
+        self.seed_exam()
+        path=f'/workspace/core/exam/results/{self.award}'
+        for mode in ('legacy','publish','print','view'):
+            page=self.c.get(path,query_string={'mode':mode,'student_id':'1'})
+            self.assertEqual(page.status_code,200)
+            self.assertNotIn(b'name="fingerprint"',page.data)
+            self.assertNotIn(b'name="review_scope"',page.data)
+            self.assertNotIn(b'Publish to Parents App',page.data)
+            if mode in ('legacy','publish'):
+                self.assertIn(b'This preview shows one student.',page.data)
+        full=self.c.get(path,query_string={'mode':'publish'})
+        self.assertIn(b'This publication applies to all 2 eligible students',full.data)
+        current=self.review()
+        stale={k:v for k,v in current.items() if k!='review_scope'}
+        self.assertEqual(self.publish(stale).status_code,422)
+        self.assertEqual(self.tenant(lambda: app.extensions['parent_exam_release_model'].query.count()),0)
+        self.assertEqual(self.publish(current).status_code,302)
+        self.assertEqual(self.tenant(lambda: sorted(app.extensions['parent_exam_release_model'].query.one().snapshot['children'])),['1','2'])
 
     def test_parent_cannot_publish_and_fee_privileges_still_apply(self):
         self.seed_exam();self.publish();p=self.parent()

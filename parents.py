@@ -241,6 +241,8 @@ def configure_parents(app,db,Student):
         if award.kind!='awards':abort(404)
         release=db.session.get(ExamRelease,award_id)
         if request.form.get('version')!=str(release.version if release else 0):raise ValueError('Parent publication changed. Reload the result before saving.')
+        if request.form.get('review_scope')!='full-award':
+            raise ValueError('Open Publish Results to review the full award list before publishing or unpublishing.')
         action=request.form.get('action')
         if action=='publish':
             rows=app.extensions['school_settings_helpers']['result_rows'](award)
