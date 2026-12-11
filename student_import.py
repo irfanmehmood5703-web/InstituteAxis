@@ -15,6 +15,8 @@ from student_fee_plans import fee_percentage,increment_lines
 
 MAX_ROWS=200
 MAX_COLUMNS=160
+IMPORT_SCOPE_FIELDS = ('campus', 'section', 'group_name', 'academic_session', 'fee_plan')
+MAPPED_SCOPE_FIELDS = {'section': 'sections', 'group_name': 'groups'}
 
 
 def configure_student_import(app,db,Student):
@@ -71,6 +73,32 @@ def configure_student_import(app,db,Student):
         for h in app.extensions['fee_setup_helpers']['heads']():
             for key,title in [('amount','Actual'),('discount','Discount'),('arrears','Opening arrears')]:fields[key+'::'+h['key']]=title+' — '+h['label']
         return fields
+    def class_maps():
+        maps = app.extensions['institute_setup_helpers']['payload']()['maps']
+        return {(campus, row['class_name']): row for campus, rows in maps.items() for row in rows}
+
+    def fee_schedules():
+        Schedule = app.extensions['fee_setup_models']['schedule']
+        return {(s.campus, s.class_name, s.name): s for s in Schedule.query.all()}
+
+    def scoped_fee_names(schedules, campus, cls, linked):
+        allowed = linked.get('fee_plans', []) if linked else None
+        return [name for c, k, name in schedules if (c, k) == (campus, cls) and (allowed is None or name in allowed)]
+
+    def template_scope_fields(choices):
+        values = {key: {row[0] for row in choices.get(key, [])} for key in (*IMPORT_SCOPE_FIELDS, 'class_name')}
+        if len(values['campus']) > 1:
+            yield 'campus'
+        maps, schedules = class_maps(), fee_schedules()
+        scopes = [(campus, cls) for campus in values['campus'] for cls in values['class_name']]
+        for key, source in MAPPED_SCOPE_FIELDS.items():
+            if len(values[key]) > 1 and (not scopes or any(len(maps.get(scope, {}).get(source, [])) != 1 for scope in scopes)):
+                yield key
+        if len(values['academic_session']) > 1 and (not scopes or any(not maps.get(scope, {}).get('academic_session') for scope in scopes)):
+            yield 'academic_session'
+        if any(len(scoped_fee_names(schedules, *scope, maps.get(scope))) > 1 for scope in scopes):
+            yield 'fee_plan'
+
     def normalized(value):return re.sub(r'[^a-z0-9]','',value.casefold())
     def mapping_for(headers,fields):
         aliases={normalized(v):k for k,v in fields.items()};aliases.update({normalized(k):k for k in fields})
@@ -170,27 +198,28 @@ def configure_student_import(app,db,Student):
         wb=Workbook();sheet=wb.active;sheet.title='Students'
         fields=columns();choices=app.extensions['record_helpers']['choices']()
         keys=['admission_no','name','father','phone','class_name']
-        keys += [key for key in ('campus','section','group_name','academic_session','fee_plan') if len(choices.get(key,[]))!=1]
-        # Keep the default sheet short; other fee heads can be added explicitly.
-        tuition_keys=[key for key in fields if key.startswith('arrears::') and normalized(fields[key].split(' — ',1)[-1]) in ('tuition','tuitionfee','monthlyfee','monthlytuitionfee','schoolfee','monthlyschoolfee')]
-        keys += tuition_keys[:1]
+        keys.extend(template_scope_fields(choices))
+        tuition_labels = ('tuition', 'tuitionfee', 'monthlyfee', 'monthlytuitionfee', 'schoolfee', 'monthlyschoolfee')
+        tuition = next((key for key, label in fields.items() if key.startswith('arrears::')
+                        and normalized(label.split(' — ', 1)[-1]) in tuition_labels), 'arrears::Tuition Fee')
+        keys.append(tuition)
         sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
+        for cell in sheet[1]:
+            column = sheet.column_dimensions[cell.column_letter]
+            column.width = max(16, len(cell.value) + 3)
+            if keys[cell.column-1] in ('admission_no', 'phone'):
+                column.number_format = '@'
         guide=wb.create_sheet('Instructions')
-        guide.append(['Enter admission number, student name, father name, father/guardian mobile and configured class. Other personal details can be completed later.'])
-        guide.append(['Single configured campus, section, group and session are selected automatically. Blank fee plan uses the unique saved schedule for the campus and class.'])
-        guide.append(['Enter unpaid tuition arrears only in the tuition column; leave blank for zero. Historical payments use the separate register.'])
-        guide.append(['Optional: if other unpaid fee heads exist, copy the exact relevant header below into the Students sheet. Do not combine unrelated fee heads.'])
-        for key,label in fields.items():
-            if key.startswith('arrears::') and key not in keys:guide.append([label])
-        guide.append(['Use text cells for admission numbers and phone numbers. Review before importing.'])
-        for category in ('campus','class_name','section','group_name','academic_session','fee_plan'):
-            guide.append([category]+[x[0] for x in choices.get(category,[])])
+        guide.append(['Fill the student details and any school settings shown. Complete missing campus or class setup before importing.'])
+        guide.append(['Enter unpaid tuition in the opening arrears column. Leave it blank when the balance is zero.'])
+        guide.append(['For other unpaid fee heads, add a separate column and map it during upload. Use Paid Fees for old payments.'])
+        guide.append(['Upload the Students sheet for review before importing.'])
         for ws in wb.worksheets:
             for row in ws:
                 for cell in row:
                     if isinstance(cell.value,str):cell.data_type='s'
         output=io.BytesIO();wb.save(output);output.seek(0)
-        return send_file(output,mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',as_attachment=True,download_name='instituteaxis-student-import.xlsx')
+        return send_file(output,mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',as_attachment=True,download_name='instituteaxis-unpaid-fees.xlsx')
     @bp.get('/historical-payments-template.xlsx')
     def historical_payments_template():
         """Reference-only register: historical receipts must never be posted as new cash."""
@@ -263,7 +292,7 @@ def configure_student_import(app,db,Student):
         fields=columns();mapping=batch.data['mapping'];raw=batch.data['rows'];errors={};prepared=[];choices=app.extensions['record_helpers']['choices']();canonical={cat:{v[0].casefold():v[0] for v in values} for cat,values in choices.items()}
         families={f.number:f for f in Family.query.all()};family_values={};mapped=[]
         known=dict(admissions={r[0] for r in db.session.query(Student.admission_no).all()},families={f.id:f for f in families.values()},family_numbers=set(families))
-        Schedule=app.extensions['fee_setup_models']['schedule'];schedules={(s.campus,s.class_name,s.name):s for s in Schedule.query.all()}
+        schedules=fee_schedules();maps=class_maps()
         for i,row in enumerate(raw):
             data={key:row[j].strip() for j,key in enumerate(mapping) if key}
             for key in ('gender','status'):
@@ -286,28 +315,29 @@ def configure_student_import(app,db,Student):
             if number:data.update(family_values[number])
             for key,value in [('admission_date',batch.data['default_date']),('status','Active'),('guardian_relation','Father')]:
                 if not data.get(key):data[key]=value
-            for key,category in [('campus','campus'),('class_name','class_name'),('section','section'),('group_name','group_name'),('academic_session','academic_session'),('fee_plan','fee_plan')]:
-                if not data.get(key) and len(choices.get(category,[]))==1:data[key]=choices[category][0][0]
+            for key in IMPORT_SCOPE_FIELDS:
+                if not data.get(key) and len(canonical.get(key,{}))==1:data[key]=next(iter(canonical[key].values()))
             # Prefer the institute's configured class mapping over global catalog defaults.
-            setup=app.extensions.get('institute_setup_helpers')
-            maps=setup['payload']()['maps'] if setup else {}
-            linked=next((m for m in maps.get(data.get('campus',''),[]) if m['class_name']==data.get('class_name')),None)
+            campus,cls=data.get('campus',''),data.get('class_name','')
+            linked=maps.get((campus,cls))
             if linked:
-                for key,source in [('section','sections'),('group_name','groups')]:
+                for key,source in MAPPED_SCOPE_FIELDS.items():
                     if not input_data.get(key) and len(linked.get(source,[]))==1:data[key]=linked[source][0]
                 if not input_data.get('academic_session') and linked.get('academic_session'):data['academic_session']=linked['academic_session']
             if not input_data.get('fee_plan'):
-                allowed=set(linked.get('fee_plans',[])) if linked else None
-                matches=sorted({name for campus,cls,name in schedules if campus==data.get('campus') and cls==data.get('class_name') and (allowed is None or name in allowed)})
+                matches=scoped_fee_names(schedules,campus,cls,linked)
                 data['fee_plan']=matches[0] if len(matches)==1 else ''
                 if len(matches)>1:
                     errors.setdefault(i,[]).append('Multiple mapped fee schedules match this class. Select the intended Fee Plan.')
                 elif not matches and linked and len(linked.get('fee_plans',[]))==1:
                     data['fee_plan']=linked['fee_plans'][0]
             data['family_mode']='existing' if number in families else 'new';data['family_id']=str(families[number].id) if number in families else ''
-            data['admission_no']=data.get('admission_no') or 'IMP-'+batch.id[:12]+'-'+str(i+1)
-            if data['admission_no'] in admissions:errors.setdefault(i,[]).append('Duplicate admission number in this sheet.')
-            admissions.add(data['admission_no'])
+            admission_no=data.get('admission_no')
+            if not admission_no:
+                errors.setdefault(i,[]).append('Admission No. is required.')
+            else:
+                if admission_no in admissions:errors.setdefault(i,[]).append('Duplicate admission number in this sheet.')
+                admissions.add(admission_no)
             form=MultiDict(data);form.setlist('subjects',[s.strip() for s in data.get('subjects','').split('|') if s.strip()])
             validated,problems=app.extensions['record_helpers']['validate']('student',None,form,known=known)
             # Migration may leave personal/family details incomplete; supplied values still validate.

@@ -282,12 +282,12 @@ class IdentityTests(unittest.TestCase):
         other=app.test_client();self.login();self.login('TEST-B',client=other)
         path='/workspace/core/institute/student-import'
         with self.client.session_transaction() as sess:csrf=sess['record_csrf']
-        source='name,gender,father,father_cnic,phone\nPrivate A Pupil,F,Private A Father,TEST,000\n'
+        source='name,gender,father,father_cnic,phone,admission_no,class_name\nPrivate A Pupil,F,Private A Father,TEST,000,PRIVATE-A-1,Import Class\n'
         response=self.client.post(path+'/upload',data={'_csrf':csrf,'file':(io.BytesIO(source.encode()),'students.csv')})
         self.assertEqual(response.status_code,302);url=response.location
         self.assertIn(b'Private A Pupil',self.client.get(url).data)
         self.assertEqual(other.get(url).status_code,404);self.assertNotIn(url.split('/')[-1].encode(),other.get(path).data)
-        data=dict(_csrf=csrf,action='review',version='1');data.update({'map_'+str(i):key for i,key in enumerate(['name','gender','father','father_cnic','phone'])})
+        data=dict(_csrf=csrf,action='review',version='1');data.update({'map_'+str(i):key for i,key in enumerate(['name','gender','father','father_cnic','phone','admission_no','class_name'])})
         self.assertEqual(self.client.post(url,data=data).status_code,302)
         page=self.client.get(url);match=re.search(rb'name="confirmation" value="([^"]+)"',page.data);self.assertIsNotNone(match,page.data[-1800:])
         confirmation=html.unescape(match[1].decode())

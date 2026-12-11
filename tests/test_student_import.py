@@ -17,7 +17,7 @@ class StudentImportTests(unittest.TestCase):
         self.c=app.test_client();self.c.get(self.path)
         with self.c.session_transaction() as sess:self.csrf=sess['record_csrf']
     def tearDown(self):db.session.remove();db.drop_all();self.ctx.pop()
-    def rows(self,count=1):return [dict(name='Fictional '+str(i),gender='M',father='Fictional Father',father_cnic='TEST-CNIC',phone='00000000000',admission_no='IMP-TEST-'+str(i)) for i in range(count)]
+    def rows(self,count=1):return [dict(name='Fictional '+str(i),gender='M',father='Fictional Father',father_cnic='TEST-CNIC',phone='00000000000',admission_no='IMP-TEST-'+str(i),class_name=DEMO_CHOICES['class_name'][0]) for i in range(count)]
     def upload(self,rows=None,headers=None,filename='students.csv',content=None):
         rows=rows or self.rows();headers=headers or list(dict.fromkeys(k for row in rows for k in row))
         if content is None:
@@ -43,9 +43,42 @@ class StudentImportTests(unittest.TestCase):
             headers=wb['Students'][1]
             self.assertEqual([cell.value for cell in headers],['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class','Opening arrears — Tuition Fee'])
             self.assertTrue(all(cell.data_type=='s' for cell in headers))
-            self.assertIn('Demo Campus',str(list(wb['Instructions'].values)))
+            self.assertEqual(wb['Instructions'].max_row,4)
+            self.assertEqual(wb['Students'].column_dimensions['A'].number_format,'@')
+            self.assertEqual(wb['Students'].column_dimensions['D'].number_format,'@')
+            wb['Students'].append(['0007','Fictional Pupil','Fictional Father','03000000000',DEMO_CHOICES['class_name'][0],'250'])
+            upload=io.BytesIO();wb.save(upload)
             wb.close()
         self.assertEqual(Student.query.count(),0)
+        batch=self.upload(content=upload.getvalue(),filename='unpaid-fees.xlsx')
+        self.review(batch);self.assertEqual(self.apply(batch).status_code,302)
+        self.assertEqual(Student.query.one().admission_no,'0007')
+        self.assertEqual(Student.query.one().phone,'03000000000')
+        self.assertEqual(next(line['arrears'] for line in self.P.query.one().data['lines']
+                              if line['particular']=='Tuition Fee'),25000)
+    def test_template_only_shows_scope_fields_that_need_a_selection(self):
+        campus,cls=(DEMO_CHOICES[key][0] for key in ('campus','class_name'))
+        for key,value in [('section','B'),('group_name','Science'),('academic_session','2027-28')]:
+            db.session.add(self.rm['settings'](category=key,value=value,class_name=''))
+        Mapping=app.extensions['institute_setup_models']['mapping']
+        db.session.add(Mapping(campus=campus,class_name=cls,data=dict(sections=['A','B'],groups=['General'],
+                       academic_session=DEMO_CHOICES['academic_session'][0],fee_plans=[self.schedule.name])))
+        db.session.commit()
+        response=self.c.get(self.path+'/template.xlsx')
+        wb=load_workbook(io.BytesIO(response.data),read_only=True)
+        self.assertEqual(list(next(wb['Students'].values)),
+                         ['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class','Section',
+                          'Opening arrears — Tuition Fee'])
+        wb.close()
+    def test_required_student_values_block_import_review(self):
+        for key, message in [('admission_no', b'Admission No. is required.'),('name', b'name: This field is required.'),
+                             ('class_name', b'class name: This field is required.'),
+                             ('father', b'father: This field is required.'),('phone', b'phone: This field is required.')]:
+            with self.subTest(key=key):
+                batch=self.upload([dict(self.rows()[0],**{key:''})])
+                page=self.review(batch)
+                self.assertIn(message,page.data)
+                self.assertNotIn(b'name="confirmation"',page.data)
     def test_upload_mapping_and_review_never_create_students_or_fee_plans(self):
         batch=self.upload();self.assertEqual(Student.query.count(),0);self.assertEqual(self.P.query.count(),0)
         page=self.review(batch);self.assertIn(b'No students or fees have been imported',page.data);self.assertIsNotNone(self.confirmation(batch));self.assertEqual(Student.query.count(),0)
@@ -64,7 +97,7 @@ class StudentImportTests(unittest.TestCase):
         self.assertEqual(self.c.post(self.path+'/'+batch.id+'/apply',data=dict(_csrf=self.csrf,confirmation='invalid')).status_code,422)
         rows=self.rows(2);rows[0]['family_no']=rows[1]['family_no']='F-CONFLICT';rows[1]['father']='Other father';batch=self.upload(rows);page=self.review(batch);self.assertIn(b'conflicting father',page.data)
     def test_mapping_aliases_ignore_extra_columns_and_fix_rows(self):
-        rows=[{'Pupil':'Fictional <script>Student</script>','Sex':'bad','Father Name':'Fictional Father','father_cnic':'TEST','Mobile':'000','Unrelated':'ignored'}];batch=self.upload(rows)
+        rows=[{'Pupil':'Fictional <script>Student</script>','Sex':'bad','Father Name':'Fictional Father','father_cnic':'TEST','Mobile':'000','Unrelated':'ignored','Admission No.':'ALIAS-1','Class':DEMO_CHOICES['class_name'][0]}];batch=self.upload(rows)
         mapping=dict(batch.data['mapping'] and {'map_'+str(i):v for i,v in enumerate(batch.data['mapping'])});mapping.update(map_0='name',map_1='gender')
         page=self.review(batch,**mapping,cell_0_1='F');self.assertNotIn(b'<script>Student',page.data);self.assertIn(b'&lt;script&gt;',page.data);self.confirmation(batch)
         self.assertEqual(self.apply(batch).status_code,302);self.assertEqual(Student.query.one().name,'Fictional <script>Student</script>')
@@ -164,7 +197,7 @@ class StudentImportTests(unittest.TestCase):
                 with c.session_transaction() as sess:sess['record_csrf']='import-concurrent'
                 return c
             try:
-                c=client();source=b'name,gender,father,father_cnic,phone\nConcurrent Pupil,M,Father,TEST,000\n'
+                c=client();source=b'name,gender,father,father_cnic,phone,admission_no,class_name\nConcurrent Pupil,M,Father,TEST,000,RACE-1,Demo Class\n'
                 uploaded=c.post(self.path+'/upload',data={'_csrf':'import-concurrent','file':(io.BytesIO(source),'students.csv')});self.assertEqual(uploaded.status_code,302);url=uploaded.location
                 token=url.split('/')[-1]
                 with engine.connect() as connection:stage=connection.execute(select(self.Batch.__table__).where(self.Batch.__table__.c.id==token)).mappings().one()
