@@ -44,6 +44,20 @@ class WorkspaceToolsTests(unittest.TestCase):
         self.assertEqual(len(self.c.get('/workspace/assistant/history').json['chats']),1)
         self.assertEqual(app.test_client().get('/workspace/assistant/history').status_code,302)
         self.assertEqual(self.c.post('/workspace/assistant/ask',data={'question':'fee'}).status_code,400)
+    def test_unauthenticated_tool_fetch_does_not_replace_the_browser_session(self):
+        background = app.test_client(use_cookies=False)
+        headers = {'Accept': 'application/json'}
+        for method, path in (
+            ('GET', '/workspace/notifications'),
+            ('GET', '/workspace/assistant/history'),
+            ('POST', '/workspace/assistant/ask'),
+        ):
+            with self.subTest(path=path):
+                response = background.open(path, method=method, headers=headers)
+                self.assertEqual(response.status_code, 401)
+                self.assertIn('Sign in', response.json['error'])
+                self.assertNotIn('Set-Cookie', response.headers)
+        self.assertEqual(self.ask().status_code, 200)
     def test_chat_tenant_and_actor_isolation(self):
         cid=self.ask().json['chat_id'];self.grant();teacher=self.login('teacher1');self.assertEqual(teacher.get('/workspace/assistant/chats/'+cid).status_code,404)
         self.H['provision']('MSG-TWO','Second fictional','owner@example.invalid',self.password);other=self.login(code='MSG-TWO');self.assertEqual(other.get('/workspace/assistant/chats/'+cid).status_code,404);self.assertEqual(other.get('/workspace/assistant/history').json['chats'],[])

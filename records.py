@@ -19,6 +19,7 @@ from sqlalchemy import and_, or_, cast, Text, JSON
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 from werkzeug.utils import secure_filename
+from workspace_actor import is_workspace_tool_fetch
 
 from record_schema import (CATEGORIES, DEMO_CHOICES, STANDARD_CHOICES, EMPLOYEE_SECTIONS, FAMILY_KEYS,
                            STUDENT_COMMUNICATION, STUDENT_SECTIONS)
@@ -105,7 +106,8 @@ def configure_records(app, db, Student, Employee):
 
     @app.before_request
     def initialize_workspace_csrf():
-        if request.method=='GET' and request.path.startswith(('/workspace','/records','/auth')):
+        if (request.method == 'GET' and request.path.startswith(('/workspace', '/records', '/auth'))
+                and not is_workspace_tool_fetch()):
             record_context()
 
     @bp.before_request

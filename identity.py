@@ -22,6 +22,7 @@ from sqlalchemy.schema import CreateSchema
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from werkzeug.security import check_password_hash, generate_password_hash
+from workspace_actor import is_workspace_tool_fetch
 
 
 class InstituteSession(Session):
@@ -237,6 +238,9 @@ def configure_identity(app, db):
             # real institute ID supplied by a visitor.
             g.school_identity = dict(name='InstituteAxis Demo', code='DEMO', demo=True)
             return
+        # These background requests can race with a new browser sign-in. An
+        # unauthorized response must not overwrite the newly issued cookie.
+        tool_fetch = is_workspace_tool_fetch()
         if session.get('staff_id'):
             school=db.session.get(Institute,session.get('institute_id'))
             if school and school.active and time.time()-session.get('signed_in_at',0)<=session_seconds('teacher',school.id):
@@ -247,6 +251,8 @@ def configure_identity(app, db):
                     g.staff_principal=staff
                     g.school_identity=dict(name=school.name,code=school.code,scope=school.storage_key,demo=False,email=staff.email or staff.username)
                     return
+            if tool_fetch:
+                return jsonify(error='Sign in and reopen this page.'), 401
             session.clear()
             if request.path.startswith('/api/'):return jsonify(error='Institute sign-in required'),401
             return redirect(url_for('identity.institute'))
@@ -256,6 +262,8 @@ def configure_identity(app, db):
                 or session.get('owner_version') != owner.version
                 or time.time() - session.get('signed_in_at', 0) > session_seconds('owner',school.id)
                 or session.get('institute_id') != school.id):
+            if tool_fetch:
+                return jsonify(error='Sign in and reopen this page.'), 401
             session.clear()
             if request.endpoint=='owner_app.whatsapp_report':
                 key=request.view_args.get('key','')

@@ -2,6 +2,10 @@
 import hashlib,hmac,json,secrets
 from flask import abort,g,request,session
 
+def is_workspace_tool_fetch():
+    return (request.blueprint in ('assistant', 'notices')
+            and request.accept_mimetypes.best == 'application/json')
+
 def private_school_owner():
     return bool(session.get('owner_id') and not session.get('staff_id')
                 and not session.get('demo') and not getattr(g,'staff_principal',None)
