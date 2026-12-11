@@ -37,25 +37,44 @@ class StudentImportTests(unittest.TestCase):
     def apply(self,batch,confirmation=None):return self.c.post(self.path+'/'+batch.id+'/apply',data=dict(_csrf=self.csrf,confirmation=confirmation or self.confirmation(batch)))
     def undo(self,batch):return self.c.post(self.path+'/'+batch.id+'/undo',data=dict(_csrf=self.csrf,version=str(batch.version)))
     def test_template_is_private_download_uses_configured_names_and_text_cells(self):
+        FeeHead=app.extensions['fee_setup_models']['head']
+        db.session.add(FeeHead(key='Stationery',label='Stationery Charges'))
+        self.schedule.lines=[*self.schedule.lines,dict(key='Stationery',amount=0)]
+        db.session.commit()
         r=self.c.get(self.path+'/template.xlsx');self.assertEqual(r.status_code,200)
         with io.BytesIO(r.data) as content:
             wb=load_workbook(content,data_only=False)
             headers=wb['Students'][1]
-            self.assertEqual([cell.value for cell in headers],['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class','Opening arrears — Tuition Fee'])
+            student_headers=['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class']
+            fee_headers=['Tuition Fee','Admission Fee','Annual Charges','Tie and Badge Amount','File Charges',
+                         'Books Payment','Badge Amount','Registration Fee','Stationery Charges']
+            self.assertEqual([cell.value for cell in headers],student_headers+['Opening arrears — '+head for head in fee_headers])
             self.assertTrue(all(cell.data_type=='s' for cell in headers))
+            self.assertTrue(all(cell.fill.patternType=='solid' for cell in headers[len(student_headers):]))
             self.assertEqual(wb['Instructions'].max_row,4)
             self.assertEqual(wb['Students'].column_dimensions['A'].number_format,'@')
             self.assertEqual(wb['Students'].column_dimensions['D'].number_format,'@')
-            wb['Students'].append(['0007','Fictional Pupil','Fictional Father','03000000000',DEMO_CHOICES['class_name'][0],'250'])
+            cls=DEMO_CHOICES['class_name'][0]
+            amounts={'Tuition Fee':'250','Annual Charges':'50','Stationery Charges':'30'}
+            wb['Students'].append(['0007','Fictional Pupil','Fictional Father','03000000000',cls,
+                                   *(amounts.get(head) for head in fee_headers)])
+            wb['Students'].append(['0008','Pupil With No Dues','Fictional Father','03000000000',cls])
             upload=io.BytesIO();wb.save(upload)
             wb.close()
         self.assertEqual(Student.query.count(),0)
         batch=self.upload(content=upload.getvalue(),filename='unpaid-fees.xlsx')
         self.review(batch);self.assertEqual(self.apply(batch).status_code,302)
-        self.assertEqual(Student.query.one().admission_no,'0007')
-        self.assertEqual(Student.query.one().phone,'03000000000')
-        self.assertEqual(next(line['arrears'] for line in self.P.query.one().data['lines']
-                              if line['particular']=='Tuition Fee'),25000)
+        self.assertEqual(Student.query.count(),2)
+        pupil=Student.query.filter_by(admission_no='0007').one()
+        self.assertEqual(pupil.phone,'03000000000')
+        plan=self.P.query.filter_by(student_id=pupil.id).one()
+        self.assertEqual({line['particular']:line['arrears'] for line in plan.data['lines'] if line['arrears']},
+                         {'Tuition Fee':25000,'Annual Charges':5000,'Stationery':3000})
+        no_dues=Student.query.filter_by(admission_no='0008').one()
+        self.assertFalse(any(line['arrears'] for line in self.P.query.filter_by(student_id=no_dues.id).one().data['lines']))
+        batch=self.upload([dict(zip(student_headers,['0009','Pupil Without Fee Columns','Fictional Father','03000000000',cls]))])
+        self.review(batch);self.assertEqual(self.apply(batch).status_code,302)
+        self.assertIsNotNone(Student.query.filter_by(admission_no='0009').one_or_none())
     def test_template_only_shows_scope_fields_that_need_a_selection(self):
         campus,cls=(DEMO_CHOICES[key][0] for key in ('campus','class_name'))
         for key,value in [('section','B'),('group_name','Science'),('academic_session','2027-28')]:
@@ -66,7 +85,7 @@ class StudentImportTests(unittest.TestCase):
         db.session.commit()
         response=self.c.get(self.path+'/template.xlsx')
         wb=load_workbook(io.BytesIO(response.data),read_only=True)
-        self.assertEqual(list(next(wb['Students'].values)),
+        self.assertEqual(list(next(wb['Students'].values))[:7],
                          ['Admission No.','Student Name','Father Name','Father/Guardian Mobile','Class','Section',
                           'Opening arrears — Tuition Fee'])
         wb.close()

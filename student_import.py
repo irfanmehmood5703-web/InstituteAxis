@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint,abort,flash,g,redirect,render_template,request,send_file,session,url_for
 from itsdangerous import BadData,URLSafeTimedSerializer
 from openpyxl import Workbook,load_workbook
+from openpyxl.styles import Font, PatternFill
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
@@ -202,17 +203,22 @@ def configure_student_import(app,db,Student):
         tuition_labels = ('tuition', 'tuitionfee', 'monthlyfee', 'monthlytuitionfee', 'schoolfee', 'monthlyschoolfee')
         tuition = next((key for key, label in fields.items() if key.startswith('arrears::')
                         and normalized(label.split(' — ', 1)[-1]) in tuition_labels), 'arrears::Tuition Fee')
-        keys.append(tuition)
+        fee_keys = [tuition, *(key for key in fields if key.startswith('arrears::') and key != tuition)]
+        keys.extend(fee_keys[:MAX_COLUMNS-len(keys)])
         sheet.append([fields[key] for key in keys]);sheet.freeze_panes='A2'
         for cell in sheet[1]:
+            key = keys[cell.column-1]
             column = sheet.column_dimensions[cell.column_letter]
             column.width = max(16, len(cell.value) + 3)
-            if keys[cell.column-1] in ('admission_no', 'phone'):
+            if key in ('admission_no', 'phone'):
                 column.number_format = '@'
+            if key.startswith('arrears::'):
+                cell.fill = PatternFill('solid', fgColor='E2F0D9')
+                cell.font = Font(bold=True)
         guide=wb.create_sheet('Instructions')
-        guide.append(['Fill the student details and any school settings shown. Complete missing campus or class setup before importing.'])
-        guide.append(['Enter unpaid tuition in the opening arrears column. Leave it blank when the balance is zero.'])
-        guide.append(['For other unpaid fee heads, add a separate column and map it during upload. Use Paid Fees for old payments.'])
+        guide.append(['Required: Admission No., Student Name, Father Name, Father/Guardian Mobile and Class.'])
+        guide.append(['School settings shown may need a selection when there is more than one choice.'])
+        guide.append(['Green opening arrears columns are optional. Fill only unpaid balances, or leave every fee column blank. Use Paid Fees for old payments.'])
         guide.append(['Upload the Students sheet for review before importing.'])
         for ws in wb.worksheets:
             for row in ws:
