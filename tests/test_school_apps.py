@@ -1,5 +1,6 @@
 """School-branded APK orchestration: real tenant login, signed OIDC and isolation."""
-import os,tempfile,time,unittest,base64,io,zipfile,hashlib,secrets
+import os,tempfile,time,unittest,base64,io,zipfile,hashlib,secrets,json
+from urllib.error import URLError
 from urllib.parse import urlsplit
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
@@ -70,6 +71,27 @@ class SchoolAppTests(unittest.TestCase):
         self.assertEqual(self.prepare(1).status_code,302);self.assertEqual(self.M['build'].query.count(),2)
         response=self.claim();self.assertEqual(response.status_code,200);self.assertEqual(response.json['job']['branding']['name'],'ISF School System')
         self.assertEqual(self.claim().json['job']['id'],response.json['job']['id'])
+
+    def test_prepare_dispatches_queue_after_save_and_does_not_duplicate_a_request(self):
+        with patch.dict(app.config, SCHOOL_APP_WORKFLOW_TOKEN='fictional-actions-token'), patch('school_apps.urlopen') as send:
+            def check_dispatch(request, timeout):
+                self.assertEqual(self.M['build'].query.one().state, 'queued')
+                self.assertEqual(request.method, 'POST')
+                self.assertEqual(request.full_url, f'https://api.github.com/repos/{auth.REPOSITORY}/actions/workflows/school-app-builder.yml/dispatches')
+                self.assertEqual(json.loads(request.data), {'ref':'main','inputs':{'queue_only':'true'}})
+                self.assertEqual(timeout, 5)
+                return send.return_value
+            send.side_effect = check_dispatch
+            self.assertEqual(self.prepare().status_code,302)
+            self.assertEqual(self.prepare(version='1').status_code,302)
+            send.assert_called_once()
+        self.assertEqual(self.M['build'].query.count(),1)
+
+    def test_prepare_keeps_queue_when_workflow_dispatch_is_unavailable(self):
+        with patch.dict(app.config, SCHOOL_APP_WORKFLOW_TOKEN='fictional-actions-token'), patch('school_apps.urlopen', side_effect=URLError('unavailable')):
+            self.assertEqual(self.prepare().status_code,302)
+        self.assertEqual(self.M['build'].query.one().state,'queued')
+        self.assertEqual(self.claim().status_code,200)
 
     def test_qr_release_uses_a_separate_workflow_and_persistent_key(self):
         manifest='/api/mobile-app/update/qr-attendance'

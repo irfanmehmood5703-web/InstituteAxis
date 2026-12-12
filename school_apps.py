@@ -10,8 +10,10 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from app_builder_auth import authenticate_builder,QR_WORKFLOW,LEGACY_REPOSITORY
+from app_builder_auth import authenticate_builder,QR_WORKFLOW,LEGACY_REPOSITORY,REPOSITORY
 from itsdangerous import BadData, URLSafeTimedSerializer
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 SOURCE_VERSION=35
 LAUNCHER_LABELS={
@@ -29,6 +31,25 @@ MAX_FACE_APK=170*1024*1024
 APK_MIME='application/vnd.android.package-archive'
 UPDATE_TICKET_MAX_AGE=30*60
 BUILD_FAILED='The app build did not finish. The school owner can retry from App Links.'
+
+def dispatch_school_app_workflow(token, logger):
+    if not token:
+        return False
+    message = Request(
+        f'https://api.github.com/repos/{REPOSITORY}/actions/workflows/school-app-builder.yml/dispatches',
+        data=json.dumps({'ref': 'main', 'inputs': {'queue_only': 'true'}}).encode(),
+        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json',
+                 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28'},
+        method='POST',
+    )
+    try:
+        with urlopen(message, timeout=5):
+            return True
+    except HTTPError as error:
+        logger.warning('School app workflow dispatch returned HTTP %s.', error.code)
+    except (URLError, TimeoutError):
+        logger.warning('School app workflow dispatch could not reach GitHub.')
+    return False
 
 def configure_school_apps(app,db):
     bp=Blueprint('school_apps',__name__)
@@ -245,6 +266,7 @@ def configure_school_apps(app,db):
         if existing and existing.state=='ready' and request.form.get('rebuild')=='1':
             if request.form.get('build_sequence')!=str(existing.sequence):raise ValueError('The app build changed. Reload before requesting an update.')
             existing=None
+        should_dispatch = existing is None or existing.state == 'failed'
         if existing:
             if existing.state=='failed' and existing.attempts>=3:raise ValueError('This school build failed three times. The central software owner must review it before another attempt.')
             if existing.state=='failed':existing.state='queued';existing.error='';existing.worker='';existing.lease_until=0
@@ -254,7 +276,12 @@ def configure_school_apps(app,db):
             latest=db.session.query(db.func.max(Build.sequence)).filter(Build.school_key==school.storage_key).scalar() or 0
             db.session.add(Build(school_key=school.storage_key,fingerprint=fingerprint,sequence=latest+1,spec=spec,logo=logo))
         db.session.commit()
-        notice='School apps are already ready. Use the download buttons below.' if existing and existing.state=='ready' else 'School apps queued or building. The central builder checks about every 15 minutes; a first build takes additional time. Refresh this page to check progress.'
+        if existing and existing.state=='ready':
+            notice='School apps are already ready. Use the download buttons below.'
+        elif should_dispatch and dispatch_school_app_workflow(app.config.get('SCHOOL_APP_WORKFLOW_TOKEN'), app.logger):
+            notice='School apps queued and the Android builder has been requested. Downloads appear when the build completes.'
+        else:
+            notice='School apps queued or building. Downloads appear when the Android builder finishes.'
         flash(notice,'success')
         return redirect(url_for('general_tools.app_links'))
     @bp.get('/workspace/general/school-apps/status')
