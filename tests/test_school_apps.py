@@ -87,6 +87,36 @@ class SchoolAppTests(unittest.TestCase):
             send.assert_called_once()
         self.assertEqual(self.M['build'].query.count(),1)
 
+    def test_prepare_mints_scoped_github_app_token_and_dispatches_after_save(self):
+        key = self.rsa.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode()
+        with patch.dict(app.config, SCHOOL_APP_GITHUB_APP_ID='123',
+                        SCHOOL_APP_GITHUB_INSTALLATION_ID='456',
+                        SCHOOL_APP_GITHUB_PRIVATE_KEY=key), patch('school_apps.urlopen') as send:
+            def check_request(request, timeout):
+                self.assertEqual(self.M['build'].query.one().state, 'queued')
+                if request.full_url.endswith('/access_tokens'):
+                    self.assertTrue(request.full_url.endswith('/installations/456/access_tokens'))
+                    claims = jwt.decode(request.get_header('Authorization').split()[1],
+                                        self.rsa.public_key(), algorithms=['RS256'])
+                    self.assertEqual(claims['iss'], '123')
+                    self.assertEqual(json.loads(request.data), {
+                        'repositories': [auth.REPOSITORY.split('/')[1]],
+                        'permissions': {'actions': 'write'},
+                    })
+                    return io.BytesIO(b'{"token":"installation-token"}')
+                self.assertTrue(request.full_url.endswith('/school-app-builder.yml/dispatches'))
+                self.assertEqual(request.get_header('Authorization'), 'Bearer installation-token')
+                return io.BytesIO()
+
+            send.side_effect = check_request
+            self.assertEqual(self.prepare().status_code, 302)
+            self.assertEqual(self.prepare(version='1').status_code, 302)
+            self.assertEqual(send.call_count, 2)
+
     def test_prepare_keeps_queue_when_workflow_dispatch_is_unavailable(self):
         with patch.dict(app.config, SCHOOL_APP_WORKFLOW_TOKEN='fictional-actions-token'), patch('school_apps.urlopen', side_effect=URLError('unavailable')):
             self.assertEqual(self.prepare().status_code,302)

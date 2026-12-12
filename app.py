@@ -30,6 +30,9 @@ if _identity_url:
 app.config['VENDOR_SETUP_HASH']=os.getenv('VENDOR_SETUP_HASH','')
 app.config['SCHOOL_APP_SIGNING_KEY']=os.getenv('SCHOOL_APP_SIGNING_KEY')
 app.config['SCHOOL_APP_WORKFLOW_TOKEN']=os.getenv('SCHOOL_APP_WORKFLOW_TOKEN')
+app.config['SCHOOL_APP_GITHUB_APP_ID']=os.getenv('SCHOOL_APP_GITHUB_APP_ID')
+app.config['SCHOOL_APP_GITHUB_INSTALLATION_ID']=os.getenv('SCHOOL_APP_GITHUB_INSTALLATION_ID')
+app.config['SCHOOL_APP_GITHUB_PRIVATE_KEY']=os.getenv('SCHOOL_APP_GITHUB_PRIVATE_KEY')
 if app.config['SQLALCHEMY_DATABASE_URI'].startswith('postgresql'):
     app.config['SQLALCHEMY_ENGINE_OPTIONS']=dict(pool_pre_ping=True,pool_size=3,max_overflow=2,pool_recycle=300,connect_args={'connect_timeout':10})
 if os.getenv('SCHOOLFLOW_REQUIRE_POSTGRES')=='1' and not app.config['SQLALCHEMY_DATABASE_URI'].startswith('postgresql'):

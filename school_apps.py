@@ -1,6 +1,7 @@
 """Tenant-specific APK queue and private delivery. Central builder keeps signing control."""
 import base64,hashlib,hmac,io,json,os,re,secrets,time,zipfile
 from datetime import datetime,timedelta,timezone
+import jwt
 from flask import Blueprint,abort,flash,g,jsonify,redirect,render_template,request,send_file,session,url_for
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.serialization import pkcs12
@@ -32,24 +33,62 @@ APK_MIME='application/vnd.android.package-archive'
 UPDATE_TICKET_MAX_AGE=30*60
 BUILD_FAILED='The app build did not finish. The school owner can retry from App Links.'
 
-def dispatch_school_app_workflow(token, logger):
-    if not token:
-        return False
-    message = Request(
-        f'https://api.github.com/repos/{REPOSITORY}/actions/workflows/school-app-builder.yml/dispatches',
-        data=json.dumps({'ref': 'main', 'inputs': {'queue_only': 'true'}}).encode(),
+def github_actions_request(path, token, payload):
+    return Request(
+        f'https://api.github.com{path}',
+        data=json.dumps(payload).encode(),
         headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json',
                  'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28'},
         method='POST',
     )
+
+
+def school_app_installation_token(app_id, installation_id, private_key):
+    if not (app_id and installation_id and private_key and installation_id.isdecimal()):
+        raise ValueError('Incomplete GitHub App configuration.')
+    now = int(time.time())
+    app_jwt = jwt.encode(
+        {'iat': now - 60, 'exp': now + 540, 'iss': app_id},
+        private_key,
+        algorithm='RS256',
+    )
+    message = github_actions_request(
+        f'/app/installations/{installation_id}/access_tokens',
+        app_jwt,
+        {'repositories': [REPOSITORY.split('/', 1)[1]], 'permissions': {'actions': 'write'}},
+    )
+    with urlopen(message, timeout=5) as response:
+        token = json.load(response).get('token')
+    if not isinstance(token, str) or not token:
+        raise ValueError('GitHub did not return an installation token.')
+    return token
+
+
+def dispatch_school_app_workflow(config, logger):
+    app_id = config.get('SCHOOL_APP_GITHUB_APP_ID')
+    installation_id = config.get('SCHOOL_APP_GITHUB_INSTALLATION_ID')
+    private_key = config.get('SCHOOL_APP_GITHUB_PRIVATE_KEY')
+    token = config.get('SCHOOL_APP_WORKFLOW_TOKEN')
     try:
+        if app_id or installation_id or private_key:
+            token = school_app_installation_token(app_id, installation_id, private_key)
+        if not token:
+            return False
+        message = github_actions_request(
+            f'/repos/{REPOSITORY}/actions/workflows/school-app-builder.yml/dispatches',
+            token,
+            {'ref': 'main', 'inputs': {'queue_only': 'true'}},
+        )
         with urlopen(message, timeout=5):
             return True
     except HTTPError as error:
-        logger.warning('School app workflow dispatch returned HTTP %s.', error.code)
+        logger.warning('School app workflow dispatch returned GitHub HTTP %s.', error.code)
     except (URLError, TimeoutError):
         logger.warning('School app workflow dispatch could not reach GitHub.')
+    except (jwt.PyJWTError, ValueError, TypeError, AttributeError):
+        logger.warning('School app workflow dispatch could not authenticate the GitHub App.')
     return False
+
 
 def configure_school_apps(app,db):
     bp=Blueprint('school_apps',__name__)
@@ -278,7 +317,7 @@ def configure_school_apps(app,db):
         db.session.commit()
         if existing and existing.state=='ready':
             notice='School apps are already ready. Use the download buttons below.'
-        elif should_dispatch and dispatch_school_app_workflow(app.config.get('SCHOOL_APP_WORKFLOW_TOKEN'), app.logger):
+        elif should_dispatch and dispatch_school_app_workflow(app.config, app.logger):
             notice='School apps queued and the Android builder has been requested. Downloads appear when the build completes.'
         else:
             notice='School apps queued or building. Downloads appear when the Android builder finishes.'
