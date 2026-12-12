@@ -73,6 +73,8 @@ class TeacherAppTests(unittest.TestCase):
         self.assertIn(b'class="teacher-auth-card"',page.data)
         self.assertIn(b'<meta name="schoolflow-document" content="1">',page.data)
         self.assertEqual(page.data.count(b'<h1>Fictional school</h1>'),1)
+        self.assertNotIn(b'Institute Code:',page.data)
+        self.assertIn(b'Use school-issued QR sign-in',page.data)
         self.assertNotIn(b'class="public-header"',page.data)
         self.assertIn(b'data-password-icon',page.data)
         self.assertIn(b'aria-label="Show password"',page.data)

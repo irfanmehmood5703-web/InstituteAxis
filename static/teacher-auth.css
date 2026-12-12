@@ -30,7 +30,6 @@ body.teacher-auth {
 .teacher-auth-school { min-width: 0; }
 .teacher-auth-overline { font-size: 11px; line-height: 1.3; font-weight: 750; color: var(--teacher-green); letter-spacing: 1.1px; text-transform: uppercase; }
 .teacher-auth-school h1 { margin: 3px 0 4px; font-size: 19px; line-height: 1.25; font-weight: 780; letter-spacing: -.35px; overflow-wrap: anywhere; }
-.teacher-auth-code { display: inline-block; color: var(--teacher-muted); font-weight: 600; font-size: 11px; }
 .teacher-auth-card { border: 1px solid #d6e3db; border-radius: 18px; padding: 22px 20px 18px; background: white; box-shadow: 0 8px 28px #123d2510; }
 .teacher-auth-card h2 { font-size: 23px; font-weight: 760; line-height: 1.2; letter-spacing: -.4px; margin-bottom: 5px; }
 .teacher-auth-description { color: var(--teacher-muted); font-size: 13px; margin-bottom: 17px !important; }
