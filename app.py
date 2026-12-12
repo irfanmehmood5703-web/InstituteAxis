@@ -311,6 +311,7 @@ with app.app_context():
 if 'gunicorn' in os.path.basename(sys.argv[0]):
     app.extensions['fine_automation_helpers']['start_worker']()
     app.extensions['firebase_registry']['start']()
+    app.extensions['school_reset_cleanup_start']()
 
 if __name__=='__main__':
     app.run(host='0.0.0.0',port=int(os.getenv('PORT',5000)),debug=False)

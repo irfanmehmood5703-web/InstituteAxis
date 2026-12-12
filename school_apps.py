@@ -31,6 +31,7 @@ MAX_APK=2*1024*1024
 MAX_FACE_APK=170*1024*1024
 APK_MIME='application/vnd.android.package-archive'
 UPDATE_TICKET_MAX_AGE=30*60
+FACE_UPLOAD_TTL=900
 BUILD_FAILED='The app build did not finish. The school owner can retry from App Links.'
 
 def github_actions_request(path, token, payload):
@@ -281,7 +282,6 @@ def configure_school_apps(app,db):
         return school
     def csrf():
         if not session.get('record_csrf') or not hmac.compare_digest(request.form.get('_csrf',''),session['record_csrf']):abort(400)
-        app.extensions['admission_capacity']['lock']()
     @bp.errorhandler(ValueError)
     def invalid(error):
         db.session.rollback()
@@ -289,7 +289,8 @@ def configure_school_apps(app,db):
         return render_template('operation_error.html',title='Check school app branding',error=str(error)),422
     @bp.post('/workspace/general/school-apps/prepare')
     def prepare():
-        school=owner();csrf();lock()
+        csrf();lock();school=owner()
+        app.extensions['admission_capacity']['lock']()
         _,_,_,row=snapshot(school)
         if request.form.get('version')!=str(row.version if row else 0):raise ValueError('Branding changed. Reload before preparing apps.')
         name=request.form.get('display_name','').strip()
@@ -475,7 +476,7 @@ def configure_school_apps(app,db):
         db.session.commit();return jsonify(saved=True,fingerprint=fingerprint)
     @bp.post('/api/app-builder/<bid>/face-upload')
     def face_upload(bid):
-        claims=authenticate_builder();data=payload();row=leased(bid,claims)
+        claims=authenticate_builder();data=payload();lock();row=leased(bid,claims)
         storage=face_storage()
         if not row.spec.get('face_storage') or not storage:abort(404)
         digest=data.get('sha256');size=data.get('size')
@@ -483,7 +484,8 @@ def configure_school_apps(app,db):
             raise ValueError('Provide the Face APK size and checksum.')
         client,bucket=storage
         fields={'Bucket':bucket,'Key':face_key(row.id,digest),'ContentType':APK_MIME,'ContentLength':size,'Metadata':{'sha256':digest}}
-        response=jsonify(url=client.generate_presigned_url('put_object',Params=fields,ExpiresIn=900))
+        response=jsonify(url=client.generate_presigned_url('put_object',Params=fields,ExpiresIn=FACE_UPLOAD_TTL))
+        db.session.commit()
         response.headers['Cache-Control']='no-store'
         return response
 
@@ -537,5 +539,5 @@ def configure_school_apps(app,db):
     def fail(bid):
         claims=authenticate_builder();payload();lock();row=leased(bid,claims)
         row.state='failed';row.error=BUILD_FAILED;row.lease_until=0;db.session.commit();return jsonify(saved=True)
-    app.extensions['school_app_helpers']=dict(view_model=view_model,releases=releases,current=current,snapshot=snapshot,qr_release=qr_release)
+    app.extensions['school_app_helpers']=dict(view_model=view_model,releases=releases,current=current,snapshot=snapshot,qr_release=qr_release,lock=lock)
     app.register_blueprint(bp)

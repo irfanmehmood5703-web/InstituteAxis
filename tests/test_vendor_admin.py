@@ -3,6 +3,9 @@ import os,tempfile,time,unittest
 os.environ['DATABASE_URL']='sqlite:///:memory:'
 from werkzeug.security import generate_password_hash
 from app import app,db
+from pathlib import Path
+from sqlalchemy import event, select
+from sqlalchemy.exc import OperationalError
 
 PASSWORD='Central-owner-password-2026'
 SCHOOL_PASSWORD='Private-school-password-2026'
@@ -60,6 +63,106 @@ class VendorTests(unittest.TestCase):
         db.session.rollback();self.assertEqual(Owner.query.one().password_hash,old)
         self.assertEqual(self.post(f'/vendor/schools/{school.id}/reset-password',dict(code=school.code,password=PASSWORD,confirm=PASSWORD)).status_code,302)
         self.assertEqual(Owner.query.one().version,2)
+    def test_full_fresh_setup_replaces_only_the_confirmed_school(self):
+        self.setup_owner()
+        self.create('PRIVATE-A')
+        self.create('PRIVATE-B')
+        identity = app.extensions['identity_models']
+        school = identity['institute'].query.filter_by(code='PRIVATE-A').one()
+        other = identity['institute'].query.filter_by(code='PRIVATE-B').one()
+        original_id, original_key = school.id, school.storage_key
+        other_id, other_key = other.id, other.storage_key
+        helpers = app.extensions['identity_helpers']
+        original_engine = helpers['engine'](original_id)
+        profile = app.extensions['institute_setup_models']['profile'].__table__
+        with original_engine.begin() as connection:
+            connection.execute(profile.update().values(data={'name': 'Retired Test Profile'}))
+        old_file = Path(self.directory.name) / f'institute-{original_key}.db'
+        self.assertTrue(old_file.exists())
+
+        models = app.extensions['school_app_models']
+        signing = models['signing'](school_key=original_key, encrypted=b'old-key')
+        build = models['build'](school_key=original_key, sequence=1, state='ready', fingerprint='f' * 64, spec={})
+        db.session.add_all([signing, build])
+        db.session.flush()
+        old_download = '/apps/school/' + signing.download_token + '/owner.apk'
+        db.session.add(models['artifact'](build_id=build.id, role='owner', sha256='f' * 64, size=3, content=b'apk'))
+        db.session.add(app.extensions['firebase_registry']['model'](
+            school_key=original_key, project_id='old-project', state='ready', configs={'owner': {'old': True}},
+        ))
+        db.session.commit()
+
+        old_owner = app.test_client()
+        old_owner.get('/auth/institute')
+        with old_owner.session_transaction() as session:
+            token = session['record_csrf']
+        self.assertEqual(old_owner.post('/auth/institute', data=dict(_csrf=token, code='PRIVATE-A')).status_code, 302)
+        with old_owner.session_transaction() as session:
+            token = session['record_csrf']
+        self.assertEqual(old_owner.post('/auth/login', data=dict(_csrf=token, email='school@example.invalid',
+                                                                 password=SCHOOL_PASSWORD)).status_code, 302)
+        path = f'/vendor/schools/{original_id}/fresh-setup'
+        self.assertEqual(old_owner.get(path).status_code, 302)
+        self.assertEqual(old_owner.post(path).status_code, 302)
+        self.assertIn(b'Full Fresh Setup', self.client.get(path).data)
+        self.assertEqual(self.client.post(path, data={}).status_code, 400)
+        replacement_password = 'New-school-password-2026'
+        form = dict(code='PRIVATE-A', new_code='REPLACEMENT', name='Replacement School',
+                    email='new-owner@example.invalid', password=replacement_password,
+                    confirm=replacement_password, current_password=PASSWORD, confirm_erase='yes')
+        for invalid in (
+            {'code': 'PRIVATE-B'}, {'confirm_erase': ''}, {'new_code': 'PRIVATE-B'},
+            {'new_code': 'PRIVATE-A'}, {'current_password': 'wrong-password'},
+            {'password': SCHOOL_PASSWORD, 'confirm': SCHOOL_PASSWORD},
+        ):
+            self.assertEqual(self.post(path, form | invalid).status_code, 422)
+        self.assertTrue(old_file.exists())
+
+        def fail_retirement(connection, cursor, statement, parameters, context, executemany):
+            if statement.startswith('DELETE FROM identity_owner'):
+                raise OperationalError(statement, (), RuntimeError('simulated reset write failure'))
+
+        engine = helpers['control_engine']()
+        event.listen(engine, 'before_cursor_execute', fail_retirement)
+        try:
+            self.assertEqual(self.post(path, form).status_code, 422)
+        finally:
+            event.remove(engine, 'before_cursor_execute', fail_retirement)
+        self.assertEqual(identity['institute'].query.filter_by(code='REPLACEMENT').count(), 0)
+        self.assertTrue(old_file.exists())
+        self.assertEqual(len(list(Path(self.directory.name).glob('institute-*.db'))), 2)
+
+        self.assertEqual(self.post(path, form).status_code, 302)
+        self.assertFalse(old_file.exists())
+        self.assertEqual(self.post(path, form).status_code, 404)
+        replacement = identity['institute'].query.filter_by(code='REPLACEMENT').one()
+        self.assertNotEqual(replacement.id, original_id)
+        self.assertNotEqual(replacement.storage_key, original_key)
+        self.assertIsNone(db.session.get(identity['institute'], original_id))
+        self.assertEqual(db.session.get(identity['institute'], other_id).storage_key, other_key)
+        self.assertFalse(models['artifact'].query.count())
+        self.assertFalse(models['build'].query.count())
+        retired = db.session.get(app.extensions['firebase_registry']['model'], original_key)
+        self.assertEqual((retired.state, retired.configs), ('retired', {}))
+        self.assertEqual(old_owner.get('/workspace/dashboard').status_code, 302)
+        self.assertEqual(self.client.get(old_download).status_code, 404)
+        fresh_owner = app.test_client()
+        fresh_owner.get('/auth/institute')
+        with fresh_owner.session_transaction() as session:
+            token = session['record_csrf']
+        self.assertEqual(fresh_owner.post('/auth/institute', data=dict(_csrf=token, code='REPLACEMENT')).status_code, 302)
+        with fresh_owner.session_transaction() as session:
+            token = session['record_csrf']
+        self.assertEqual(fresh_owner.post('/auth/login', data=dict(_csrf=token, email='new-owner@example.invalid',
+                                                                   password=replacement_password)).status_code, 302)
+        self.assertIn(b'Prepare this school', fresh_owner.get('/workspace/general/app-links').data)
+        with helpers['engine'](replacement.id).connect() as connection:
+            data = connection.execute(select(profile.c.data)).scalar_one()
+        self.assertEqual(data['name'], 'Replacement School')
+        self.assertNotIn('logo', data)
+        self.assertEqual(app.extensions['vendor_models']['audit'].query.filter_by(
+            action='school-full-fresh-setup', school_code='PRIVATE-A').count(), 1)
+
     def test_session_expiry_logout_and_password_rotation(self):
         self.setup_owner();other=app.test_client()
         self.assertEqual(self.post('/vendor/login',dict(email='vendor@example.invalid',password=PASSWORD),other).status_code,302)

@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from school_reset import configure_school_reset
+
 
 def configure_vendor_admin(app, db):
     bp=Blueprint('vendor',__name__,url_prefix='/vendor')
@@ -43,6 +45,7 @@ def configure_vendor_admin(app, db):
         created=db.Column(db.Float,nullable=False,default=time.time)
 
     app.extensions['vendor_models']=dict(owner=Vendor,gate=Gate,audit=Audit)
+    reset_workspace, clean_due_storage = configure_school_reset(app, db)
     dummy=generate_password_hash(secrets.token_urlsafe(32))
 
     def lock():
@@ -203,6 +206,57 @@ def configure_vendor_admin(app, db):
             db.session.commit()
         flash('School '+school.code+(' activated.' if target else ' suspended. Existing logins are blocked; school data is retained.'),'success')
         return redirect(url_for('vendor.schools',q=school.code))
+
+    @bp.route('/schools/<int:school_id>/fresh-setup', methods=['GET', 'POST'])
+    @required
+    def fresh_setup(school_id):
+        error = ''
+        if request.method == 'POST':
+            helpers['csrf']()
+            if helpers['limited']('vendor-fresh-setup', current().email):
+                abort(429, 'Try again in 15 minutes.')
+            lock()
+        school = db.get_or_404(School, school_id)
+        if request.method == 'POST':
+            operator = current()
+            old_code = school.code
+            old_storage = school.storage_key
+            password = request.form.get('password', '')
+            current_password = request.form.get('current_password', '')
+            replacement_code = request.form.get('new_code', '')
+            if request.form.get('code', '').strip().upper() != old_code or request.form.get('confirm_erase') != 'yes':
+                error = 'Confirm the exact current Institute Code and the permanent reset.'
+            elif len(current_password) > 128 or not check_password_hash(operator.password_hash, current_password):
+                error = 'Your software owner password is incorrect.'
+            elif not password_valid(password) or not matches(password, request.form.get('confirm', '')):
+                error = 'Use matching new school passwords of 12–128 characters.'
+            else:
+                try:
+                    replacement, pending = reset_workspace(
+                        school, replacement_code, request.form.get('name', ''),
+                        request.form.get('email', ''), password,
+                        Audit(actor=operator.email, action='school-full-fresh-setup', school_code=old_code),
+                    )
+                except ValueError as exc:
+                    error = str(exc)
+                except IntegrityError:
+                    error = 'The new Institute Code is already in use or the school changed. Review and retry.'
+                except SQLAlchemyError:
+                    app.logger.warning('Full fresh setup rolled back for school %s.', old_code)
+                    error = 'The reset could not finish. Reload and try again.'
+                else:
+                    new_code = replacement.code
+                    if pending and helpers['control_engine']().dialect.name == 'sqlite':
+                        try:
+                            clean_due_storage(old_storage)
+                        except SQLAlchemyError:
+                            db.session.rollback()
+                            app.logger.warning('Retired school storage cleanup will retry.')
+                    flash(f'{old_code} was reset. {new_code} is ready for a fresh setup.', 'success')
+                    return redirect(url_for('vendor.schools', q=new_code))
+            db.session.rollback()
+        return render_template('vendor_school_fresh_setup.html', title='Full Fresh Setup',
+                               school=school, error=error), 422 if error else 200
 
     @bp.route('/password',methods=['GET','POST'])
     @required

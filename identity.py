@@ -99,6 +99,20 @@ def configure_identity(app, db):
             if connection.execute(text('SELECT count(*) FROM identity_institute')).scalar():
                 raise RuntimeError('Existing private accounts require a verified backup and migration before changing identity storage.')
 
+    def sqlite_workspace_path(storage_key):
+        if not re.fullmatch(r'[0-9a-f]{32}', storage_key):
+            raise ValueError('Invalid institute storage identity.')
+        root = Path(app.config.get('INSTITUTE_DATABASE_DIR') or Path(app.instance_path) / 'institutes').resolve()
+        return root / f'institute-{storage_key}.db'
+
+    def remove_sqlite_workspace(storage_key):
+        filename = sqlite_workspace_path(storage_key)
+        engine = engines.pop(str(filename), None)
+        if engine is not None:
+            engine.dispose()
+        for suffix in ('', '-journal', '-wal', '-shm'):
+            filename.with_name(filename.name + suffix).unlink(missing_ok=True)
+
     def tenant_engine(institute_id):
         school = db.session.get(Institute, int(institute_id))
         if school is None or not re.fullmatch(r'[0-9a-f]{32}', school.storage_key):
@@ -110,11 +124,10 @@ def configure_identity(app, db):
             if key not in engines:
                 engines[key]=identity_engine.execution_options(schema_translate_map={None:schema})
             return engines[key]
-        root = Path(app.config.get('INSTITUTE_DATABASE_DIR') or Path(app.instance_path) / 'institutes').resolve()
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        filename = sqlite_workspace_path(school.storage_key)
+        filename.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Random immutable names prevent reconnecting an old file if control
         # rows are restored/reset and numeric IDs are reused.
-        filename = root / f'institute-{school.storage_key}.db'
         key = str(filename)
         if key not in engines:
             engine = create_engine('sqlite:///' + str(filename), connect_args={'timeout': 20})
@@ -124,7 +137,7 @@ def configure_identity(app, db):
             engines[key] = engine
         return engines[key]
 
-    def provision(code, name, email, password):
+    def provision(code, name, email, password, *, commit=True, storage_key=None):
         code = code.strip().upper()
         email = email.strip().casefold()
         if not re.fullmatch(r'[A-Z0-9][A-Z0-9-]{2,39}', code) or code == 'DEMO':
@@ -135,7 +148,7 @@ def configure_identity(app, db):
             raise ValueError('Use a password of 12–128 characters.')
         if Institute.query.filter_by(code=code).first():
             raise ValueError('This institute code is already registered.')
-        institute = Institute(code=code, name=name.strip())
+        institute = Institute(code=code, name=name.strip(), storage_key=storage_key or secrets.token_hex(16))
         db.session.add(institute)
         db.session.flush()
         engine = tenant_engine(institute.id)
@@ -165,7 +178,8 @@ def configure_identity(app, db):
             with engine.begin() as tenant_connection:
                 seed_finance(tenant_connection)
         db.session.add(Owner(institute_id=institute.id, email=email, password_hash=generate_password_hash(password)))
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return institute
 
     def create_workspace(engine,connection=None):
@@ -443,5 +457,5 @@ def configure_identity(app, db):
         upgrade_missing_tables()
         click.echo('Missing institute tables created. Existing columns require a versioned migration.')
 
-    app.extensions['identity_helpers'] = dict(provision=provision, engine=tenant_engine, control_engine=control_engine, check_cutover=check_cutover, csrf=csrf, limited=limited, valid_email=valid_email, workspace_tables=workspace_tables,create_workspace=create_workspace,upgrade_missing_tables=upgrade_missing_tables)
+    app.extensions['identity_helpers'] = dict(provision=provision, remove_sqlite_workspace=remove_sqlite_workspace, engine=tenant_engine, control_engine=control_engine, check_cutover=check_cutover, csrf=csrf, limited=limited, valid_email=valid_email, workspace_tables=workspace_tables,create_workspace=create_workspace,upgrade_missing_tables=upgrade_missing_tables)
     app.register_blueprint(bp)

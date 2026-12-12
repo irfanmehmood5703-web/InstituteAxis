@@ -1,0 +1,26 @@
+{% extends 'public_base.html' %}
+{% block content %}
+<div style="max-width:860px;margin:24px auto;padding:0 20px">
+<section class="form-card">
+  <a href="{{url_for('vendor.schools',q=school.code)}}">← Private school accounts</a>
+  <h1>Full Fresh Setup</h1>
+  <p><strong>{{school.name}} · {{school.code}}</strong></p>
+  <p>This permanently erases this school's workspace, including students, staff, fees, attendance, exams, settings and branding, along with this school’s support and subscription records. Its sign-ins, public admission links and app download links are revoked. The new school gets a clean setup. The software owner audit log records the reset.</p>
+  {% if error %}<div class="flash error" role="alert">{{error}}</div>{% endif %}
+  <form method="post">
+    <input type="hidden" name="_csrf" value="{{record_csrf}}">
+    <div class="form-grid">
+      <label>New school name<input name="name" value="{{request.form.get('name','')}}" required maxlength="160"></label>
+      <label>New Institute Code<input name="new_code" value="{{request.form.get('new_code','')}}" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9-]{2,39}" autocomplete="off"></label>
+      <label>New school owner email<input name="email" value="{{request.form.get('email','')}}" type="email" required maxlength="254" autocomplete="off"></label>
+      <label>New school owner password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <label>Confirm new school password<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+      <label>Your software owner password<input name="current_password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <label>Type {{school.code}} to confirm<input name="code" required maxlength="40" autocomplete="off"></label>
+    </div>
+    <p><label><input type="checkbox" name="confirm_erase" value="yes" required> I understand this school's data will be permanently erased.</label></p>
+    <button type="submit">Erase school data and create fresh setup</button>
+  </form>
+</section>
+</div>
+{% endblock %}

@@ -66,6 +66,10 @@ def configure_support(app,db):
         if request.method=='POST':
             if request.content_length and request.content_length>22*1024*1024:abort(413)
             app.extensions['vendor_helpers']['lock']()
+            if not vendor_mode() and not School.query.filter_by(
+                id=g.support_actor['school_id'], storage_key=g.school_identity['scope'], active=True,
+            ).first():
+                abort(403)
     bp.before_request(protect);vendor.before_request(protect)
     def query():
         if vendor_mode():return Ticket.query.filter(Ticket.school_id.isnot(None))
