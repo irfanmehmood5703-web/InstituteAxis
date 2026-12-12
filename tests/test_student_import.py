@@ -160,6 +160,28 @@ class StudentImportTests(unittest.TestCase):
         wb=Workbook();ws=wb.active;row=self.rows()[0];row['birth_date']=date(2018,1,12);ws.append(list(row));ws.append(list(row.values()));out=io.BytesIO();wb.save(out)
         batch=self.upload(content=out.getvalue(),filename='students.xlsx');self.review(batch);self.confirmation(batch)
         ws['A2']='=1+1';out=io.BytesIO();wb.save(out);r=self.c.post(self.path+'/upload',data={'_csrf':self.csrf,'file':(io.BytesIO(out.getvalue()),'formula.xlsx')});self.assertEqual(r.status_code,422)
+    def test_xlsx_without_dimensions_preserves_values_and_enforces_limits(self):
+        def workbook_bytes(rows, columns):
+            workbook = Workbook(write_only=True)
+            sheet = workbook.create_sheet('Students')
+            sheet.append(['Admission No', 'Opening arrears — Tuition Fee'] + ['Extra'] * (columns - 2))
+            for i in range(rows):
+                sheet.append([f'DMS-{i + 1}', 2500])
+            output = io.BytesIO()
+            workbook.save(output)
+            return output.getvalue()
+
+        batch = self.upload(content=workbook_bytes(10, 2), filename='unpaid-fees.xlsx')
+        self.assertEqual(batch.data['rows'][-1], ['DMS-10', '2500'])
+        for rows, columns in ((201, 2), (1, 161)):
+            with self.subTest(rows=rows, columns=columns):
+                response = self.c.post(self.path+'/upload', data={
+                    '_csrf': self.csrf,
+                    'file': (io.BytesIO(workbook_bytes(rows, columns)), 'unpaid-fees.xlsx'),
+                })
+                self.assertEqual(response.status_code, 422)
+                self.assertIn(b'Use at most 200 student rows and 160 columns', response.data)
+
     def test_upload_limits_extensions_csrf_and_other_session_privacy(self):
         self.assertEqual(self.c.post(self.path+'/upload',data={}).status_code,400)
         for content,name in [(b'bad','s.xlsm'),(b'','s.csv'),(b'bad','s.xlsx'),(b'A\n','s.csv'),(b'\xff','s.csv')]:

@@ -121,9 +121,14 @@ def configure_student_import(app,db,Student):
                 workbook=load_workbook(io.BytesIO(content),read_only=True,data_only=False,keep_links=False)
                 try:
                     sheet=workbook.active
-                    if sheet.max_row>MAX_ROWS+1 or sheet.max_column>MAX_COLUMNS:raise ValueError('Use at most 200 student rows and 160 columns per upload.')
+                    limit_error = 'Use at most 200 student rows and 160 columns per upload.'
+                    if (sheet.max_row or 0) > MAX_ROWS + 1 or (sheet.max_column or 0) > MAX_COLUMNS:
+                        raise ValueError(limit_error)
                     rows=[]
-                    for row in sheet.iter_rows():
+                    # Valid worksheets can omit dimension metadata.
+                    for row_number, row in enumerate(sheet.iter_rows(), start=1):
+                        if row_number > MAX_ROWS + 1 or len(row) > MAX_COLUMNS:
+                            raise ValueError(limit_error)
                         values=[]
                         for cell in row:
                             if cell.data_type=='f':raise ValueError('Replace Excel formulas with values before uploading.')
