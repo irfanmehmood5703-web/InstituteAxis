@@ -1,10 +1,14 @@
 {% extends 'teacher_auth_base.html' if app_school_brand and app_school_brand.kind=='teacher' else 'public_base.html' %}
-{% set title = 'Password help' if step == 'forgot' else 'Institute sign in' %}
+{% set owner_signin = app_school_brand and app_school_brand.kind == 'owner' %}
+{% set title = 'Password help' if step == 'forgot' else ('Owner sign in' if owner_signin else 'Institute sign in') %}
 
 {% block public_head %}
-{% if not app_school_brand %}<link rel="stylesheet" href="{{ asset_url('institute-signin.css') }}">{% endif %}
+{% if owner_signin %}<link rel="stylesheet" href="{{ asset_url('owner-signin.css') }}">
+{% elif not app_school_brand %}<link rel="stylesheet" href="{{ asset_url('institute-signin.css') }}">{% endif %}
 {% endblock %}
-{% block public_body_class %}{% if not app_school_brand %} institute-signin{% endif %}{% endblock %}
+{% block public_body_class %}{% if owner_signin %} owner-signin{% elif not app_school_brand %} institute-signin{% endif %}{% endblock %}
+{% block public_header %}{% if not owner_signin %}{{ super() }}{% endif %}{% endblock %}
+{% block public_footer %}{% if not owner_signin %}{{ super() }}{% endif %}{% endblock %}
 
 {% block public_help %}{% endblock %}
 
@@ -14,7 +18,7 @@
   {% include 'teacher_auth_form.html' %}
 {% else %}
 <div class="auth-layout">
-  {% if app_school_brand %}
+  {% if app_school_brand and not owner_signin %}
   <section class="auth-intro">
       {% if app_school_brand.has_logo %}<img src="{{ url_for('mobile_clients.school_logo',scope=app_school_brand.scope) }}" alt="{{ app_school_brand.name }} logo" width="110" height="110" style="object-fit:contain;background:#fff;border-radius:18px;padding:8px;margin-bottom:18px">{% endif %}
       <p class="eyebrow">{{ app_school_brand.kind|title }} App · {{ app_school_brand.code }}</p>
@@ -23,7 +27,23 @@
   </section>
   {% endif %}
   <section class="auth-card" aria-labelledby="signin-heading">
-    {% if not app_school_brand %}
+    {% if owner_signin %}
+      <header class="owner-signin-brand">
+        <div class="owner-signin-logo">
+          {% if app_school_brand.has_logo %}
+            <img src="{{ url_for('mobile_clients.school_logo', scope=app_school_brand.scope) }}" alt="" width="56" height="56">
+          {% else %}
+            <img src="{{ asset_url('instituteaxis-mark.svg') }}" alt="" width="32" height="32">
+          {% endif %}
+        </div>
+        <div class="owner-signin-school">
+          <p class="owner-signin-role">Owner App</p>
+          <p class="owner-signin-name">{{ app_school_brand.name }}</p>
+        </div>
+      </header>
+      <h1 id="signin-heading">{{ 'Password help' if step == 'forgot' else 'Sign in' }}</h1>
+      {% if step == 'login' %}<p class="owner-signin-code">Institute Code <strong>{{ school.code }}</strong></p>{% endif %}
+    {% elif not app_school_brand %}
       <div class="signin-heading-row">
         <h1 id="signin-heading">{{ 'Password help' if step == 'forgot' else 'Sign in to your institute' }}</h1>
         {% include "page_help.html" %}
@@ -39,8 +59,8 @@
     {% endif %}
     {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
     {% if step == 'institute' %}
-      {% if app_school_brand %}<p class="eyebrow">Step 1 of 2 · Find your institute</p>{% endif %}
-      {% if app_school_brand %}<h2 id="signin-heading">Welcome back</h2>{% endif %}
+      {% if app_school_brand and not owner_signin %}<p class="eyebrow">Step 1 of 2 · Find your institute</p>{% endif %}
+      {% if app_school_brand and not owner_signin %}<h2 id="signin-heading">Welcome back</h2>{% endif %}
       <p>Enter your Institute Code to continue.</p>
       <form method="post"{% if start_url %} data-check-signin{% endif %}>
         <input type="hidden" name="_csrf" value="{{ record_csrf }}">
@@ -49,10 +69,11 @@
         <button type="submit">Proceed <span aria-hidden="true">→</span></button>
       </form>
     {% elif step == 'login' %}
-      {% if app_school_brand %}<p class="eyebrow">School account</p>{% endif %}
-      {% if app_school_brand %}<h2 id="signin-heading">{{ school.name }}</h2>
-      {% else %}<p class="signin-school-name">{{ school.name }}</p>{% endif %}
-      <p class="institute-chip">Institute Code: {{ school.code }}</p>
+      {% if not owner_signin %}
+        {% if app_school_brand %}<p class="eyebrow">School account</p><h2 id="signin-heading">{{ school.name }}</h2>
+        {% else %}<p class="signin-school-name">{{ school.name }}</p>{% endif %}
+        <p class="institute-chip">Institute Code: {{ school.code }}</p>
+      {% endif %}
       <form method="post"{% if start_url %} data-check-signin{% endif %}>
         <input type="hidden" name="_csrf" value="{{ record_csrf }}">
         <label for="email">Username, email or mobile</label>
@@ -61,20 +82,25 @@
         <div class="password-visibility">
           <input id="password" name="password" type="password" required maxlength="128" autocomplete="current-password">{{ eye("password") }}
         </div>
-        {% if not app_school_brand %}<div class="signin-options">{% endif %}
-          <label><input type="checkbox" data-remember-user> Remember username on this device</label>
+        {% if not app_school_brand or owner_signin %}<div class="signin-options">{% endif %}
+          <label><input type="checkbox" data-remember-user> {{ "Remember username" if owner_signin else "Remember username on this device" }}</label>
           <a href="{{ url_for('identity.forgot_password') }}">Forgot password?</a>
-        {% if not app_school_brand %}</div>{% endif %}
-        <button type="submit">Sign in <span aria-hidden="true">→</span></button>
+        {% if not app_school_brand or owner_signin %}</div>{% endif %}
+        <button type="submit">Sign in{% if not owner_signin %} <span aria-hidden="true">→</span>{% endif %}</button>
       </form>
       {% if not app_school_brand %}<a href="{{ url_for('identity.institute') }}">Use a different Institute Code</a>{% endif %}
-      <small>Owner and authorised staff accounts can sign in through the website or Android portal clients.</small>
+      {% if not owner_signin %}<small>Owner and authorised staff accounts can sign in through the website or Android portal clients.</small>{% endif %}
     {% else %}
-      {% if app_school_brand %}<h2 id="signin-heading">Password help</h2>{% endif %}
-      <p>Contact your InstituteAxis administrator to recover your owner account. Your password cannot be viewed or emailed back.</p>
-      <p>Email reset delivery is not connected in this test release. An authorised server operator can reset your password after verifying your identity.</p>
+      {% if owner_signin %}
+        <p>Contact your InstituteAxis administrator to reset your owner account password.</p>
+      {% else %}
+        {% if app_school_brand %}<h2 id="signin-heading">Password help</h2>{% endif %}
+        <p>Contact your InstituteAxis administrator to recover your owner account. Your password cannot be viewed or emailed back.</p>
+        <p>Email reset delivery is not connected in this test release. An authorised server operator can reset your password after verifying your identity.</p>
+      {% endif %}
       <a class="button" href="{{ url_for('identity.login') }}">Back to sign in</a>
     {% endif %}
+    {% if owner_signin %}{% include "page_help.html" %}{% endif %}
   </section>
 </div>
 {% if not app_school_brand and step in ('institute', 'login') %}

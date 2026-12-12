@@ -1,0 +1,189 @@
+.public-site.owner-signin {
+  background: radial-gradient(ellipse at top, #e3f0e8, #f5f8f5 70%);
+  color: #16362a;
+}
+
+.owner-signin .auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 440px);
+  justify-content: center;
+  align-items: start;
+  min-height: 100vh;
+  min-height: 100svh;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(18px, 6vh, 66px) max(14px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+.owner-signin .auth-card {
+  min-width: 0;
+  padding: clamp(18px, 5vw, 30px);
+  border: 1px solid #d7e5dd;
+  border-top: 3px solid #176b4a;
+  border-radius: 20px;
+  box-shadow: 0 14px 42px #16362a12;
+}
+
+.owner-signin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e5eee8;
+}
+
+.owner-signin-logo {
+  display: grid;
+  flex: 0 0 58px;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 1px solid #dce9e1;
+  border-radius: 14px;
+  background: #f6faf7;
+}
+
+.owner-signin-logo img {
+  max-width: 48px;
+  max-height: 48px;
+  object-fit: contain;
+}
+
+.owner-signin-school {
+  min-width: 0;
+}
+
+.owner-signin-role {
+  margin: 0 0 2px;
+  color: #39634f;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.owner-signin-name {
+  margin: 0;
+  color: #16362a;
+  font-size: clamp(15px, 4.5vw, 19px);
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.owner-signin .auth-card h1 {
+  margin: 0 0 5px;
+  color: #16362a;
+  font-size: clamp(26px, 7vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+
+.owner-signin-code {
+  margin: 0 0 17px;
+  color: #506b5c;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.owner-signin-code strong {
+  margin-inline-start: 4px;
+  color: #176146;
+}
+
+.owner-signin .auth-card form {
+  gap: 8px;
+  margin: 14px 0 0;
+}
+
+.owner-signin .auth-card label {
+  color: #244638;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.owner-signin .auth-card input:not([type="hidden"]):not([type="checkbox"]) {
+  min-height: 46px;
+  margin: 0 0 5px;
+  border-color: #9eb6a8;
+  border-radius: 10px;
+  color: #16362a;
+  font-size: 16px;
+}
+
+.owner-signin .auth-card input:focus-visible,
+.owner-signin .auth-card a:focus-visible,
+.owner-signin .auth-card button:focus-visible {
+  outline: 2px solid #176b4a;
+  outline-offset: 2px;
+}
+
+.owner-signin .signin-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin: 0;
+}
+
+.owner-signin .signin-options label,
+.owner-signin .signin-options a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.owner-signin .signin-options input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #176b4a;
+}
+
+.owner-signin .signin-options a {
+  font-weight: 700;
+  color: #176146;
+}
+
+.owner-signin .auth-card button[type="submit"] {
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.owner-signin .context-help {
+  margin: 10px 0 0;
+}
+
+.owner-signin .context-help details {
+  width: 100%;
+}
+
+.owner-signin .context-help summary {
+  min-height: 44px;
+  margin-inline: auto;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 13px;
+}
+
+.owner-signin .context-help [open] summary,
+.owner-signin .context-help summary:hover {
+  background: #edf6f1;
+}
+
+@media (max-height: 580px) {
+  .owner-signin .auth-layout {
+    padding-top: 12px;
+  }
+}
