@@ -25,6 +25,7 @@ PREVIEW_TTL = 15 * 60
 MAX_HEADS = 6
 MAX_INTEGER_PAISA = 2_147_483_647
 SPECIAL_ONLY = 'special-only:'
+OPENING_DUES_ONLY = SPECIAL_ONLY + 'opening-dues:'
 
 
 def is_special_only(bill):

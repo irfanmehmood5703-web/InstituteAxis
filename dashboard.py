@@ -100,7 +100,7 @@ def configure_dashboard(app, db):
         scope += ':'+str(session.get('owner_id','demo'))
         selected_keys={item['key'] for item in selected}
         show_cashflow='months' in selected_keys
-        stats=app.extensions['operation_helpers']['dashboard'](cover_day=today,include_cashflow=show_cashflow)
+        stats=app.extensions['operation_helpers']['dashboard'](cover_day=today,include_cashflow=show_cashflow,hide_opening_dues_only=True)
         if 'collected' in quick:
             from decimal import Decimal
             import hashlib

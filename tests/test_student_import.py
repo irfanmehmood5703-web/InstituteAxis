@@ -75,6 +75,63 @@ class StudentImportTests(unittest.TestCase):
         batch=self.upload([dict(zip(student_headers,['0009','Pupil Without Fee Columns','Fictional Father','03000000000',cls]))])
         self.review(batch);self.assertEqual(self.apply(batch).status_code,302)
         self.assertIsNotNone(Student.query.filter_by(admission_no='0009').one_or_none())
+    def test_opening_dues_only_bills_imported_balances_before_monthly_fees(self):
+        self.schedule.lines = [dict(key='Tuition Fee', amount=350000)]
+        db.session.commit()
+        batch = self.upload([{**self.rows()[0], 'Opening arrears — Tuition Fee': '2000',
+                              'Opening arrears — Admission Fee': '1500'}])
+        self.review(batch)
+        self.assertEqual(self.apply(batch).status_code, 302)
+        student = Student.query.one()
+        ordinary = Student(admission_no='ORDINARY', name='Ordinary Student', status='Active',
+                           class_name=student.class_name)
+        db.session.add(ordinary)
+        db.session.commit()
+        plan = self.P.query.one()
+        route = '/workspace/student-fee-plans/generate'
+        opening = route + '?billing=opening-dues&month=' + plan.effective
+        month = plan.effective
+        data = dict(_csrf=self.csrf, month=month, due=month+'-20', student_ids=str(student.id))
+        page = self.c.get(opening)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Total opening dues shown: Rs. 3,500', page.data)
+        self.assertNotIn(b'Ordinary Student', page.data)
+        self.assertEqual(self.c.post(opening, data={**data, 'student_ids':str(ordinary.id)}).status_code, 422)
+        self.assertEqual(self.c.post(opening, data=data).status_code, 302)
+        bill = self.ops['bill'].query.one()
+        self.assertEqual(bill.total, 350000)
+        self.assertEqual({line['amount'] for line in bill.lines}, {200000, 150000})
+        self.assertTrue(all(line.get('arrears_key') for line in bill.lines))
+        self.assertIn(b'3,500', self.c.get('/workspace/fees/payments').data)
+
+        dashboard = app.extensions['operation_helpers']['dashboard']
+        self.assertEqual(dashboard(hide_opening_dues_only=True)['due'], 0)
+        self.assertEqual(dashboard()['due'], 350000)
+        self.assertEqual(self.c.post(opening, data=data).status_code, 302)
+        self.assertEqual(self.ops['bill'].query.count(), 1)
+
+        fee_data = {**data, 'particular':'Tuition Fee', 'include_arrears':'on'}
+        self.assertEqual(self.c.post(route, data=fee_data).status_code, 302)
+        bill = self.ops['bill'].query.one()
+        self.assertEqual(bill.total, 700000)
+        self.assertEqual(sum(bool(line.get('arrears_key')) for line in bill.lines), 2)
+
+    def test_opening_dues_only_works_when_the_imported_plan_is_pending(self):
+        db.session.delete(self.schedule)
+        db.session.commit()
+        batch = self.upload([{**self.rows()[0], 'Opening arrears — Tuition Fee': '125'}])
+        self.review(batch)
+        self.assertEqual(self.apply(batch).status_code, 302)
+        self.assertEqual(self.P.query.count(), 0)
+        student = Student.query.one()
+        month = '2026-12'
+        route = '/workspace/student-fee-plans/generate?billing=opening-dues&month='+month
+        self.assertEqual(self.c.post(route, data=dict(
+            _csrf=self.csrf, month=month, due=month+'-20', student_ids=str(student.id),
+        )).status_code, 302)
+        self.assertEqual(self.ops['bill'].query.one().total, 12500)
+        self.assertEqual(self.P.query.count(), 0)
+
     def test_template_only_shows_scope_fields_that_need_a_selection(self):
         campus,cls=(DEMO_CHOICES[key][0] for key in ('campus','class_name'))
         for key,value in [('section','B'),('group_name','Science'),('academic_session','2027-28')]:

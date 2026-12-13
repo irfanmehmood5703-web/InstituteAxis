@@ -9,7 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from operations import money
 from school_clock import school_today
-from special_fees import SPECIAL_ONLY, is_special_only, merge_monthly, normal_bill_filter
+from special_fees import (MAX_INTEGER_PAISA, OPENING_DUES_ONLY, SPECIAL_ONLY,
+                          is_special_only, merge_monthly, normal_bill_filter)
 
 PARTICULARS = ('Admission Fee','Tuition Fee','Annual Charges','Tie and Badge Amount','File Charges','Books Payment','Badge Amount','Registration Fee')
 
@@ -231,8 +232,99 @@ def configure_student_fee_plans(app, db, Student):
         photo=rm['file'].query.filter_by(owner_kind='student',owner_id=sid,photo=True).first()
         return render('student_fee_plan_view.html',title='Student Fee Plan',s=s,d=details(s),plan=p,photo=photo,total=totals(p.data['lines']),history=StudentFeePlan.query.filter_by(student_id=sid).order_by(StudentFeePlan.effective.desc()).all())
 
+    def generate_opening_dues():
+        at = month(request.form.get('month') if request.method == 'POST' else
+                   request.args.get('month') or school_today().strftime('%Y-%m'))
+        event = rm['event']
+        imported = db.session.query(event.owner_id).filter(
+            event.owner_kind == 'student', event.action == 'Imported')
+        students = app.extensions['record_helpers']['filter_students']().filter(
+            Student.status == 'Active', Student.id.in_(imported))
+        selected = []
+        if request.method == 'POST':
+            try:
+                selected = list(dict.fromkeys(int(value) for value in request.form.getlist('student_ids')))
+                due = date.fromisoformat(request.form.get('due', ''))
+            except ValueError:
+                raise ValueError('Select students and enter a valid due date.')
+            if not selected:
+                raise ValueError('Select students with imported opening dues.')
+            students = students.filter(Student.id.in_(selected))
+        students = students.order_by(Student.name).all()
+        student_ids = [student.id for student in students]
+        if request.method == 'POST' and set(student_ids) != set(selected):
+            raise ValueError('Choose active students from the imported opening dues list.')
+
+        details_by_student = app.extensions['record_helpers']['raw_many']('student', students)
+        plans = {}
+        for plan in StudentFeePlan.query.filter(
+            StudentFeePlan.student_id.in_(student_ids),
+            StudentFeePlan.data['notes'].as_string() == 'Imported student fee plan',
+        ).order_by(StudentFeePlan.id):
+            plans.setdefault(plan.student_id, plan)
+
+        claimed = {(claim.student_id, claim.particular) for claim in FeeArrearsClaim.query.filter(
+            FeeArrearsClaim.student_id.in_(student_ids))}
+        billed_keys = set()
+        occupied = set()
+        for bill in Bill.query.filter(Bill.student_id.in_(student_ids)):
+            billed_keys.update(line['arrears_key'] for line in bill.lines if line.get('arrears_key'))
+            if bill.month == at:
+                occupied.add(bill.student_id)
+
+        labels = {head['key']: head['label'] for head in app.extensions['fee_setup_helpers']['heads']()}
+        rows = []
+        for student in students:
+            plan = plans.get(student.id)
+            if plan:
+                balances = {line['particular']: line['arrears'] for line in plan.data['lines']}
+            else:
+                balances = (details_by_student.get(student.id) or {}).get('migration_pending_arrears') or {}
+
+            lines = []
+            for head, amount in balances.items():
+                key = f'student:{student.id}:particular:{head}'
+                if amount <= 0 or (student.id, head) in claimed or key in billed_keys:
+                    continue
+                label = labels.get(head, head)
+                line = dict(particular=f'{head} — First Time Arrears',
+                            display_name=f'{label} — First Time Arrears', amount=amount, arrears_key=key)
+                if plan:
+                    line['plan_id'] = plan.id
+                lines.append((head, line))
+            if not lines:
+                continue
+            if student.id in occupied:
+                if request.method == 'POST':
+                    raise ValueError('A selected student already has a challan in this month. Choose another month.')
+                continue
+            rows.append((student, lines, sum(line['amount'] for _, line in lines)))
+
+        if request.method == 'POST':
+            for student, lines, total in rows:
+                if total > MAX_INTEGER_PAISA:
+                    raise ValueError('Imported opening dues exceed the challan amount limit.')
+                bill = Bill(student_id=student.id, month=at, due=due,
+                            lines=[line for _, line in lines],
+                            source=f'{OPENING_DUES_ONLY}student:{student.id}:month:{at}')
+                db.session.add(bill)
+                for head, _ in lines:
+                    db.session.add(FeeArrearsClaim(student_id=student.id, particular=head, bill=bill))
+            if rows:
+                db.session.add(Audit(action='Generate imported opening dues challans',
+                                     data=dict(month=at, count=len(rows), amount=sum(total for _, _, total in rows))))
+                commit()
+            flash(f'{len(rows)} opening dues challans generated.', 'success' if rows else 'warning')
+            return redirect(url_for('student_plans.generate', **request.args.to_dict(flat=False)))
+
+        return render('student_opening_dues_generate.html', title='Imported Opening Dues Only',
+                      rows=rows, selected_month=at,
+                      filter_choices=app.extensions['record_helpers']['choices']())
+
     @bp.route('/generate',methods=['GET','POST'])
     def generate():
+        if request.args.get('billing') == 'opening-dues':
+            return generate_opening_dues()
         all_heads=sorted({x['particular'] for p in StudentFeePlan.query.all() for x in p.data['lines'] if x['net'] or x['arrears']})
         if request.method=='POST':
             students=Student.query.filter_by(status='Active').order_by(Student.name).all()

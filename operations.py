@@ -2588,7 +2588,8 @@ def configure_operations(app, db, Student, Employee):
     def readiness():
         return render('readiness.html',title='System Check & Testing',storage_backend=db.session.get_bind(mapper=Student.__mapper__).dialect.name,identity_backend=app.extensions['identity_helpers']['control_engine']().dialect.name)
 
-    def dashboard_data(cover_day=None, include_cashflow=False):
+    def dashboard_data(cover_day=None, include_cashflow=False, hide_opening_dues_only=False):
+        from special_fees import OPENING_DUES_ONLY
         # Keep request work independent of pupil/score count: no per-row ORM
         # lookups, no attachment/salary/certificate payloads, and one pass over
         # scalar financial rows rather than rescanning receipts per month.
@@ -2610,8 +2611,11 @@ def configure_operations(app, db, Student, Employee):
             summary=summary.add_columns(app.extensions['class_cover_helpers']['has_unavailability'](cover_day))
         pending,queries,*cover=summary.one()
         bill_months={};billed=Counter();remaining_months=Counter();due=0;unpaid=0;defaulters=set();used_arrears=set()
-        for row in db.session.query(Bill.id,Bill.student_id,Bill.month,Bill.lines,Bill.paid,Bill.discount).all():
+        for row in db.session.query(Bill.id,Bill.student_id,Bill.month,Bill.lines,Bill.paid,Bill.discount,Bill.source).all():
             used_arrears.update(line['arrears_key'] for line in row.lines if line.get('arrears_key'))
+            if (hide_opening_dues_only and (row.source or '').startswith(OPENING_DUES_ONLY)
+                    and all(line.get('arrears_key') for line in row.lines)):
+                continue
             total=sum(line['amount'] for line in row.lines);remaining=total-row.paid-row.discount
             bill_months[row.id]=row.month;billed[row.month]+=total;remaining_months[row.month]+=remaining;due+=remaining
             if remaining>0:unpaid+=1;defaulters.add(row.student_id)

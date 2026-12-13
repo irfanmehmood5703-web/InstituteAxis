@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% from 'admission_filters.html' import field, fee_students with context %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}">
+{% endblock %}
+{% block content %}
+{{m.heading(title, 'Generate challans for the unpaid balances brought over during student migration.')}}
+<nav class="tab-strip">
+  <a href="{{url_for('student_plans.generate', month=selected_month)}}">Monthly Challans</a>
+  <a href="{{url_for('ops.fees', mode='payments')}}">Pay or Print</a>
+</nav>
+<form class="admission-filter-bar" method="get" aria-label="Filter imported students">
+  <input type="hidden" name="billing" value="opening-dues">
+  {{field('month', 'Challan Month', type='month', value=selected_month)}}
+  {{field('q', 'Search students')}}
+  {{fee_students(filter_choices)}}
+  <div class="admission-filter-actions"><button>Apply filters</button></div>
+</form>
+<form class="form-card" method="post">
+  {{m.csrf()}}
+  <input type="hidden" name="month" value="{{selected_month}}">
+  <h2>Opening dues for {{selected_month}}</h2>
+  <p>Amounts below are imported balances. Opening-dues-only challans are available in Pay or Print.</p>
+  <label for="opening-dues-due">Challan due date</label>
+  <input type="date" name="due" id="opening-dues-due" required>
+  <div class="table admission-results">
+    <table>
+      <thead><tr>
+        <th><input type="checkbox" data-select-all aria-label="Select all students"></th>
+        <th>Admission No.</th><th>Student</th><th>Class</th><th>Opening Dues (PKR)</th>
+      </tr></thead>
+      <tbody>
+        {% for student, lines, total in rows %}
+        <tr>
+          <td><input type="checkbox" name="student_ids" value="{{student.id}}" aria-label="Select {{student.name}}"></td>
+          <td>{{student.admission_no}}</td><td>{{student.name}}</td><td>{{student.class_name}}</td>
+          <td>{{total|cash}}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5">No active imported students with unbilled opening dues are eligible for this month.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if rows %}
+  <p><strong>Total opening dues shown: Rs. {{rows|sum(attribute=2)|cash}}</strong></p>
+  <button data-needs-selection type="submit">Generate opening dues challans</button>
+  {% endif %}
+</form>
+{% endblock %}
