@@ -79,7 +79,7 @@
       </div>
     </div>
     <button class="campus-switch" data-open="campus-dialog" aria-haspopup="dialog">
-      <span>{{icon('campus')}} <span>{{owner_campus or 'All campuses'}}</span></span>{{icon('chevron')}}
+      <span>{{icon('campus')}} <span>{{owner_campus or 'All Campuses'}}</span></span>{{icon('chevron')}}
     </button>
   </div>
 </header>
@@ -98,7 +98,7 @@
   <p class="metric">{{summary.display}}</p>
   <p class="muted">{{summary.note}}</p>
   {% if summary.chips %}<div class="chips">{% for label,value in summary.chips %}{{chip(label,value)}}{% endfor %}</div>{% endif %}
-  <p class="report-context small">{{total}} rows · {{summary.context or (owner_month_label ~ ' · ' ~ (owner_campus or 'All campuses'))}}</p>
+  <p class="report-context small">{{total}} rows · {{summary.context or (owner_month_label ~ ' · ' ~ (owner_campus or 'All Campuses'))}}</p>
   <div class="report-table" tabindex="0" role="region" aria-label="{{summary.label}} records">
     <table>
       <thead><tr>{% for column in summary.headers %}<th scope="col">{{column}}</th>{% endfor %}</tr></thead>
@@ -143,5 +143,5 @@
        href="{{owner_link(endpoint,key='compose') if label=='Messages' else owner_link(endpoint)}}"><span class="nav-icon">{{icon(symbol)}}</span><span>{{label}}</span></a>
   {% endfor %}
 </nav>
-<dialog id="campus-dialog" class="campus-dialog"><div class="section-heading"><h2>Switch Campus</h2><button type="button" data-close aria-label="Close campus selection">✕</button></div><p class="muted">Choose a campus to view its live figures.</p><form method="post" action="{{owner_link('owner_app.save_preferences')}}">{{csrf(false)}}<input type="hidden" name="action" value="campus"><label class="choice"><input type="radio" name="campus" value="" {{'checked' if not owner_campus}}>All campuses</label>{% for campus in owner_campuses %}<label class="choice"><input type="radio" name="campus" value="{{campus}}" {{'checked' if campus==owner_campus}}>{{campus}}</label>{% endfor %}<button class="primary">Show campus figures</button></form></dialog>
+<dialog id="campus-dialog" class="campus-dialog"><div class="section-heading"><h2>Switch Campus</h2><button type="button" data-close aria-label="Close campus selection">✕</button></div><p class="muted">Choose a campus to view its live figures.</p><form method="post" action="{{owner_link('owner_app.save_preferences')}}">{{csrf(false)}}<input type="hidden" name="action" value="campus"><label class="choice"><input type="radio" name="campus" value="" {{'checked' if not owner_campus}}>All Campuses</label>{% for campus in owner_campuses %}<label class="choice"><input type="radio" name="campus" value="{{campus}}" {{'checked' if campus==owner_campus}}>{{campus}}</label>{% endfor %}<button class="primary">Show campus figures</button></form></dialog>
 </body></html>

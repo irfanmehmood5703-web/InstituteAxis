@@ -1,3 +1,7 @@
+{% macro scope_default(key, label, prefix='Any') -%}
+  {{ {'campus':'All Campuses', 'class_name':'All Classes', 'section':'All Sections', 'gender':'All Genders'}.get(key, prefix ~ ' ' ~ label) }}
+{%- endmacro %}
+
 {% macro field(key, label, options=none, type='search', value=none) %}
 <label class="admission-filter-field">
   <span>{{label}}</span>
@@ -26,7 +30,7 @@
       {% for option in extra %}{% set combined.values = combined.values+[(option,option)] %}{% endfor %}
       {% set values = combined.values %}
     {% endif %}
-    {{field(key,label,[('', 'Any '+label)]+values)}}
+    {{field(key,label,[('', scope_default(key,label))]+values)}}
   {% endfor %}
   {% if student_status %}
     {{field('student_status','Student Status',[('','All Students'),('Active','Enrolled'),('left-students','Left Students'),('non-active','Non-active')])}}

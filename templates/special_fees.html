@@ -12,8 +12,8 @@
 <h2>1. Find the students</h2>
 <form method="get" class="admission-filter-bar">
   {{field('q','Name, admission or family number')}}
-  {{field('campus','Campus',[('','All campuses')]+choices.get('campus',[]))}}
-  {{field('class_name','Class',[('','All classes')]+choices.get('class_name',[]))}}
+  {{field('campus','Campus',[('','All Campuses')]+choices.get('campus',[]))}}
+  {{field('class_name','Class',[('','All Classes')]+choices.get('class_name',[]))}}
   <div class="admission-filter-actions"><button>Find students</button><a href="{{url_for('special_fees.index')}}">Clear</a></div>
 </form>
 {% if over_limit %}<p class="flash info">Showing the first 200 students. Filter by campus or class before selecting everyone.</p>{% endif %}

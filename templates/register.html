@@ -39,13 +39,13 @@
 </div>
 {% endif %}
 {% if kind=='queries' %}
-{% from 'admission_filters.html' import field with context %}
+{% from 'admission_filters.html' import field, scope_default with context %}
 <form method="get" class="admission-filter-bar" aria-label="Filter admission queries">
   {% if request.args.get('followup') %}<input type="hidden" name="followup" value="{{request.args.get('followup')}}">{% endif %}
   {{field('q','Search inquiries')}}
   {% for key,label in [('sid','Inquiry ID'),('roll_no','Roll No.'),('name','Student Name'),('father','Father / Guardian'),('phone','Mobile'),('address','Current Address')] %}{{field(key,label)}}{% endfor %}
   {% for key,label,category in [('campus','Campus','campus'),('class_name','Class','class_name'),('section','Section','section'),('group_name','Group','group_name'),('session','Session','academic_session'),('gender','Gender','gender')] %}
-    {{field(key,label,[('', 'Any '+label)]+choices(category))}}
+    {{field(key,label,[('', scope_default(key,label))]+choices(category))}}
   {% endfor %}
   {{field('query_date','Query Date',type='date')}}
   {{field('status','Status',[('','All'),('Active','Active'),('Follow-up','Follow-up'),('Converted','Converted'),('Closed','Closed')])}}

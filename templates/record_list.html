@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'admission_filters.html' import field with context %}
+{% extends 'base.html' %}{% from 'admission_filters.html' import field, scope_default with context %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% endblock %}
 {% block content %}
 <style>
@@ -22,7 +22,7 @@
 {% else %}
 <div class="cards record-stats"><a class="card" href="{{url_for('records.record_list',kind=kind,status='Active')}}"><span>{{'Enrolled Students' if kind == 'student' else 'Active Employees'}}</span><b>{{active}}</b></a><a class="card" href="{{url_for('records.record_list',kind=kind,status='non-active')}}"><span>{{'Not currently enrolled' if kind=='student' else 'Non-active employees'}}</span><b>{{all_count-active}}</b></a><a class="card" href="{{url_for('records.record_list',kind=kind,status='')}}"><span>All records</span><b>{{all_count}}</b></a></div>
 <div class="form-card"><form method="get" class="filter-grid"><div class="field"><label for="q">Search</label><input id="q" name="q" placeholder="{{'Name, admission no., family no. or mobile' if kind == 'student' else 'Name, number or mobile'}}" value="{{request.args.get('q','')}}"></div><div class="field"><label for="status">Status</label><select name="status" id="status">{% for key,label in [('','All'),('Active','Currently Enrolled' if kind == 'student' else 'Active'),('Inactive','Inactive'),('non-active','Not currently enrolled' if kind=='student' else 'All non-active employees'),('Admission Query','Admission Query'),('Waiting','Waiting'),('Refused','Admission Refused'),('Withdrawn','Withdrawn'),('Passed Out','Passed Out')] %}{% if kind=='student' or key!='Refused' %}<option value="{{key}}" {{'selected' if request.args.get('status','Active') == key else ''}}>{{label}}</option>{% endif %}{% endfor %}</select></div>
-{% for key,label in [('campus','Campus'),('class_name','Class'),('section','Section'),('gender','Gender')] if kind == 'student' or key not in ['class_name','section'] %}<div class="field"><label for="{{key}}">{{label}}</label><select name="{{key}}" id="{{key}}"><option value="">All {{label}}</option>{% for o in choices.get(key,[]) %}<option {{'selected' if request.args.get(key) == o[0] else ''}}>{{o[0]}}</option>{% endfor %}</select></div>{% endfor %}<div class="filter-actions"><button class="button">Apply filters</button><a href="{{url_for('records.record_list',kind=kind)}}">Reset</a></div></form></div>
+{% for key,label in [('campus','Campus'),('class_name','Class'),('section','Section'),('gender','Gender')] if kind == 'student' or key not in ['class_name','section'] %}<div class="field"><label for="{{key}}">{{label}}</label><select name="{{key}}" id="{{key}}"><option value="">{{scope_default(key,label)}}</option>{% for o in choices.get(key,[]) %}<option {{'selected' if request.args.get(key) == o[0] else ''}}>{{o[0]}}</option>{% endfor %}</select></div>{% endfor %}<div class="filter-actions"><button class="button">Apply filters</button><a href="{{url_for('records.record_list',kind=kind)}}">Reset</a></div></form></div>
 {% endif %}
 <div class="form-card"><div class="table-toolbar"><h2>{{total}} matching records</h2><div>{% if kind=='student' %}<a class="button secondary" href="{{url_for('student_import.index')}}">Import student sheet</a>{% endif %}<a class="button secondary" href="{{url_for('records.export',kind=kind,**request.args.to_dict())}}">Export CSV</a><button type="button" class="button secondary" onclick="window.print()">Print / Save PDF</button></div></div>
 {% if kind == 'student' %}
@@ -32,7 +32,7 @@
     {{field(key,label)}}
   {% endfor %}
   {% for key,label in [('campus','Campus'),('class_name','Class'),('section','Section'),('group_name','Group'),('academic_session','Session'),('gender','Gender')] %}
-    {{field(key,label,[('', 'Any '+label)]+choices.get(key,[]))}}
+    {{field(key,label,[('', scope_default(key,label))]+choices.get(key,[]))}}
   {% endfor %}
   {{field('status','Status',[('', 'All Students'),('Active','Enrolled'),('left-students','Left Students'),('non-active','All Non-active'),('Left','Left'),('Withdrawn','Withdrawn'),('Struck Off','Struck Off'),('Passed Out','Passed Out'),('Inactive','Inactive'),('Waiting','Waiting'),('Admission Query','Admission Query'),('Refused','Refused'),('Suspended','Suspended'),('Expelled','Expelled'),('Duplicate Record','Duplicate Record')],value=request.args.get('status','Active'))}}
   {% if request.args.get('limit') %}<input type="hidden" name="limit" value="{{limit}}">{% endif %}
