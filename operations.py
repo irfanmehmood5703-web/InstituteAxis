@@ -510,7 +510,7 @@ def configure_operations(app, db, Student, Employee):
             data['followup_history']=list(row.data.get('followup_history',[]))
             data['status_history']=list(row.data.get('status_history',[]))
             # Preserve immutable conversion linkage when editing public inquiry fields.
-            for key in ('student_id','admission_no','converted_date','query_date','online_parent_form'):
+            for key in ('student_id','admission_no','converted_date','query_date','online_parent_form','referral'):
                 if key in before:data[key]=before[key]
             row.data=data
             row.status=status

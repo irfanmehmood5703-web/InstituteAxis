@@ -175,12 +175,12 @@ def configure_public_admission(app, db):
 
     def validate(groups):
         data, values, errors = {}, {}, {}
-        for key, limit in (('name', 120), ('father', 120), ('phone', 32), ('notes', 500)):
+        for key, limit in (('name', 120), ('father', 120), ('phone', 32), ('referral', 120), ('notes', 500)):
             raw = request.form.get(key, '').strip()
             values[key] = raw[:limit]
             # Strip neither letters from names nor text from notes; reject
             # control characters except ordinary multiline whitespace.
-            if (not raw and key != 'notes') or len(raw) > limit or any(
+            if (not raw and key not in ('notes', 'referral')) or len(raw) > limit or any(
                     unicodedata.category(v) in ('Cc', 'Cs') and v not in '\n\r\t' for v in raw):
                 errors[key] = 'required' if not raw else 'invalid'
                 continue

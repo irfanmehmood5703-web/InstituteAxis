@@ -66,6 +66,11 @@
         </select>
         {{ issue('selection','Choose an available option.','دستیاب آپشن منتخب کریں۔') }}
       {% endif %}
+      <label for="referral">{{ 'حوالہ کس کا ہے؟ (اختیاری)' if ur else 'Referral / reference (optional)' }}</label>
+      <input id="referral" name="referral" maxlength="120" dir="auto"
+             placeholder="{{ 'براہِ راست، یا والدین یا استاد کا نام' if ur else 'Direct, or the referring parent or teacher’s name' }}"
+             value="{{ values.get('referral', '') }}" {{ aria('referral') }}>
+      {{ issue('referral','Keep the reference within 120 characters.','حوالہ ۱۲۰ حروف تک لکھیں۔') }}
       <label for="notes">{{ 'کوئی سوال یا پیغام (اختیاری)' if ur else 'Question or note (optional)' }}</label>
       <textarea id="notes" name="notes" maxlength="500" rows="3" {{ aria('notes') }}>{{ values.get('notes', '') }}</textarea>
       {{ issue('notes','Keep the note under 500 characters.','پیغام ۵۰۰ حروف سے زیادہ نہ ہو۔') }}

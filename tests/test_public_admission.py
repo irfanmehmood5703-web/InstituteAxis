@@ -160,6 +160,25 @@ class PublicAdmissionTests(unittest.TestCase):
         self.assertTrue(self.inquiry_notices(self.a)[0]['read'])
         self.assertEqual(mobile(self.a), [])
 
+    def test_parent_referral_is_validated_and_visible_to_the_school(self):
+        link = self.enable(self.a)
+        self.assertIn(b'name="referral"', self.parent.get(link).data)
+        self.assertIn('حوالہ کس کا ہے؟'.encode(), self.parent.get(link+'?lang=ur').data)
+        self.assertEqual(self.submit(link, referral='x'*121).status_code, 422)
+        self.assertEqual(self.submit(link, referral='  Teacher   Fictional Name  ').status_code, 303)
+        queries, _, _ = self.state(self.school_a)
+        self.assertEqual(queries[0][1]['referral'], 'Teacher Fictional Name')
+        page = self.a.get(REGISTER).data
+        self.assertIn(b'Referral: Teacher Fictional Name', page)
+        query_id = re.search(rb'id="query-edit-(\d+)"', page).group(1).decode()
+        response = self.a.post(REGISTER, data={
+            '_csrf': self.csrf(self.a), 'action': 'update_query', 'query_id': query_id,
+            'name': 'Fictional Learner', 'phone': '03000000000',
+        })
+        self.assertEqual(response.status_code, 302)
+        queries, _, _ = self.state(self.school_a)
+        self.assertEqual(queries[0][1]['referral'], 'Teacher Fictional Name')
+
     def test_shareable_form_saves_only_one_inquiry_in_linked_school(self):
         self.assertIn(b'Create parent link', self.a.get(REGISTER).data)
         link = self.enable(self.a)
