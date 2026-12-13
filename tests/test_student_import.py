@@ -96,6 +96,9 @@ class StudentImportTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'Total opening dues shown: Rs. 3,500', page.data)
         self.assertNotIn(b'Ordinary Student', page.data)
+        dashboard = app.extensions['operation_helpers']['dashboard']
+        self.assertEqual(dashboard()['due'], 0)
+        self.assertEqual(dashboard()['remaining_months'].get(month, 0), 0)
         self.assertEqual(self.c.post(opening, data={**data, 'student_ids':str(ordinary.id)}).status_code, 422)
         self.assertEqual(self.c.post(opening, data=data).status_code, 302)
         bill = self.ops['bill'].query.one()
@@ -104,9 +107,11 @@ class StudentImportTests(unittest.TestCase):
         self.assertTrue(all(line.get('arrears_key') for line in bill.lines))
         self.assertIn(b'3,500', self.c.get('/workspace/fees/payments').data)
 
-        dashboard = app.extensions['operation_helpers']['dashboard']
-        self.assertEqual(dashboard(hide_opening_dues_only=True)['due'], 0)
-        self.assertEqual(dashboard()['due'], 350000)
+        stats = dashboard()
+        self.assertEqual(stats['due'], 350000)
+        self.assertEqual(stats['remaining_months'][month], 350000)
+        dashboard_page = self.c.get('/workspace/dashboard')
+        self.assertRegex(dashboard_page.data, rb'TOTAL DUES</span>\s*<strong>Rs\. 3,500</strong>')
         self.assertEqual(self.c.post(opening, data=data).status_code, 302)
         self.assertEqual(self.ops['bill'].query.count(), 1)
 
