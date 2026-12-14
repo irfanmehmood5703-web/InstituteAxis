@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import and_, or_, cast, Text, JSON
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.security import generate_password_hash
 from werkzeug.utils import secure_filename
 from workspace_actor import is_workspace_tool_fetch
@@ -777,6 +778,23 @@ def configure_records(app, db, Student, Employee):
         cls = request.form.get("class_name", "").strip() if category == "subject" else ""
         if category not in CATEGORIES or not value or len(value) > 160 or len(cls) > 160:
             return jsonify(error="Choose a field and enter an option up to 160 characters."), 422
+        mapping_helper = app.extensions['institute_setup_helpers']
+        campus = request.form.get('campus', '').strip()
+        scoped_class = request.form.get('class_name', '').strip()
+        admission_scope = (request.form.get('admission_scope') == '1'
+                           and category in ('campus', 'class_name', 'section', 'group_name'))
+        linked = False
+        if admission_scope:
+            try:
+                linked = mapping_helper['link_admission_option'](
+                    category, value, campus, scoped_class, request.form.get('option_session', '').strip())
+            except ValueError as error:
+                db.session.rollback()
+                return jsonify(error=str(error)), 422
+            if linked:
+                audit = app.extensions['ops_models']['audit']
+                db.session.add(audit(action='Add admission option', data=dict(
+                    category=category, value=value, campus=campus, class_name=scoped_class)))
         existing = RecordSettings.query.filter_by(category=category, value=value, class_name=cls).first()
         new_option = not existing and value not in STANDARD_CHOICES.get(category, [])
         if new_option:
@@ -786,14 +804,22 @@ def configure_records(app, db, Student, Employee):
         synced = (app.extensions['school_settings_helpers']['register_catalog_subject'](value)
                   if category == 'subject' and app.extensions.get('school_settings_helpers')
                   else False)
-        if new_option or synced:
+        if new_option or synced or linked:
             try:
                 db.session.commit()
             except IntegrityError:
                 db.session.rollback()
+                if admission_scope:
+                    return jsonify(error='The school setup changed. Reload and try again.'), 409
                 if not RecordSettings.query.filter_by(category=category, value=value, class_name=cls).first():
                     raise
-        return jsonify(value=value, label=value, category=category, class_name=cls)
+            except StaleDataError:
+                db.session.rollback()
+                return jsonify(error='The school setup changed. Reload and try again.'), 409
+        item = dict(value=value, label=value, category=category, class_name=cls)
+        if admission_scope:
+            item['admission_options'] = mapping_helper['payload'](refresh=True)
+        return jsonify(item)
 
     @bp.route("/settings", methods=["GET", "POST"])
     def settings():

@@ -45,19 +45,24 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       setChoices('academic_session',mapped ? (row ? [row.academic_session] : []) : null,preserve);
       if (row && !fields.academic_session.value) fields.academic_session.value = row.academic_session;
-      feedback.textContent = inactive ? 'This campus is inactive. New admissions need an active campus.' : mapped ?
+      feedback.textContent = inactive ? 'This campus is inactive. New admissions need an active campus.' :
+        row && !row.fee_plans?.length ? 'This class has no linked fee plan. Configure and link a fee schedule before saving the admission.' : mapped ?
         'All fee plans are listed. Plans not linked to this class cannot be assigned until linked in Core Settings → Institute Setup. Other choices follow the campus/class map.' :
         'This campus has no class map yet. Existing catalog choices remain available; set up its links in Core Settings → Institute Setup.';
       document.getElementById('class_name').dispatchEvent(new Event('subjects-refresh'));
     };
     fields.campus.addEventListener('change',applyAdmissionMap);
     fields.class_name.addEventListener('change',applyAdmissionMap);
-    fetch('/workspace/core/admission-options').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => { admissionMappings = data; applyAdmissionMap(); }).catch(() => {
+    fetch('/workspace/core/admission-options').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => { if (!admissionMappings) { admissionMappings = data; applyAdmissionMap(); } }).catch(() => {
+      if (admissionMappings) return;
       feedback.textContent = 'Could not load the class map. Reload before saving; the server still checks your selections.';
     });
     admissionForm.addEventListener('catalog-option-added', event => {
       const category = event.detail.category;
-      if (catalog[category]) catalog[category].push({value:event.detail.value,label:event.detail.label});
+      if (catalog[category] && !catalog[category].some(item => item.value === event.detail.value)) {
+        catalog[category].push({value:event.detail.value,label:event.detail.label});
+      }
+      if (event.detail.admission_options) admissionMappings = event.detail.admission_options;
       applyAdmissionMap();
     });
   }
@@ -87,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (remove) remove.checked = false;
   });
   window.addEventListener('pagehide', clearPhotoURL);
+  let scopedSavePending = false;
   document.querySelectorAll('.option-editor').forEach(editor => {
     const input = editor.querySelector('input');
     const button = editor.querySelector('button');
@@ -94,26 +100,48 @@ document.addEventListener('DOMContentLoaded', () => {
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); button.click(); } });
     button.addEventListener('click', async () => {
       if (!input.value.trim()) { status.textContent = 'Enter an option first.'; input.focus(); return; }
+      const category = editor.dataset.category;
+      const scoped = admissionForm && ['campus','class_name','section','group_name'].includes(category);
+      if (scoped && scopedSavePending) return;
+      if (scoped) scopedSavePending = true;
+      const campusField = document.getElementById('campus');
+      const classField = document.getElementById('class_name');
+      const campus = campusField?.value || '';
+      const className = classField?.value || '';
       button.disabled = true; status.textContent = 'Saving option…';
       try {
         const body = new URLSearchParams({_csrf: document.querySelector('[name="_csrf"]').value,
-          category: editor.dataset.category, value: input.value.trim(),
-          class_name: document.getElementById('class_name')?.value || ''});
+          category, value: input.value.trim(), class_name: className});
+        if (scoped) {
+          body.set('admission_scope', '1');
+          if (category !== 'campus') body.set('campus', campus);
+          body.set('option_session', editor.querySelector('[data-option-session]')?.value || '');
+        }
         const response = await fetch('/records/options', {method: 'POST', body});
-        if (!response.ok) throw new Error('Could not save. Reload if your session expired.');
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || 'Could not save. Reload if your session expired.');
+        }
         const item = await response.json();
+        const sameScope = !scoped || (campusField.value === campus &&
+          (category === 'campus' || category === 'class_name' || classField.value === className));
         document.querySelectorAll('.option-editor').forEach(other => {
           if (other.dataset.category !== item.category) return;
           const select = document.getElementById(other.dataset.target);
           let option = [...select.options].find(o => o.value === item.value && (o.dataset.class || '') === item.class_name);
           if (!option) { option = new Option(item.label, item.value); if (item.category === 'subject') option.dataset.class = item.class_name; select.add(option); }
-          if (other === editor) option.selected = true;
+          if (other === editor && sameScope) option.selected = true;
         });
         admissionForm?.dispatchEvent(new CustomEvent('catalog-option-added',{detail:item}));
         document.getElementById(editor.dataset.target).dispatchEvent(new Event('change'));
-        status.textContent = 'Option added and selected.'; input.value = ''; editor.open = false;
+        status.textContent = sameScope ? 'Option added and selected.' : 'Option saved for the original selection.';
+        input.value = '';
+        if (!scoped) editor.open = false;
       } catch (error) { status.textContent = error.message; }
-      finally { button.disabled = false; }
+      finally {
+        button.disabled = false;
+        if (scoped) scopedSavePending = false;
+      }
     });
   });
   const add = document.getElementById('add-document');

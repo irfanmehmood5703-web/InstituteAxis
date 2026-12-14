@@ -115,7 +115,62 @@ def configure_institute_setup(app, db):
         if data.get('academic_session')!=selected.get('academic_session'):errors['academic_session']='Choose the session assigned to this campus and class.'
         return errors
 
-    app.extensions['institute_setup_helpers']=dict(payload=payload,validate_admission=validate_admission)
+    def link_admission_option(category, value, campus, cls, selected_session):
+        catalog = choices()
+        if category == 'campus':
+            row = db.session.get(SchoolCampus, value)
+            if row and not row.active:
+                raise ValueError('This campus is inactive. Activate it in School & Campuses Settings.')
+            if row:
+                return False
+            db.session.add(SchoolCampus(name=value))
+            return True
+
+        if campus not in catalog.get('campus', []):
+            raise ValueError('Choose a campus before adding this option.')
+        campus_row = db.session.get(SchoolCampus, campus)
+        if campus_row and not campus_row.active:
+            raise ValueError('Choose an active campus before adding this option.')
+        maps = SchoolClassMap.query.filter_by(campus=campus).all()
+        if not maps:
+            # Legacy campuses already use the school catalog directly.
+            return False
+        target_class = value if category == 'class_name' else cls
+        row = next((entry for entry in maps if entry.class_name == target_class), None)
+        if row and not row.active:
+            raise ValueError('This class is inactive for the selected campus.')
+        if category == 'class_name':
+            if row:
+                return False
+            profile = db.session.get(SchoolSetup, 1)
+            configured_session = (profile.data or {}).get('current_session') if profile else ''
+            campus_sessions = {entry.data.get('academic_session') for entry in maps if entry.active}
+            campus_sessions.discard(None)
+            campus_sessions.discard('')
+            sessions = catalog.get('academic_session', [])
+            session_name = (selected_session or configured_session or
+                            (next(iter(campus_sessions)) if len(campus_sessions) == 1 else '') or
+                            (sessions[0] if len(sessions) == 1 else ''))
+            if session_name not in sessions:
+                raise ValueError('Choose the session for this new class, then click Add option again.')
+            schedule = app.extensions['fee_setup_models']['schedule']
+            plans = [entry.name for entry in schedule.query.filter_by(
+                campus=campus, class_name=value).order_by(schedule.name)]
+            db.session.add(SchoolClassMap(campus=campus, class_name=value, data=dict(
+                sections=[], groups=[], academic_session=session_name, fee_plans=plans)))
+            return True
+
+        if not row:
+            raise ValueError('Choose a class before adding a section or group.')
+        field = 'sections' if category == 'section' else 'groups'
+        current = row.data.get(field, [])
+        if value in current:
+            return False
+        row.data = {**row.data, field: [*current, value]}
+        return True
+
+    app.extensions['institute_setup_helpers']=dict(payload=payload,validate_admission=validate_admission,
+                                                    link_admission_option=link_admission_option)
 
     @app.context_processor
     def context():

@@ -212,6 +212,40 @@ class InstituteSetupTests(unittest.TestCase):
         self.assertEqual(self.c.post('/records/student/new',data=self.student()).status_code,302)
         p=self.c.get('/workspace/core/admission-options').json
         self.assertEqual(p['maps']['Campus A'][0]['sections'],['A'])
+    def test_admission_inline_options_update_the_selected_campus_and_class(self):
+        self.assertEqual(self.mapping().status_code, 302)
+        self.assertEqual(self.mapping(campus='Campus B').status_code, 302)
+
+        def add(category, value, **scope):
+            return self.c.post('/records/options', data=dict(
+                _csrf=self.csrf, admission_scope='1', category=category, value=value, **scope))
+
+        campus = add('campus', 'Campus C')
+        self.assertEqual(campus.status_code, 200)
+        self.assertTrue(campus.json['admission_options']['campuses']['Campus C'])
+        # A class saved to the catalog earlier still needs to be linked.
+        self.assertEqual(self.c.post('/records/options', data=dict(
+            _csrf=self.csrf, category='class_name', value='Four')).status_code, 200)
+        response = add('class_name', 'Four', campus='Campus A')
+        self.assertEqual(response.status_code, 200)
+        maps = response.json['admission_options']['maps']
+        self.assertEqual([row['class_name'] for row in maps['Campus B']], ['Class A'])
+        four = next(row for row in maps['Campus A'] if row['class_name'] == 'Four')
+        self.assertEqual(four['academic_session'], '2026-27')
+        self.assertEqual(four['fee_plans'], [])
+        self.assertEqual(add('group_name', 'New group', campus='Campus A').status_code, 422)
+        self.assertIsNone(self.rm['settings'].query.filter_by(category='group_name', value='New group').first())
+        self.assertEqual(add('section', 'D', campus='Campus A', class_name='Four').status_code, 200)
+        for _ in range(2):
+            result = add('group_name', 'New group', campus='Campus A', class_name='Four')
+            self.assertEqual(result.status_code, 200)
+        four = self.models['mapping'].query.filter_by(campus='Campus A', class_name='Four').one()
+        self.assertEqual(four.data['sections'], ['D'])
+        self.assertEqual(four.data['groups'], ['New group'])
+        other = self.models['mapping'].query.filter_by(campus='Campus B').one()
+        self.assertEqual(other.data['sections'], ['A'])
+        self.assertEqual(other.data['groups'], ['General'])
+
     def test_campuses_have_independent_maps_and_disabled_maps_are_not_fallback(self):
         self.mapping();self.mapping(campus='Campus B',sections=['B'],groups=['Science'],academic_session='2027-28',fee_plans=['Plan B'])
         self.assertEqual(self.c.post('/records/student/new',data=self.student(campus='Campus B')).status_code,422)
