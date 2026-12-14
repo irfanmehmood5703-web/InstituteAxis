@@ -410,6 +410,7 @@ def configure_records(app, db, Student, Employee):
             sections=STUDENT_SECTIONS if kind == "student" else app.extensions['school_settings_helpers']['employee_sections'](),
             primary_sections=primary_sections, optional_sections=optional_sections,
             show_optional_fields=bool(optional_keys.intersection(errors or ())),
+            admission_options=app.extensions['institute_setup_helpers']['form_payload']() if kind=='student' else None,
             upload_settings=app.extensions['school_settings_helpers']['config']('hrm:employee-fields') if kind=='employee' else {},
             choices=setup_choices(), families=families, photo=photo, guardian_photo=guardian_photo, files=[f for f in files if not f.photo],
             communication=STUDENT_COMMUNICATION, title=("Update " if obj else "Add ")+kind.title()), response_status
@@ -818,7 +819,7 @@ def configure_records(app, db, Student, Employee):
                 return jsonify(error='The school setup changed. Reload and try again.'), 409
         item = dict(value=value, label=value, category=category, class_name=cls)
         if admission_scope:
-            item['admission_options'] = mapping_helper['payload'](refresh=True)
+            item['admission_options'] = mapping_helper['form_payload'](refresh=True)
         return jsonify(item)
 
     @bp.route("/settings", methods=["GET", "POST"])

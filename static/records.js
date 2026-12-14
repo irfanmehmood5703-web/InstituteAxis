@@ -1,7 +1,7 @@
 'use strict';
 document.addEventListener('DOMContentLoaded', () => {
   const admissionForm = document.querySelector('form[data-kind="student"]');
-  let admissionMappings;
+  let admissionMappings = admissionForm ? JSON.parse(admissionForm.dataset.admissionOptions) : null;
   let applyAdmissionMap = () => {};
   if (admissionForm) {
     const keys = ['campus','class_name','section','group_name','academic_session','fee_plan'];
@@ -9,13 +9,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const original = Object.fromEntries(keys.map(key => [key, fields[key].value]));
     const catalog = Object.fromEntries(keys.map(key => [key, [...fields[key].options].filter(o => o.value).map(o => ({value:o.value,label:o.textContent}))]));
     const feedback = document.getElementById('admission-map-feedback');
-    function setChoices(key, allowed, preserve) {
+    function setChoices(key, allowed, preserve, showUnlinked = false) {
       const select = fields[key], value = select.value;
       const values = allowed === null ? catalog[key].map(o => o.value) : allowed;
       select.replaceChildren(new Option('Select ' + select.labels[0].textContent.replace('*','').trim(),''));
-      if (key === 'fee_plan') {
-        // Show the entire school fee-plan catalog, even when the selected class
-        // is mapped to a subset. Keep the server's class-map restrictions intact.
+      if (key === 'fee_plan' || (showUnlinked && allowed !== null)) {
+        // Make existing catalog choices visible while enforcing class links.
         const all = [...new Set([...catalog[key].map(o => o.value), ...values])];
         all.sort((a,b) => a.localeCompare(b));
         all.forEach(v => {
@@ -41,22 +40,19 @@ document.addEventListener('DOMContentLoaded', () => {
       setChoices('class_name',mapped ? maps.map(r => r.class_name) : null,preserve);
       const row = maps.find(r => r.class_name === fields.class_name.value);
       for (const [key,source] of [['section','sections'],['group_name','groups'],['fee_plan','fee_plans']]) {
-        setChoices(key,mapped ? (row?.[source] || []) : null,preserve);
+        setChoices(key,mapped ? (row?.[source] || []) : null,preserve,key === 'fee_plan' || Boolean(row));
       }
       setChoices('academic_session',mapped ? (row ? [row.academic_session] : []) : null,preserve);
       if (row && !fields.academic_session.value) fields.academic_session.value = row.academic_session;
       feedback.textContent = inactive ? 'This campus is inactive. New admissions need an active campus.' :
         row && !row.fee_plans?.length ? 'This class has no linked fee plan. Configure and link a fee schedule before saving the admission.' : mapped ?
-        'All fee plans are listed. Plans not linked to this class cannot be assigned until linked in Core Settings → Institute Setup. Other choices follow the campus/class map.' :
+        'Options marked not linked belong to the school catalog. Use Add Section or Add Group/Discipline to link one to the selected class.' :
         'This campus has no class map yet. Existing catalog choices remain available; set up its links in Core Settings → Institute Setup.';
       document.getElementById('class_name').dispatchEvent(new Event('subjects-refresh'));
     };
     fields.campus.addEventListener('change',applyAdmissionMap);
     fields.class_name.addEventListener('change',applyAdmissionMap);
-    fetch('/workspace/core/admission-options').then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(data => { if (!admissionMappings) { admissionMappings = data; applyAdmissionMap(); } }).catch(() => {
-      if (admissionMappings) return;
-      feedback.textContent = 'Could not load the class map. Reload before saving; the server still checks your selections.';
-    });
+    applyAdmissionMap();
     admissionForm.addEventListener('catalog-option-added', event => {
       const category = event.detail.category;
       if (catalog[category] && !catalog[category].some(item => item.value === event.detail.value)) {

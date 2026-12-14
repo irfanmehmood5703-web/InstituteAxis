@@ -246,6 +246,25 @@ class InstituteSetupTests(unittest.TestCase):
         self.assertEqual(other.data['sections'], ['A'])
         self.assertEqual(other.data['groups'], ['General'])
 
+    def test_inline_group_append_preserves_the_admission_forms_existing_scope(self):
+        from html import unescape
+        import json
+
+        self.assertEqual(self.mapping(sections=['A', 'B'], groups=['General', 'Science']).status_code, 302)
+        route = '/records/student/new'
+        page = self.c.get(route).get_data(as_text=True)
+        options = json.loads(unescape(re.search(r'data-admission-options="([^"]+)"', page).group(1)))
+        row = options['maps']['Campus A'][0]
+        self.assertEqual(row['groups'], ['General', 'Science'])
+        self.assertEqual(row['sections'], ['A', 'B'])
+        response = self.c.post('/records/options', data=dict(
+            _csrf=self.csrf, admission_scope='1', category='group_name', value='Another',
+            campus='Campus A', class_name='Class A'))
+        self.assertEqual(response.status_code, 200)
+        updated = response.json['admission_options']['maps']['Campus A'][0]
+        self.assertEqual(updated['groups'], ['General', 'Science', 'Another'])
+        self.assertEqual(updated['sections'], ['A', 'B'])
+
     def test_campuses_have_independent_maps_and_disabled_maps_are_not_fallback(self):
         self.mapping();self.mapping(campus='Campus B',sections=['B'],groups=['Science'],academic_session='2027-28',fee_plans=['Plan B'])
         self.assertEqual(self.c.post('/records/student/new',data=self.student(campus='Campus B')).status_code,422)

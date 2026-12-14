@@ -101,6 +101,14 @@ def configure_institute_setup(app, db):
         request.school_mapping_payload=dict(campuses=campuses,maps=maps)
         return request.school_mapping_payload
 
+    def form_payload(refresh=False):
+        options = payload(refresh=refresh)
+        allowed = getattr(g, 'access_campuses', None)
+        if allowed is None:
+            return options
+        return {key: {campus: value for campus, value in rows.items() if campus in allowed}
+                for key, rows in options.items()}
+
     def validate_admission(data,old=None,fresh=False):
         # Historical selections can be retained when the student's linked cohort
         # is unchanged; new combinations must pass server-side map validation.
@@ -169,7 +177,7 @@ def configure_institute_setup(app, db):
         row.data = {**row.data, field: [*current, value]}
         return True
 
-    app.extensions['institute_setup_helpers']=dict(payload=payload,validate_admission=validate_admission,
+    app.extensions['institute_setup_helpers']=dict(payload=payload,form_payload=form_payload,validate_admission=validate_admission,
                                                     link_admission_option=link_admission_option)
 
     @app.context_processor
