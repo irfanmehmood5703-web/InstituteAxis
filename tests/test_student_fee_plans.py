@@ -26,6 +26,32 @@ class StudentFeePlanTests(unittest.TestCase):
     def generate(self,month='2026-09',**changes):
         data=dict(month=month,due=month+'-10',student_ids=str(self.s.id),particular='Tuition Fee',include_arrears='on');data.update(changes)
         return self.post('/generate',**data)
+    def test_saved_plan_generates_all_due_fees_without_particular_selection(self):
+        Head = app.extensions['fee_setup_models']['head']
+        fees = [('Tuition Fee', 350000, 'monthly'), ('Annual Charges', 300000, 'first'),
+                ('Registration Fee', 200000, 'manual')]
+        for head, _, timing in fees:
+            db.session.add(Head(key=head, label=head, timing=timing, months=[]))
+        lines = [dict(particular=head, actual=amount, net=amount, discount=0, arrears=0)
+                 for head, amount, _ in fees]
+        db.session.add(self.P(student_id=self.s.id, effective='2026-12',
+                              data=dict(lines=lines, due_day=20)))
+        db.session.commit()
+
+        page = self.c.get('/workspace/student-fee-plans/generate?month=2026-12')
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(b'name="particular"', page.data)
+        self.assertIn(b'aria-label="Fee breakdown"', page.data)
+        for month in ('2026-12', '2027-01'):
+            response = self.post('/generate', month=month, student_ids=str(self.s.id), timing_mode='plan')
+            self.assertEqual(response.status_code, 302)
+        first, second = self.m['bill'].query.order_by(self.m['bill'].month).all()
+        self.assertEqual({x['particular']: x['amount'] for x in first.lines},
+                         {head: amount for head, amount, _ in fees})
+        self.assertEqual(first.total, 850000)
+        self.assertEqual([x['particular'] for x in second.lines], ['Tuition Fee'])
+        self.assertEqual(second.total, 350000)
+
     def test_create_update_view_and_zero_rows(self):
         self.assertIn(b'Fictional Student',self.c.get('/workspace/student-fee-plans').data)
         self.assertEqual(self.save().status_code,302)
