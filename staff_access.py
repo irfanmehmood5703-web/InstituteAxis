@@ -319,13 +319,24 @@ def configure_staff_access(app,db,Student,Employee):
             if (special.cancelled or endpoint!='ops.pay' or form.get('mode','current')!='current'
                 or str(special.student_id)!=form.get('student_id') or set(requested)!={special.bill_id}):
                 raise ValueError('Choose the special fee again.')
+        through = None
+        if endpoint == 'ops.pay':
+            mode = form.get('mode', 'current')
+            if mode not in ('current', 'all', 'through'):
+                raise ValueError('Choose a valid challan payment option.')
+            if mode == 'through':
+                from challan_carryover import through_challan
+                through = through_challan(Bill, form.get('student_id'), form.get('bill_id'))
         for bid,items in requested.items():
             bill=db.session.get(Bill,bid)
             if not bill:abort(403,'A selected challan is outside the available campus scope.')
             student=db.get_or_404(Student,bill.student_id);detail=rm['student'].query.filter_by(student_id=student.id).first();campus=(detail.data if detail else {}).get('campus','')
             if not campus:raise ValueError('Set the student campus before requesting approval.')
             if endpoint=='ops.pay':
-                if str(student.id)!=form.get('student_id') or (form.get('mode','current')=='current' and str(bill.id)!=form.get('bill_id')):raise ValueError('A selected amount is outside this payment form.')
+                if (str(student.id) != form.get('student_id')
+                        or (mode == 'current' and str(bill.id) != form.get('bill_id'))
+                        or (through and bill.month > through.month)):
+                    raise ValueError('A selected amount is outside this payment form.')
             elif request.path.endswith('family-payment') or form.get('_family')=='1':
                 if str((detail.data if detail else {}).get('family_no',''))!=form.get('number',''):raise ValueError('A selected challan is outside this family.')
             else:

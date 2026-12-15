@@ -8,6 +8,7 @@ from sqlalchemy import String,cast,and_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from operations import money
+from challan_carryover import prior_challan_totals
 from school_clock import school_today
 from special_fees import (MAX_INTEGER_PAISA, OPENING_DUES_ONLY, SPECIAL_ONLY,
                           is_special_only, merge_monthly, normal_bill_filter)
@@ -448,6 +449,7 @@ def configure_student_fee_plans(app, db, Student):
             previews[s.id]=rows
         special_due=Counter()
         eligible_ids=[s.id for s in eligible_students]
+        previous_dues = prior_challan_totals(Bill, dict.fromkeys(eligible_ids, selected_month))
         specials=app.extensions['special_fee_helpers']
         for charge in specials['pending'](eligible_ids,selected_month):
             special_due[charge.student_id]+=specials['amount'](charge.campaign)
@@ -456,5 +458,5 @@ def configure_student_fee_plans(app, db, Student):
                 if is_special_only(bill):
                     special_due[bill.student_id]+=bill.remaining
         fine_helper=app.extensions.get('fine_queue_helpers');pending_fines=fine_helper['rows']() if fine_helper else []
-        return render('student_fee_plan_generate.html',special_due=special_due,pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,previews=previews,filter_choices=app.extensions['record_helpers']['choices'](),today=school_date.isoformat(),selected_month=selected_month)
+        return render('student_fee_plan_generate.html',special_due=special_due,previous_dues=previous_dues,pending_fines=pending_fines,fine_review_token=fine_helper['token'](pending_fines) if fine_helper else '',title='Generate from Student Fee Plans',students=eligible_students,previews=previews,filter_choices=app.extensions['record_helpers']['choices'](),today=school_date.isoformat(),selected_month=selected_month)
     app.register_blueprint(bp)

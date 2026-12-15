@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
 from school_clock import school_today,normalize_clock,attendance_clock
 from receipt_particulars import allocation_for_payment
+from challan_carryover import through_challan
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for, has_request_context, send_file, make_response
 from sqlalchemy import case
@@ -878,7 +879,8 @@ def configure_operations(app, db, Student, Employee):
                 group=groups.setdefault(key,dict(family_no=family_no,bills=[]))
                 group['bills'].append(bill)
             family_groups=list(groups.values())
-        return render('fees.html',title={'inactive-fees':'Inactive Student Fee & Status Management','paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
+        from special_fees import is_special_only
+        return render('fees.html',is_special_only=is_special_only,title={'inactive-fees':'Inactive Student Fee & Status Management','paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
 
     @bp.route('/generate-challans',methods=['GET','POST'])
     def generate_challans():
@@ -943,15 +945,23 @@ def configure_operations(app, db, Student, Employee):
 
     @bp.route('/pay',methods=['GET','POST'])
     def pay():
-        sid=request.values.get('student_id')
-        bill_id=request.values.get('bill_id')
-        mode=request.values.get('mode','current')
+        inputs = request.form if request.method == 'POST' else request.args
+        sid = inputs.get('student_id')
+        bill_id = inputs.get('bill_id')
+        mode = inputs.get('mode', 'current')
         s=db.get_or_404(Student,int(sid or '0'))
-        rows=Bill.query.filter_by(student_id=s.id).order_by(Bill.month,Bill.id).all()
-        if mode=='current': rows=[b for b in rows if str(b.id)==bill_id]
-        rows=[b for b in rows if b.remaining>0]
+        if mode not in ('current', 'all', 'through'):
+            raise ValueError('Choose a valid challan payment option.')
+        bills = Bill.query.filter_by(student_id=s.id).order_by(Bill.month, Bill.id)
+        through = None
+        if mode == 'current':
+            bills = bills.filter(Bill.id == inputs.get('bill_id', type=int))
+        elif mode == 'through':
+            through = through_challan(Bill, s.id, bill_id)
+            bills = bills.filter(Bill.month <= through.month)
+        rows = [bill for bill in bills if bill.remaining > 0]
         special=None
-        if raw_special:=request.values.get('special_fee'):
+        if raw_special:=inputs.get('special_fee'):
             if not re.fullmatch(r'[1-9][0-9]{0,9}',raw_special):abort(404)
             special_helpers=app.extensions['special_fee_helpers']
             special,_=special_helpers['scope_charge'](int(raw_special))
@@ -959,6 +969,12 @@ def configure_operations(app, db, Student, Employee):
             if not special_helpers['assess'](special,s)['trusted']:
                 raise ValueError('Review the saved allocation before taking a payment for this special fee.')
         if request.method=='POST':
+            if through:
+                allowed_ids = {b.id for b in rows}
+                for key, value in request.form.items():
+                    match = re.fullmatch(r'(?:amount|discount)_(\d+)|line_(?:amount|discount)_(\d+)_\d+', key)
+                    if match and int(match[1] or match[2]) not in allowed_ids and money(value):
+                        raise ValueError('A selected amount is outside this payment form.')
             token=request.form.get('token','')
             if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}',token): raise ValueError('Reload this payment form.')
             if Receipt.query.filter(Receipt.token.like(token+':%')).first(): raise ValueError('This payment was already submitted.')
@@ -966,7 +982,7 @@ def configure_operations(app, db, Student, Employee):
             account=request.form.get('account','').strip()
             if not account: raise ValueError('Receiving account is required.')
             count=0;changes=[]
-            locked=Bill.query.filter(Bill.id.in_([b.id for b in rows])).with_for_update().all()
+            locked=Bill.query.filter(Bill.id.in_([b.id for b in rows])).order_by(Bill.id).with_for_update().populate_existing().all()
             for b in locked:
                 aggregate_keys=('amount_'+str(b.id),'discount_'+str(b.id))
                 has_aggregate=any(key in request.form for key in aggregate_keys)
@@ -1012,9 +1028,10 @@ def configure_operations(app, db, Student, Employee):
                 return redirect(url_for('special_fees.detail',cid=special.campaign_id))
             flash('Payment saved. Requested messages are recorded, but no provider is connected.','success')
             return redirect(url_for('ops.history',student_id=s.id,detail='1'))
-        title='Pay special fee' if special else 'Pay all dues' if mode=='all' else 'Pay this challan'
+        title = ('Pay special fee' if special else 'Pay all dues' if mode == 'all' else
+                 'Pay through ' + through.month if through else 'Pay this challan')
         return render('pay.html',title=title,student=s,rows=rows,token=secrets.token_urlsafe(24),
-                      mode=mode,particulars=payment_particulars,special=special)
+                      mode=mode,particulars=payment_particulars,special=special,through=through)
 
     @bp.route('/fee-action',methods=['POST'])
     def fee_action():

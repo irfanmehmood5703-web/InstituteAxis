@@ -2,6 +2,8 @@
 import hmac,re,io,base64,json
 import qrcode
 from collections import OrderedDict
+from challan_carryover import prior_challan_totals
+from special_fees import is_special_only
 from flask import Blueprint,abort,render_template,request,session,redirect,url_for,send_file
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
@@ -108,6 +110,15 @@ def configure_challan_branding(app,db,Student):
         students={s.id:s for s in Student.query.filter(Student.id.in_({b.student_id for b in bills})).all()}
         details=app.extensions['record_helpers']['raw_many']('student',list(students.values()))
         brand=app.extensions['branding_values'];consumers=app.extensions['challan_consumer_helpers']['many'](bills);all_rows=rows();photos=brand['prefetch_photos']('student',list(students.values())) if any(settings(details.get(s.id,{}).get('campus',''),all_rows)['show_photo'] for s in students.values()) else {}
+        # Only the latest monthly statement for each student shows the
+        # cumulative balance when several months are selected for printing.
+        latest_selected = {}
+        if action != 'family':
+            for bill in sorted(bills, key=lambda b: (b.month, b.id)):
+                if not is_special_only(bill):
+                    latest_selected[bill.student_id] = bill
+        previous = prior_challan_totals(ops['bill'], {
+            sid: bill.month for sid, bill in latest_selected.items()})
         groups=OrderedDict()
         for bill in sorted(bills,key=lambda b:(b.student_id,b.month,b.id)):
             s=students[bill.student_id];d=details.get(s.id,{});campus=d.get('campus','')
@@ -120,7 +131,8 @@ def configure_challan_branding(app,db,Student):
                     for flag in ('hide_zero','hide_status','show_payment_qr'):config[flag]=bool(form.get(flag))
                 groups[key]=dict(config=config,school=brand['school'](campus),campus=campus,entries=[],family=d.get('family_no','') if action=='family' else '',total=0)
             photo=photos.get(('student',s.id))
-            groups[key]['entries'].append(dict(bill=bill,student=s,details=d,photo=url_for('challan_branding.student_photo',bill_id=bill.id) if photo else '',reference_qr=reference_qr(bill,consumers.get(bill.id,'')) if groups[key]['config']['show_challan_qr'] else '',consumer=consumers.get(bill.id,''),payment_qr=url_for('challan_payment_qr',bill_id=bill.id) if app.extensions['challan_consumer_helpers']['payment_url'](bill,consumers.get(bill.id,''),groups[key]['config']) else ''))
+            groups[key]['entries'].append(dict(bill=bill,student=s,previous_dues=(
+                previous.get(s.id, 0) if latest_selected.get(s.id) is bill else 0),details=d,photo=url_for('challan_branding.student_photo',bill_id=bill.id) if photo else '',reference_qr=reference_qr(bill,consumers.get(bill.id,'')) if groups[key]['config']['show_challan_qr'] else '',consumer=consumers.get(bill.id,''),payment_qr=url_for('challan_payment_qr',bill_id=bill.id) if app.extensions['challan_consumer_helpers']['payment_url'](bill,consumers.get(bill.id,''),groups[key]['config']) else ''))
             groups[key]['total']+=bill.remaining
         return dict(sheets=list(groups.values()))
     app.extensions['challan_branding_helpers']=dict(settings=settings,print_context=print_context,reference_qr=reference_qr,inline_qr=inline_qr)

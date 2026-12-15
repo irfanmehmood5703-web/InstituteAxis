@@ -289,12 +289,34 @@
   min-width: 13rem;
 }
 
-#challan-generation .challan-preview :is([data-fee="actual"], [data-fee="net"]) {
+#challan-generation .challan-preview [data-fee="net"] {
   font-weight: 700;
 }
 
+#challan-generation .challan-preview .challan-fee-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 5px 7px;
+  border: 2px solid #39755e;
+  border-radius: 5px;
+  background: #e3f1e9;
+  color: #173d2c;
+  font-weight: 750;
+}
+
+#challan-generation .challan-preview .challan-fee-total > :last-child {
+  white-space: nowrap;
+}
+
+#challan-generation .challan-preview .challan-fee-total strong {
+  font-weight: 800;
+}
+
 #challan-generation .challan-preview [data-fee-breakdown] {
-  margin: 5px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: 12px;

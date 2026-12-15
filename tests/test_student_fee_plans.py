@@ -1,5 +1,5 @@
 """Dated fee assignments, monetary bounds and billing integration, fictional data only."""
-import os,unittest
+import os,re,unittest
 from datetime import date
 os.environ['DATABASE_URL']='sqlite:///:memory:'
 from app import app,db,Student
@@ -51,6 +51,46 @@ class StudentFeePlanTests(unittest.TestCase):
         self.assertEqual(first.total, 850000)
         self.assertEqual([x['particular'] for x in second.lines], ['Tuition Fee'])
         self.assertEqual(second.total, 350000)
+
+    def test_older_balances_roll_forward_on_print_without_creating_a_second_debt(self):
+        self.assertEqual(self.save(discount_1='0').status_code, 302)
+        Bill = self.m['bill']
+        for month in ('2026-09', '2026-10', '2026-11'):
+            self.assertEqual(self.generate(month).status_code, 302)
+        first, second, third = Bill.query.order_by(Bill.month).all()
+
+        def pay(anchor, mode, **amounts):
+            route = '/workspace/pay'
+            scope = dict(student_id=str(self.s.id), bill_id=str(anchor.id), mode=mode)
+            page = self.c.get(route, query_string=scope)
+            self.assertEqual(page.status_code, 200)
+            token = re.search(rb'name="token" value="([^"]+)"', page.data).group(1).decode()
+            response = self.c.post(route, data=dict(
+                _csrf=self.csrf, token=token, paid_date='2026-10-15',
+                account='Cash in Hand', **scope, **amounts))
+            return page, response
+
+        def print_challan(bill):
+            return self.c.post('/workspace/fee-action', data=dict(
+                _csrf=self.csrf, action='branded', ids=str(bill.id))).data
+
+        self.assertEqual(pay(first, 'current', **{f'amount_{first.id}':'1000'})[1].status_code, 302)
+        self.assertIn(b'Previous unpaid challans</th><td>2,500', print_challan(second))
+        self.assertIn(b'Total payable</th><td>6,000', print_challan(second))
+        self.assertIn(b'Previous unpaid challans</th><td>6,000', print_challan(third))
+        self.assertIn(b'Total payable</th><td>9,500', print_challan(third))
+        dashboard = app.extensions['operation_helpers']['dashboard']
+        self.assertEqual(dashboard()['due'], 950000)
+
+        rejected = pay(second, 'through', **{f'amount_{third.id}':'3500'})[1]
+        self.assertEqual(rejected.status_code, 422)
+        page, paid = pay(second, 'through',
+                         **{f'amount_{first.id}':'2500', f'amount_{second.id}':'3500'})
+        self.assertNotIn(f'name="line_amount_{third.id}_'.encode(), page.data)
+        self.assertEqual(paid.status_code, 302)
+        self.assertEqual((first.remaining, second.remaining, third.remaining), (0, 0, 350000))
+        self.assertEqual(dashboard()['due'], 350000)
+        self.assertNotIn(b'Previous unpaid challans', print_challan(third))
 
     def test_create_update_view_and_zero_rows(self):
         self.assertIn(b'Fictional Student',self.c.get('/workspace/student-fee-plans').data)
