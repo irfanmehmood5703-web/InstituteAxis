@@ -412,7 +412,7 @@ def configure_student_fee_plans(app, db, Student):
             rows=[]
             for x in p.data['lines']:
                 head=x['particular'];rule=helper['effective_rule'](head,x);first=s.id not in existing_students
-                rows.append(dict(head=head,actual=x['actual'],discount=x['discount'],net=x['net'],auto=rule['timing'] not in ('manual','fine'),eligible_auto=helper['eligible'](rule,selected_month,first,False),eligible_selected=helper['eligible'](rule,selected_month,first,True),arrears=x['arrears'] if (s.id,head) not in claimed and f"student:{s.id}:particular:{head}" not in used_arrears else 0))
+                rows.append(dict(head=head,label=rule['label'],actual=x['actual'],discount=x['discount'],net=x['net'],auto=rule['timing'] not in ('manual','fine'),eligible_auto=helper['eligible'](rule,selected_month,first,False),eligible_selected=helper['eligible'](rule,selected_month,first,True),arrears=x['arrears'] if (s.id,head) not in claimed and f"student:{s.id}:particular:{head}" not in used_arrears else 0))
             previews[s.id]=rows
         special_due=Counter()
         eligible_ids=[s.id for s in eligible_students]
