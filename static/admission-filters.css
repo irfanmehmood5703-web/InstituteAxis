@@ -249,3 +249,68 @@
 .parent-inquiry-controls a{font-weight:650}
 .parent-inquiry-panel summary{cursor:pointer;width:max-content}
 #parent-inquiry-copy-status:empty{display:none}
+
+
+#challan-generation .challan-preview {
+  border-color: #65897c;
+}
+
+#challan-generation .challan-preview table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+#challan-generation .challan-preview th,
+#challan-generation .challan-preview td {
+  padding: 8px 10px;
+  border-right: 1px solid #78968b;
+  border-bottom: 1px solid #78968b;
+}
+
+#challan-generation .challan-preview th {
+  border-right-color: #90b5a7;
+  border-bottom: 2px solid #164432;
+}
+
+#challan-generation .challan-preview tr > :last-child {
+  border-right: 0;
+}
+
+#challan-generation .challan-preview tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+#challan-generation .challan-preview :is(th, td):nth-child(n + 6) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#challan-generation .challan-preview td:has([data-fee-breakdown]) {
+  min-width: 13rem;
+}
+
+#challan-generation .challan-preview :is([data-fee="actual"], [data-fee="net"]) {
+  font-weight: 700;
+}
+
+#challan-generation .challan-preview [data-fee-breakdown] {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#challan-generation .challan-preview [data-fee-breakdown] li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 3px 0;
+  border-top: 1px solid #afc4ba;
+  text-align: left;
+}
+
+#challan-generation .challan-preview [data-fee-breakdown] li > :last-child {
+  white-space: nowrap;
+  text-align: right;
+}
