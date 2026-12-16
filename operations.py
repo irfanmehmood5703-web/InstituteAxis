@@ -1028,8 +1028,7 @@ def configure_operations(app, db, Student, Employee):
                 return redirect(url_for('special_fees.detail',cid=special.campaign_id))
             flash('Payment saved. Requested messages are recorded, but no provider is connected.','success')
             return redirect(url_for('ops.history',student_id=s.id,detail='1'))
-        title = ('Pay special fee' if special else 'Pay all dues' if mode == 'all' else
-                 'Pay through ' + through.month if through else 'Pay this challan')
+        title = 'Pay special fee' if special else 'Pay all dues' if mode == 'all' else 'Pay'
         return render('pay.html',title=title,student=s,rows=rows,token=secrets.token_urlsafe(24),
                       mode=mode,particulars=payment_particulars,special=special,through=through)
 

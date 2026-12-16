@@ -82,6 +82,18 @@ class StudentFeePlanTests(unittest.TestCase):
         dashboard = app.extensions['operation_helpers']['dashboard']
         self.assertEqual(dashboard()['due'], 950000)
 
+        register = self.c.get('/workspace/fees/payments?bill_month=2026-10')
+        self.assertEqual(register.status_code, 200)
+        pay_button = re.search(rb'<button[^>]+class="challan-action challan-pay"[^>]+>Pay</button>', register.data)
+        self.assertIsNotNone(pay_button)
+        payment_url = re.search(rb'data-payment-url="([^"]+)"', pay_button.group())[1]
+        payment_page = self.c.get(payment_url.decode().replace('&amp;', '&'))
+        self.assertEqual(payment_page.status_code, 200)
+        self.assertIn(b'Total payable: Rs. 6,000', payment_page.data)
+        self.assertIn(f'name="line_amount_{first.id}_'.encode(), payment_page.data)
+        self.assertIn(f'name="line_amount_{second.id}_'.encode(), payment_page.data)
+        self.assertNotIn(f'name="line_amount_{third.id}_'.encode(), payment_page.data)
+
         rejected = pay(second, 'through', **{f'amount_{third.id}':'3500'})[1]
         self.assertEqual(rejected.status_code, 422)
         page, paid = pay(second, 'through',
