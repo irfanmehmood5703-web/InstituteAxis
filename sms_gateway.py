@@ -295,9 +295,9 @@ def configure_sms_gateway(app,db,Student):
         row.status='Queued for SMS App'
         return created
 
-    def auto_attendance_queue(row,campus):
-        # The explicit Save & Send SMS action is the approval for direct queueing.
-        # Staff must separately hold communication-create access for this campus.
+    def queue_campus_message(row, campus, audit_action):
+        # An explicit send request can queue directly for a unique campus phone.
+        # Staff must hold communication-create access for that campus.
         principal=getattr(g,'staff_principal',None)
         permitted=(session.get('owner_id') and principal is None) or (principal is not None and campus in app.extensions['staff_access_helpers']['grant'](principal,'communication.create'))
         if session.get('demo') or not permitted:return 0,'Owner review required for this account.'
@@ -307,9 +307,17 @@ def configure_sms_gateway(app,db,Student):
         try:items=candidates(row,device)
         except ValueError as error:return 0,str(error)
         created=enqueue_items(row,device,items)
-        audit('Auto queue student attendance SMS',request_id=row.id,device_id=device.id,count=created,staff_id=principal.id if principal is not None else None)
+        audit(audit_action,request_id=row.id,device_id=device.id,count=created,staff_id=principal.id if principal is not None else None)
         return created,''
+
+    def auto_attendance_queue(row,campus):
+        return queue_campus_message(row, campus, 'Auto queue student attendance SMS')
+
+    def fee_receipt_queue(row, campus):
+        return queue_campus_message(row, campus, 'Queue fee receipt SMS')
+
     app.extensions['auto_attendance_sms_queue']=auto_attendance_queue
+    app.extensions['fee_receipt_sms_queue']=fee_receipt_queue
 
     def direct_blaster_queue(row,campus):
         # The explicit Send SMS action is the owner approval; dispatch stays on

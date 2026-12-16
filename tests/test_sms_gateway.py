@@ -132,6 +132,71 @@ class SmsGatewayTests(unittest.TestCase):
             self.assertEqual(self.M['job'].query.count(),2)
             self.assertEqual(ops['workflow'].query.filter_by(kind='message').count(),1)
             db.session.remove()
+    def test_fee_receipt_request_queues_campus_sms_only_for_posted_payment(self):
+        from datetime import date
+
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            rm = app.extensions['record_models']
+            ops = app.extensions['ops_models']
+            student = Student(admission_no='RECEIPT-QA', name='Fictional Receipt Pupil',
+                              class_name='One', status='Active', phone='+12025550123')
+            db.session.add(student)
+            db.session.flush()
+            sid = student.id
+            db.session.add(rm['student'](student_id=sid, data={'campus': 'North'}))
+            bill = ops['bill'](student_id=sid, month='2026-12', due=date(2026, 12, 20),
+                               lines=[dict(particular='Registration Fee', amount=200000),
+                                      dict(particular='Tuition Fee', amount=350000)])
+            db.session.add(bill)
+            db.session.commit()
+            bid = bill.id
+            db.session.remove()
+
+        data = dict(_csrf=self.login(), student_id=sid, bill_id=bid, mode='through',
+                    token='receipt_sms_' + 'a' * 30, paid_date='2026-12-16',
+                    account='Cash in Hand', action='send', app_sms='on', father_contact='on',
+                    **{f'line_amount_{bid}_0': '2000'})
+        popup = self.c.post('/workspace/pay?payment_popup=1', data=data)
+        self.assertEqual(popup.status_code, 302)
+        self.assertIn('payment_popup=1', popup.location)
+        self.assertEqual(self.c.get(popup.location).data, b'')
+        history = self.c.get(popup.location.replace('&payment_popup=1', ''))
+        self.assertIn(b'1 fee receipt SMS queued', history.data)
+        self.heartbeat()
+        pending = self.call('pending').json
+        self.assertEqual(pending['total'], 2)
+        receipt_sms = next(job for job in pending['jobs'] if job['id'] != 'j' * 43)
+        self.assertEqual(receipt_sms['phone'], '+12025550123')
+        self.assertEqual(receipt_sms['text'], 'Fee receipt: Rs. 2,000.00 received for Fictional Receipt Pupil on 2026-12-16. Fictional SMS School')
+
+        self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 422)
+        data.update(action='save', token='receipt_sms_' + 'b' * 30)
+        del data[f'line_amount_{bid}_0']
+        data[f'line_amount_{bid}_1'] = '1000'
+        self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 302)
+        self.assertEqual(self.call('pending').json['total'], 2)
+
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            db.session.get(self.M['device'], 1).active = False
+            db.session.commit()
+            db.session.remove()
+        direct = self.c.post('/workspace/direct-payment', data={
+            **data, 'action': 'send', 'token': 'receipt_sms_' + 'c' * 30,
+            'number': sid, 'lookup': 'sid', f'amount_{bid}': '1000',
+        }, follow_redirects=True)
+        self.assertIn(b'Fee receipt SMS not queued', direct.data)
+        self.assertIn(b'Communication Requests', direct.data)
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            self.assertEqual(ops['receipt'].query.count(), 3)
+            self.assertEqual(self.M['job'].query.count(), 2)
+            rows = ops['workflow'].query.filter_by(kind='message').order_by(ops['workflow'].id).all()
+            self.assertEqual([row.status for row in rows], ['Queued for SMS App', 'Pending SMS review'])
+            self.assertEqual(db.session.get(ops['bill'], bid).remaining, 150000)
+            db.session.remove()
+
     def test_followup_sms_uses_unique_campus_device_and_institute_name(self):
         with app.test_request_context('/'):
             g.institute_engine=app.extensions['identity_helpers']['engine'](self.school_id)

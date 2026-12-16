@@ -94,4 +94,4 @@ autoButton.addEventListener('click',()=>{
 });
 form.addEventListener('input',calculate);form.addEventListener('submit',e=>{if(!calculate())e.preventDefault()});calculate();})();
 </script>
-{% if not special %}{{m.communication()}}{% endif %}<div class="form-actions"><a class="button secondary" href="{{url_for('special_fees.detail',cid=special.campaign_id) if special else url_for('ops.fees',mode='payments')}}">Cancel</a><button name="action" value="save">Submit payment</button>{% if not special %}<button name="action" value="send">Submit & request receipt message</button>{% endif %}</div></form>{% endblock %}
+{% if not special %}{{m.communication(fee_receipt=true)}}{% endif %}<div class="form-actions"><a class="button secondary" href="{{url_for('special_fees.detail',cid=special.campaign_id) if special else url_for('ops.fees',mode='payments')}}">Cancel</a><button name="action" value="save">Submit payment</button>{% if not special %}<button name="action" value="send">Submit & request receipt message</button>{% endif %}</div></form>{% endblock %}

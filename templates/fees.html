@@ -115,6 +115,7 @@ frame.addEventListener('load',()=>{
     // A successful payment redirects to Payment History. Show that page in
     // the main window instead of nesting the entire site inside the popup.
     if(destination.origin===window.location.origin&&destination.pathname!==initialPaymentPath){
+      destination.searchParams.delete('payment_popup');
       window.location.assign(destination.href);
     }
   }catch(error){

@@ -199,11 +199,11 @@ def configure_operations(app, db, Student, Employee):
     def selected(name='ids'):
         try: return list(dict.fromkeys(int(x) for x in request.form.getlist(name)))
         except ValueError: raise ValueError('Invalid selection.')
-    def queue(subject, ids, audience='parent', event=None, context=None):
+    def queue(subject, ids, audience='parent', event=None, context=None, body=None):
         prefs={k: request.form.get(k)=='on' for k in ['father_contact','mother_contact','student_contact','app_sms','branded_sms','whatsapp_sms','parent_notification','teacher_notification']}
         if audience in ('staff','teacher'):
             prefs.update({k:request.form.get(k)=='on' for k in ('personal_mobile','home_phone','emergency_contact')})
-        snapshots=app.extensions['school_settings_helpers']['message_snapshots'](subject,ids,audience,event=event,context=context)
+        snapshots=app.extensions['school_settings_helpers']['message_snapshots'](body if body is not None else subject,ids,audience,event=event,context=context)
         school_identity=getattr(g,'school_identity',None) or {}
         profile_model=app.extensions.get('institute_setup_models',{}).get('profile') or app.extensions.get('school_profile_model')
         profile=db.session.get(profile_model,1) if profile_model else None
@@ -218,6 +218,44 @@ def configure_operations(app, db, Student, Employee):
         row=Workflow(kind='message',status='Pending SMS review' if audience=='parent' and prefs['app_sms'] else 'Provider not configured',data=payload)
         db.session.add(row)
         return row
+    def queue_fee_receipts(receipts):
+        if request.form.get('action') != 'send':
+            return None
+        payments = defaultdict(list)
+        for receipt in receipts:
+            if receipt.amount > 0:
+                payments[receipt.student_id].append(receipt)
+        db.session.flush()
+        queued = 0
+        reasons = set()
+        for sid, student_receipts in payments.items():
+            amount = sum(r.amount for r in student_receipts)
+            paid_date = student_receipts[0].day.isoformat()
+            body = f'Fee receipt: Rs. {amount / 100:,.2f} received for [studentName] on {paid_date}. {{school_name}}'
+            row = queue('Fee receipt', [sid], body=body)
+            row.data = {**row.data, 'receipt_ids': [r.id for r in student_receipts]}
+            if not row.data['preferences']['app_sms']:
+                reasons.add('App SMS was unchecked.')
+                continue
+            detail = rm['student'].query.filter_by(student_id=sid).first()
+            campus = str((detail.data or {}).get('campus') or '') if detail else ''
+            created, reason = app.extensions['fee_receipt_sms_queue'](row, campus)
+            queued += created
+            if reason:
+                reasons.add(reason)
+        if not payments:
+            reasons.add('A receipt SMS requires a payment amount above zero.')
+        return queued, sorted(reasons)
+
+    def flash_receipt_sms(result):
+        if result is None:
+            return
+        queued, reasons = result
+        if queued:
+            flash(f'{queued} fee receipt SMS queued. Open the SMS App and tap Send Messages.', 'success')
+        for reason in reasons:
+            flash('Fee receipt SMS not queued. ' + reason, 'warning')
+
     def render(name, **kw):
         return render_template(name, choices=choices, today=school_today().isoformat(), statuses=app.extensions.get('attendance_control_helpers',{}).get('statuses',lambda k:STATUSES)(kw.get('kind','student')), **kw)
 
@@ -981,7 +1019,7 @@ def configure_operations(app, db, Student, Employee):
             paid_day=day(request.form.get('paid_date'))
             account=request.form.get('account','').strip()
             if not account: raise ValueError('Receiving account is required.')
-            count=0;changes=[]
+            count=0;changes=[];receipts=[]
             locked=Bill.query.filter(Bill.id.in_([b.id for b in rows])).order_by(Bill.id).with_for_update().populate_existing().all()
             for b in locked:
                 aggregate_keys=('amount_'+str(b.id),'discount_'+str(b.id))
@@ -1018,16 +1056,19 @@ def configure_operations(app, db, Student, Employee):
                 receipt_notes='[SF-LINES]'+json.dumps(allocations,separators=(',',':'))+'\n'+user_notes
                 receipt=Receipt(student_id=s.id,bill_id=b.id,amount=amount,discount=discount,day=paid_day,account=account,discount_account=request.form.get('discount_account','Discounts'),notes=receipt_notes,token=token+':'+str(b.id));db.session.add(receipt)
                 app.extensions['fee_ledger_helpers']['post'](receipt)
+                receipts.append(receipt)
                 count+=1
             if not count: raise ValueError('Enter a payment or discount amount.')
-            if not special and request.form.get('action')=='send': queue('Fee receipt',[s.id])
+            sms_result = queue_fee_receipts(receipts) if not special else None
             audit('Fee payment',student=s.id,count=count,changes=changes)
             commit()
             if special:
                 flash('Payment saved. The special fee receipt is ready to print.','success')
                 return redirect(url_for('special_fees.detail',cid=special.campaign_id))
-            flash('Payment saved. Requested messages are recorded, but no provider is connected.','success')
-            return redirect(url_for('ops.history',student_id=s.id,detail='1'))
+            flash('Payment saved.','success')
+            flash_receipt_sms(sms_result)
+            popup = '1' if request.args.get('payment_popup') == '1' else None
+            return redirect(url_for('ops.history',student_id=s.id,detail='1',payment_popup=popup))
         title = 'Pay special fee' if special else 'Pay all dues' if mode == 'all' else 'Pay'
         return render('pay.html',title=title,student=s,rows=rows,token=secrets.token_urlsafe(24),
                       mode=mode,particulars=payment_particulars,special=special,through=through)
@@ -1074,6 +1115,9 @@ def configure_operations(app, db, Student, Employee):
 
     @bp.route('/history')
     def history():
+        if request.args.get('payment_popup') == '1':
+            # The payment iframe hands navigation to the main window, which renders the confirmation.
+            return '', 200
         start=request.args.get('from','');end=request.args.get('to','')
         if start: month(start)
         if end: month(end)
@@ -2562,7 +2606,7 @@ def configure_operations(app, db, Student, Employee):
             if Receipt.query.filter(Receipt.token.like(token+':%')).first(): raise ValueError('Already submitted.')
             d=day(request.form.get('paid_date'));account=request.form.get('account','').strip()
             if not account: raise ValueError('Receiving account is required.')
-            saved=[];changes=[]
+            saved=[];changes=[];receipts=[]
             for b in Bill.query.filter(Bill.id.in_([b.id for b in rows])).with_for_update().all():
                 value=money(request.form.get('amount_'+str(b.id)))
                 if not value: continue
@@ -2576,10 +2620,14 @@ def configure_operations(app, db, Student, Employee):
                 note='[SF-LINES]'+json.dumps(allocations,separators=(',',':'))+'\n'
                 receipt=Receipt(student_id=b.student_id,bill_id=b.id,amount=value,discount=0,day=d,
                                 account=account,token=token+':'+str(b.id),notes=note);db.session.add(receipt)
-                app.extensions['fee_ledger_helpers']['post'](receipt);saved.append(b.student_id)
+                app.extensions['fee_ledger_helpers']['post'](receipt);saved.append(b.student_id);receipts.append(receipt)
             if not saved: raise ValueError('Enter at least one payment amount.')
-            if request.form.get('action')=='send': queue('Fee receipt',list(set(saved)))
-            audit('Family payment' if family_mode else 'Direct payment',students=saved,changes=changes);commit();flash('Payments saved.','success');return redirect(request.path+'?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode({'number':query,'lookup':lookup}))
+            sms_result = queue_fee_receipts(receipts)
+            audit('Family payment' if family_mode else 'Direct payment',students=saved,changes=changes)
+            commit()
+            flash('Payments saved.','success')
+            flash_receipt_sms(sms_result)
+            return redirect(request.path+'?'+urlencode({'number':query,'lookup':lookup}))
         return render('batch_payment.html',title='Family-wise Payment' if family_mode else 'Direct Payment',family_mode=family_mode,number=query,lookup=lookup,rows=rows,family_summary=summary,family_options=family_options() if family_mode else [],student=lambda id:db.session.get(Student,id),line_remaining={b.id:payment_particulars(b) for b in rows},token=secrets.token_urlsafe(24))
 
     @bp.route('/setup-demo',methods=['POST'])
