@@ -148,7 +148,9 @@ class SmsGatewayTests(unittest.TestCase):
             bill = ops['bill'](student_id=sid, month='2026-12', due=date(2026, 12, 20),
                                lines=[dict(particular='Registration Fee', amount=200000),
                                       dict(particular='Tuition Fee', amount=350000)])
-            db.session.add(bill)
+            older = ops['bill'](student_id=sid, month='2026-11', due=date(2026, 11, 20),
+                                lines=[dict(particular='Tuition Fee', amount=50000)])
+            db.session.add_all([bill, older])
             db.session.commit()
             bid = bill.id
             db.session.remove()
@@ -156,7 +158,7 @@ class SmsGatewayTests(unittest.TestCase):
         data = dict(_csrf=self.login(), student_id=sid, bill_id=bid, mode='through',
                     token='receipt_sms_' + 'a' * 30, paid_date='2026-12-16',
                     account='Cash in Hand', action='send', app_sms='on', father_contact='on',
-                    **{f'line_amount_{bid}_0': '2000'})
+                    **{f'line_amount_{bid}_0': '2000', f'line_discount_{bid}_1': '100'})
         popup = self.c.post('/workspace/pay?payment_popup=1', data=data)
         self.assertEqual(popup.status_code, 302)
         self.assertIn('payment_popup=1', popup.location)
@@ -168,11 +170,13 @@ class SmsGatewayTests(unittest.TestCase):
         self.assertEqual(pending['total'], 2)
         receipt_sms = next(job for job in pending['jobs'] if job['id'] != 'j' * 43)
         self.assertEqual(receipt_sms['phone'], '+12025550123')
-        self.assertEqual(receipt_sms['text'], 'Fee receipt: Rs. 2,000.00 received for Fictional Receipt Pupil on 2026-12-16. Fictional SMS School')
+        self.assertEqual(receipt_sms['text'],
+                         'Fee receipt for Fictional Receipt Pupil. Paid: Rs. 2,000.00 on 2026-12-16. '
+                         'Remaining balance: Rs. 3,900.00. Fictional SMS School')
 
         self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 422)
         data.update(action='save', token='receipt_sms_' + 'b' * 30)
-        del data[f'line_amount_{bid}_0']
+        del data[f'line_amount_{bid}_0'], data[f'line_discount_{bid}_1']
         data[f'line_amount_{bid}_1'] = '1000'
         self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 302)
         self.assertEqual(self.call('pending').json['total'], 2)
@@ -194,7 +198,9 @@ class SmsGatewayTests(unittest.TestCase):
             self.assertEqual(self.M['job'].query.count(), 2)
             rows = ops['workflow'].query.filter_by(kind='message').order_by(ops['workflow'].id).all()
             self.assertEqual([row.status for row in rows], ['Queued for SMS App', 'Pending SMS review'])
-            self.assertEqual(db.session.get(ops['bill'], bid).remaining, 150000)
+            self.assertIn('Paid: Rs. 1,000.00', rows[1].data['messages'][0]['text'])
+            self.assertIn('Remaining balance: Rs. 1,900.00', rows[1].data['messages'][0]['text'])
+            self.assertEqual(db.session.get(ops['bill'], bid).remaining, 140000)
             db.session.remove()
 
     def test_followup_sms_uses_unique_campus_device_and_institute_name(self):

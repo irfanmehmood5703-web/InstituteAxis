@@ -226,12 +226,18 @@ def configure_operations(app, db, Student, Employee):
             if receipt.amount > 0:
                 payments[receipt.student_id].append(receipt)
         db.session.flush()
+        outstanding = defaultdict(int)
+        if payments:
+            for bill in Bill.query.filter(Bill.student_id.in_(payments)):
+                outstanding[bill.student_id] += max(0, bill.remaining)
         queued = 0
         reasons = set()
         for sid, student_receipts in payments.items():
-            amount = sum(r.amount for r in student_receipts)
+            paid = Decimal(sum(r.amount for r in student_receipts)) / 100
+            balance = Decimal(outstanding[sid]) / 100
             paid_date = student_receipts[0].day.isoformat()
-            body = f'Fee receipt: Rs. {amount / 100:,.2f} received for [studentName] on {paid_date}. {{school_name}}'
+            body = (f'Fee receipt for [studentName]. Paid: Rs. {paid:,.2f} on {paid_date}. '
+                    f'Remaining balance: Rs. {balance:,.2f}. {{school_name}}')
             row = queue('Fee receipt', [sid], body=body)
             row.data = {**row.data, 'receipt_ids': [r.id for r in student_receipts]}
             if not row.data['preferences']['app_sms']:
