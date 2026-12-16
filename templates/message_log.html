@@ -23,7 +23,7 @@
 <td>{{r.data.ids|length}}</td>
 <td>{{r.status}}{% if r.status == 'Provider not configured' %}<p class="muted">External provider not configured; school SIM review is available separately.</p>{% endif %}</td>
 <td>{% if r.status=='Queued for SMS App' %}Queued — open SMS App{% elif session.get('owner_id') and not session.get('demo') %}<a class="button" href="{{url_for('sms_gateway.release',wid=r.id)}}">Review &amp; queue via School SIM</a>{% else %}Owner access required{% endif %}</td>
-<td>{% if r.data.get('messages') %}<details><summary>Preview {{r.data.messages|length}} prepared messages</summary>{% for message in r.data.messages %}<p>Recipient #{{message.person_id}} · {{message.template or 'Custom message'}}</p><pre style="white-space:pre-wrap">{{message.text}}</pre>{% if message.get('unresolved') %}<p>Unresolved tags: {{message.unresolved|join(', ')}}</p>{% endif %}{% endfor %}</details>{% else %}No text snapshot was captured for this older request.{% endif %}</td>
+<td>{% if r.data.get('messages') %}<details><summary>Preview {{r.data.messages|length}} prepared messages</summary>{% for message in r.data.messages %}<p>Recipient #{{message.person_id}} · {{message.template or 'Custom message'}}</p><pre style="white-space:pre-wrap">{{message.text}}{% if r.data.get('fee_balance_details') %}{{ '\n' ~ r.data.fee_balance_details }}{% endif %}</pre>{% if message.get('unresolved') %}<p>Unresolved tags: {{message.unresolved|join(', ')}}</p>{% endif %}{% endfor %}</details>{% else %}No text snapshot was captured for this older request.{% endif %}</td>
 </tr>
 {% else %}<tr><td colspan="8">No requests yet.</td></tr>{% endfor %}
 </table>

@@ -226,20 +226,38 @@ def configure_operations(app, db, Student, Employee):
             if receipt.amount > 0:
                 payments[receipt.student_id].append(receipt)
         db.session.flush()
-        outstanding = defaultdict(int)
+        outstanding = defaultdict(Counter)
         if payments:
-            for bill in Bill.query.filter(Bill.student_id.in_(payments)):
-                outstanding[bill.student_id] += max(0, bill.remaining)
+            bills = Bill.query.filter(Bill.student_id.in_(payments)).order_by(Bill.month, Bill.id)
+            unpaid = [bill for bill in bills if bill.remaining > 0]
+            if unpaid:
+                previous_receipts = defaultdict(list)
+                for receipt in Receipt.query.filter(
+                    Receipt.bill_id.in_([bill.id for bill in unpaid]), Receipt.voided.is_(False)
+                ).order_by(Receipt.id):
+                    previous_receipts[receipt.bill_id].append(receipt)
+                for bill in unpaid:
+                    for line, amount in zip(bill.lines, payment_particulars(bill, previous_receipts[bill.id])):
+                        if amount > 0:
+                            name = line.get('display_name') or line.get('particular') or 'Fee'
+                            name = ' '.join(str(name).split()) or 'Fee'
+                            outstanding[bill.student_id][(bill.month, name)] += amount
         queued = 0
         reasons = set()
         for sid, student_receipts in payments.items():
             paid = Decimal(sum(r.amount for r in student_receipts)) / 100
-            balance = Decimal(outstanding[sid]) / 100
+            items = outstanding[sid]
+            balance = Decimal(sum(items.values())) / 100
             paid_date = student_receipts[0].day.isoformat()
             body = (f'Fee receipt for [studentName]. Paid: Rs. {paid:,.2f} on {paid_date}. '
                     f'Remaining balance: Rs. {balance:,.2f}. {{school_name}}')
+            balance_details = '\n'.join(
+                f'{name} ({bill_month}): Rs. {Decimal(amount) / 100:,.2f}'
+                for (bill_month, name), amount in items.items()
+            )
             row = queue('Fee receipt', [sid], body=body)
-            row.data = {**row.data, 'receipt_ids': [r.id for r in student_receipts]}
+            row.data = {**row.data, 'receipt_ids': [r.id for r in student_receipts],
+                        'fee_balance_details': balance_details}
             if not row.data['preferences']['app_sms']:
                 reasons.add('App SMS was unchecked.')
                 continue
@@ -972,10 +990,11 @@ def configure_operations(app, db, Student, Employee):
             return redirect(url_for('ops.fees',mode='payments'))
         return render('generate_fees.html',title='Generate Fee Challans',plans=plans,students=people(active=False))
 
-    def payment_particulars(b):
+    def payment_particulars(b, receipts=None):
         """Allocate historical receipts deterministically; preserve new per-line allocations."""
         remaining=[int(line['amount']) for line in b.lines]
-        receipts=Receipt.query.filter_by(bill_id=b.id,voided=False).order_by(Receipt.id).all()
+        if receipts is None:
+            receipts=Receipt.query.filter_by(bill_id=b.id,voided=False).order_by(Receipt.id).all()
         for receipt in receipts:
             for i,(paid,discount) in enumerate(allocation_for_payment(receipt,b.lines,remaining)):
                 remaining[i]-=paid+discount

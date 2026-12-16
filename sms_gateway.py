@@ -244,6 +244,22 @@ def configure_sms_gateway(app,db,Student):
         if remaining:raise ValueError('Unresolved SMS template variables: '+', '.join(sorted(set(remaining)))+'. Update the request before sending.')
         return body
 
+    def fee_receipt_sms_parts(body, balance_details):
+        if balance_details:
+            body += '\n' + balance_details
+        if len(body) <= 1000:
+            return [body]
+        parts = []
+        while len(body) > 980:
+            end = body.rfind('\n', 0, 981)
+            if end <= 0:
+                end = 980
+            parts.append(body[:end])
+            body = body[end:].lstrip('\n')
+        if body:
+            parts.append(body)
+        return [f'Fee receipt {i}/{len(parts)}\n{part}' for i, part in enumerate(parts, 1)]
+
     def candidates(row,device):
         data=row.data;preferences=data.get('preferences',{})
         if data.get('audience')!='parent' or not preferences.get('app_sms'):raise ValueError('Only student-parent App SMS requests can be released to the SIM outbox.')
@@ -262,6 +278,8 @@ def configure_sms_gateway(app,db,Student):
             family=db.session.get(rm['family'],details.family_id) if details.family_id else None
             family_data=family.data if family else {};body=resolve_school_template(message.get('text','').strip())
             if not 1<=len(body)<=1000:raise ValueError('SMS text must contain 1–1,000 characters.')
+            parts = (fee_receipt_sms_parts(body, data['fee_balance_details'])
+                     if data.get('fee_balance_details') else [body])
             contacts=[]
             if preferences.get('father_contact'):contacts.append(family_data.get('phone') or person.phone)
             if preferences.get('mother_contact'):contacts.append(family_data.get('mother_phone') or details.data.get('mother_phone'))
@@ -271,7 +289,9 @@ def configure_sms_gateway(app,db,Student):
                 recipient=phone(raw);source=f'workflow:{row.id}:{person.id}:{recipient}:{message.get("source_salary_id") or ""}'
                 if data.get('attendance_day'):
                     source=f"attendance:{data['attendance_day']}:{person.id}:{expected}:{recipient}"
-                result[source]=dict(source=source,phone=recipient,text=body,name=person.name)
+                for index, text in enumerate(parts):
+                    key = f'{source}:part{index + 1}' if index else source
+                    result[key]=dict(source=key,phone=recipient,text=text,name=person.name)
         if len(result)>200:raise ValueError('Release no more than 200 SMS at a time.')
         return list(result.values())
     def enqueue_items(row,device,items):

@@ -147,7 +147,9 @@ class SmsGatewayTests(unittest.TestCase):
             db.session.add(rm['student'](student_id=sid, data={'campus': 'North'}))
             bill = ops['bill'](student_id=sid, month='2026-12', due=date(2026, 12, 20),
                                lines=[dict(particular='Registration Fee', amount=200000),
-                                      dict(particular='Tuition Fee', amount=350000)])
+                                      dict(particular='Tuition Fee', amount=350000),
+                                      dict(particular='Annual Charges', amount=300000),
+                                      dict(particular='Other', display_name='Library Fee', amount=25000)])
             older = ops['bill'](student_id=sid, month='2026-11', due=date(2026, 11, 20),
                                 lines=[dict(particular='Tuition Fee', amount=50000)])
             db.session.add_all([bill, older])
@@ -172,7 +174,11 @@ class SmsGatewayTests(unittest.TestCase):
         self.assertEqual(receipt_sms['phone'], '+12025550123')
         self.assertEqual(receipt_sms['text'],
                          'Fee receipt for Fictional Receipt Pupil. Paid: Rs. 2,000.00 on 2026-12-16. '
-                         'Remaining balance: Rs. 3,900.00. Fictional SMS School')
+                         'Remaining balance: Rs. 7,150.00. Fictional SMS School\n'
+                         'Tuition Fee (2026-11): Rs. 500.00\n'
+                         'Tuition Fee (2026-12): Rs. 3,400.00\n'
+                         'Annual Charges (2026-12): Rs. 3,000.00\n'
+                         'Library Fee (2026-12): Rs. 250.00')
 
         self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 422)
         data.update(action='save', token='receipt_sms_' + 'b' * 30)
@@ -199,9 +205,44 @@ class SmsGatewayTests(unittest.TestCase):
             rows = ops['workflow'].query.filter_by(kind='message').order_by(ops['workflow'].id).all()
             self.assertEqual([row.status for row in rows], ['Queued for SMS App', 'Pending SMS review'])
             self.assertIn('Paid: Rs. 1,000.00', rows[1].data['messages'][0]['text'])
-            self.assertIn('Remaining balance: Rs. 1,900.00', rows[1].data['messages'][0]['text'])
-            self.assertEqual(db.session.get(ops['bill'], bid).remaining, 140000)
+            self.assertIn('Remaining balance: Rs. 5,150.00', rows[1].data['messages'][0]['text'])
+            self.assertEqual(rows[1].data['fee_balance_details'],
+                             'Tuition Fee (2026-11): Rs. 500.00\nTuition Fee (2026-12): Rs. 1,400.00\n'
+                             'Annual Charges (2026-12): Rs. 3,000.00\nLibrary Fee (2026-12): Rs. 250.00')
+            self.assertEqual(db.session.get(ops['bill'], bid).remaining, 465000)
             db.session.remove()
+
+    def test_long_fee_breakdown_is_queued_in_ordered_parts_once(self):
+        lines = [f'Fee head {i} (2026-12): Rs. 150.00' for i in range(50)]
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            rm = app.extensions['record_models']
+            workflow = app.extensions['ops_models']['workflow']
+            student = Student(admission_no='MULTIPART-QA', name='Fictional Pupil',
+                              class_name='One', status='Active', phone='+12025550123')
+            db.session.add(student)
+            db.session.flush()
+            db.session.add(rm['student'](student_id=student.id, data={'campus': 'North'}))
+            row = workflow(kind='message', status='Pending SMS review',
+                           data=dict(subject='Fee receipt', audience='parent',
+                                     preferences=dict(app_sms=True, father_contact=True),
+                                     messages=[dict(person_id=student.id, text='Test fee receipt', unresolved=[])],
+                                     fee_balance_details='\n'.join(lines)))
+            db.session.add(row)
+            db.session.commit()
+            wid = row.id
+            db.session.remove()
+        token = self.login()
+        for _ in range(2):
+            result = self.c.post(f'/workspace/general/sms/release/{wid}',
+                                 data=dict(_csrf=token, device_id=1, confirm='yes'))
+            self.assertEqual(result.status_code, 302)
+        self.heartbeat()
+        parts = sorted(job['text'] for job in self.call('pending').json['jobs'] if job['id'] != 'j' * 43)
+        self.assertEqual(len(parts), 2)
+        self.assertTrue(all(len(part) <= 1000 for part in parts))
+        reassembled = '\n'.join(part.split('\n', 1)[1] for part in parts)
+        self.assertEqual(reassembled, 'Test fee receipt\n' + '\n'.join(lines))
 
     def test_followup_sms_uses_unique_campus_device_and_institute_name(self):
         with app.test_request_context('/'):
