@@ -220,6 +220,45 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(b.remaining,50000)
         r=self.m['receipt'].query.one();self.assertEqual(self.post('/workspace/reverse-receipts',ids=str(r.id),confirm='yes').status_code,302)
         self.assertEqual(b.remaining,100000);self.assertTrue(r.voided)
+    def test_fee_payment_school_totals_match_dashboard_after_payment(self):
+        september = self.bill(100000)
+        self.bill(250000, '2026-10')
+        for status, amount in [('Inactive', 50000), ('Left', 90000)]:
+            student = Student(admission_no=f'TOTALS-{status}', name=f'{status} Pupil', status=status)
+            db.session.add(student)
+            db.session.flush()
+            db.session.add(self.m['bill'](student_id=student.id, month='2026-09', due=date(2026, 9, 10),
+                                          lines=[dict(particular='Tuition Fee', amount=amount)]))
+        db.session.commit()
+
+        dashboard = app.extensions['operation_helpers']['dashboard']
+        path = '/workspace/fees/payments?bill_month=2026-09'
+
+        def summary(page, scope):
+            section = re.search(rf'data-fee-totals="{scope}".*?</section>', page, re.S)
+            self.assertIsNotNone(section)
+            return dict(re.findall(r'<dt>(.*?)</dt><dd>(.*?)</dd>', section[0]))
+
+        before = self.client.get(path).get_data(as_text=True)
+        self.assertEqual(summary(before, 'school')['Remaining Balance'], 'Rs. 4,000')
+        self.assertEqual(dashboard()['due'], 400000)
+
+        paid = self.post('/workspace/pay', student_id=self.s.id, bill_id=september.id,
+                         token='fee_register_totals_payment', paid_date='2026-10-01', account='Cash',
+                         **{f'amount_{september.id}': '400', f'discount_{september.id}': '100'})
+        self.assertEqual(paid.status_code, 302)
+        page = self.client.get(path).get_data(as_text=True)
+        self.assertGreater(page.index('data-fee-totals="school"'), page.index('</table>'))
+        self.assertEqual(summary(page, 'displayed'), {
+            'Total Payable': 'Rs. 1,000', 'Total Discount': 'Rs. 100', 'Total Paid': 'Rs. 400',
+            'Remaining Balance': 'Rs. 500', 'Pending Challans': '1 of 1',
+        })
+        self.assertEqual(summary(page, 'school'), {
+            'Total Payable': 'Rs. 4,000', 'Total Discount': 'Rs. 100', 'Total Paid': 'Rs. 400',
+            'Remaining Balance': 'Rs. 3,500', 'Pending Challans': '3 of 3',
+        })
+        self.assertEqual((dashboard()['due'], dashboard()['unpaid']), (350000, 3))
+
     def test_atomic_multi_challan_payment(self):
         a=self.bill();b=self.bill(20000)
         r=self.post('/workspace/pay',student_id=self.s.id,mode='all',token='atomic_token_abcdefghijkl',paid_date='2026-10-01',account='Cash',**{f'amount_{a.id}':'10',f'amount_{b.id}':'201'})

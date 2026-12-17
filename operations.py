@@ -885,6 +885,26 @@ def configure_operations(app, db, Student, Employee):
             raise ValueError('The start month must be before or equal to the end month.')
         return start, end
 
+    def dashboard_bill_rows():
+        return db.session.query(Bill.id, Bill.student_id, Bill.month, Bill.lines, Bill.paid, Bill.discount,
+                                Student.status.label('student_status')).outerjoin(Student, Student.id == Bill.student_id)
+
+    def counts_toward_dashboard_dues(student_status):
+        return student_status not in FORMER_STUDENT_STATUSES
+
+    def fee_register_totals(bills):
+        totals = dict(challans=0, payable=0, discount=0, paid=0, remaining=0, pending=0)
+        for bill in bills:
+            payable = sum(line['amount'] for line in bill.lines)
+            remaining = payable - bill.paid - bill.discount
+            totals['challans'] += 1
+            totals['payable'] += payable
+            totals['discount'] += bill.discount
+            totals['paid'] += bill.paid
+            totals['remaining'] += remaining
+            totals['pending'] += int(remaining > 0)
+        return totals
+
     def filtered_bills(mode='payments'):
         students=app.extensions['record_helpers']['filter_students'](include_search=False)
         if mode=='inactive-fees':
@@ -959,7 +979,13 @@ def configure_operations(app, db, Student, Employee):
         from special_fees import is_special_only
         titles={'challans':'Fee Challans','payments':'Fee Payments','inactive-fees':'Inactive Student Fee & Status Management',
                 'paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}
-        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if family_context else {},title=titles.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
+        displayed_totals = school_totals = None
+        if mode == 'payments':
+            displayed_totals = fee_register_totals(rows)
+            school_totals = fee_register_totals(
+                bill for bill in dashboard_bill_rows() if counts_toward_dashboard_dues(bill.student_status)
+            )
+        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if family_context else {},title=titles.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices'](),displayed_totals=displayed_totals,school_totals=school_totals)
 
     @bp.route('/generate-challans',methods=['GET','POST'])
     def generate_challans():
@@ -2726,13 +2752,11 @@ def configure_operations(app, db, Student, Employee):
             summary=summary.add_columns(app.extensions['class_cover_helpers']['has_unavailability'](cover_day))
         pending,queries,*cover=summary.one()
         bill_months={};billed=Counter();remaining_months=Counter();due=0;unpaid=0;defaulters=set();used_arrears=set()
-        bills = db.session.query(Bill.id, Bill.student_id, Bill.month, Bill.lines, Bill.paid, Bill.discount,
-                                 Student.status.label('student_status')).outerjoin(Student, Student.id == Bill.student_id)
-        for row in bills:
+        for row in dashboard_bill_rows():
             used_arrears.update(line['arrears_key'] for line in row.lines if line.get('arrears_key'))
             total=sum(line['amount'] for line in row.lines);remaining=total-row.paid-row.discount
             bill_months[row.id]=row.month;billed[row.month]+=total
-            if row.student_status not in FORMER_STUDENT_STATUSES:
+            if counts_toward_dashboard_dues(row.student_status):
                 remaining_months[row.month]+=remaining
                 due+=remaining
                 if remaining>0:unpaid+=1;defaulters.add(row.student_id)

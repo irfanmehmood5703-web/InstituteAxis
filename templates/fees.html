@@ -1,5 +1,17 @@
 {% extends 'base.html' %}{% import 'ops_macros.html' as m with context %}{% from 'admission_filters.html' import field, fee_students with context %}
 {% macro pay_button(b,s) %}<button type="button" id="pay-challan-{{b.id}}" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
+{% macro register_totals(totals, heading, scope) %}
+<section class="fee-register-totals" data-fee-totals="{{scope}}" aria-label="{{heading}}">
+  <h3>{{heading}}</h3>
+  <dl>
+    <div><dt>Total Payable</dt><dd>Rs. {{totals.payable|cash}}</dd></div>
+    <div><dt>Total Discount</dt><dd>Rs. {{totals.discount|cash}}</dd></div>
+    <div><dt>Total Paid</dt><dd>Rs. {{totals.paid|cash}}</dd></div>
+    <div><dt>Remaining Balance</dt><dd>Rs. {{totals.remaining|cash}}</dd></div>
+    <div><dt>Pending Challans</dt><dd>{{totals.pending}} of {{totals.challans}}</dd></div>
+  </dl>
+</section>
+{% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% if mode in ('challans','payments') %}<link rel="stylesheet" href="{{asset_url('family-search.css')}}"><script src="{{asset_url('family-search.js')}}" defer></script>{% endif %}{% endblock %}
 {% set compact_register = mode in ('payments', 'challans') %}
 {% block page_help_control %}{% if not compact_register %}{{super()}}{% endif %}{% endblock %}
@@ -192,7 +204,14 @@
   <td colspan="{{1 if mode == 'challans' else 2}}"></td>
 </tr>
 {% endif %}
-{% else %}<tr><td colspan="{{12 if mode == 'challans' else 13}}" class="empty-state">No challans. Configure a fee plan and generate a test challan.</td></tr>{% endfor %}</tbody></table></div></form>{% if family_summary %}{% include 'family_summary.html' %}{% endif %}{% endif %}{% if mode != 'challans' %}<style>
+{% else %}<tr><td colspan="{{12 if mode == 'challans' else 13}}" class="empty-state">No challans. Configure a fee plan and generate a test challan.</td></tr>{% endfor %}</tbody></table></div>
+{% if mode == 'payments' %}
+  {% if displayed_totals != school_totals %}
+    {{register_totals(displayed_totals, 'Displayed Challans Total', 'displayed')}}
+  {% endif %}
+  {{register_totals(school_totals, 'School Totals', 'school')}}
+{% endif %}
+</form>{% if family_summary %}{% include 'family_summary.html' %}{% endif %}{% endif %}{% if mode != 'challans' %}<style>
 .challan-action{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;background:#fff}
 .challan-pay{width:auto;padding:0 .7rem;border:1px solid #a9d7c1;color:#116b4c;font-weight:700}.challan-wallet{border:1px solid #a9d7c1;color:#116b4c}.challan-installment{border:1px solid #e6b3b3;color:#a52c2c}
 .challan-action:hover,.challan-action:focus-visible{background:#e9f5ef;outline:2px solid #2a785c;outline-offset:2px}

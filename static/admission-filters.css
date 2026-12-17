@@ -241,6 +241,44 @@
   color: #fff;
 }
 
+.fee-register-totals {
+  margin-top: .65rem;
+  padding: .65rem .85rem;
+  border: 1px solid #267556;
+  border-radius: .55rem;
+  background: #134b38;
+  color: #fff;
+  break-inside: avoid;
+}
+
+.fee-register-totals h3 {
+  margin: 0 0 .42rem;
+  color: inherit;
+  font-size: .95rem;
+}
+
+.fee-register-totals dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .35rem .8rem;
+  margin: 0;
+}
+
+.fee-register-totals dl > div {
+  border-top: 1px solid #ffffff40;
+  padding-top: .3rem;
+}
+
+.fee-register-totals dt {
+  font-size: .75rem;
+}
+
+.fee-register-totals dd {
+  margin: 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
 .parent-inquiry-heading,.parent-inquiry-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .parent-inquiry-heading h2{margin:0}
 .parent-inquiry-badge,.parent-inquiry-source{display:inline-block;padding:.17rem .5rem;border-radius:2rem;background:#e8f4ee;color:#174d38;font-size:.78rem;font-weight:700;white-space:nowrap}
