@@ -235,12 +235,16 @@ class OperationTests(unittest.TestCase):
         path = '/workspace/fees/payments?bill_month=2026-09'
 
         def summary(page, scope):
-            section = re.search(rf'data-fee-totals="{scope}".*?</section>', page, re.S)
-            self.assertIsNotNone(section)
-            return dict(re.findall(r'<dt>(.*?)</dt><dd>(.*?)</dd>', section[0]))
+            footer = re.search(r'<tfoot class="fee-register-footer">(.*?)</tfoot>', page, re.S)
+            self.assertIsNotNone(footer)
+            row = re.search(rf'data-fee-totals="{scope}">(.*?)</tr>', footer[1], re.S)
+            self.assertIsNotNone(row)
+            heading = re.search(r'<th scope="row" colspan="7">(.*?)</th>', row[1])
+            self.assertIsNotNone(heading)
+            return heading[1], re.findall(r'<td>(.*?)</td>', row[1])
 
         before = self.client.get(path).get_data(as_text=True)
-        self.assertEqual(summary(before, 'school')['Remaining Balance'], 'Rs. 4,000')
+        self.assertEqual(summary(before, 'school')[1][3], 'Rs. 4,000')
         self.assertEqual(dashboard()['due'], 400000)
 
         paid = self.post('/workspace/pay', student_id=self.s.id, bill_id=september.id,
@@ -248,15 +252,13 @@ class OperationTests(unittest.TestCase):
                          **{f'amount_{september.id}': '400', f'discount_{september.id}': '100'})
         self.assertEqual(paid.status_code, 302)
         page = self.client.get(path).get_data(as_text=True)
-        self.assertGreater(page.index('data-fee-totals="school"'), page.index('</table>'))
-        self.assertEqual(summary(page, 'displayed'), {
-            'Total Payable': 'Rs. 1,000', 'Total Discount': 'Rs. 100', 'Total Paid': 'Rs. 400',
-            'Remaining Balance': 'Rs. 500', 'Pending Challans': '1 of 1',
-        })
-        self.assertEqual(summary(page, 'school'), {
-            'Total Payable': 'Rs. 4,000', 'Total Discount': 'Rs. 100', 'Total Paid': 'Rs. 400',
-            'Remaining Balance': 'Rs. 3,500', 'Pending Challans': '3 of 3',
-        })
+        self.assertRegex(page, r'(?s)</tbody>\s*<tfoot class="fee-register-footer">.*?</tfoot>\s*</table>')
+        self.assertEqual(summary(page, 'displayed'), (
+            'Displayed Challans Total', ['Rs. 1,000', 'Rs. 100', 'Rs. 400', 'Rs. 500', '1 of 1 pending', ''],
+        ))
+        self.assertEqual(summary(page, 'school'), (
+            'School Total', ['Rs. 4,000', 'Rs. 100', 'Rs. 400', 'Rs. 3,500', '3 of 3 pending', ''],
+        ))
         self.assertEqual((dashboard()['due'], dashboard()['unpaid']), (350000, 3))
 
     def test_atomic_multi_challan_payment(self):

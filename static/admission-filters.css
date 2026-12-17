@@ -241,42 +241,20 @@
   color: #fff;
 }
 
-.fee-register-totals {
-  margin-top: .65rem;
-  padding: .65rem .85rem;
-  border: 1px solid #267556;
-  border-radius: .55rem;
+.schoolflow-challan-workspace .fee-register-total > * {
   background: #134b38;
   color: #fff;
-  break-inside: avoid;
-}
-
-.fee-register-totals h3 {
-  margin: 0 0 .42rem;
-  color: inherit;
-  font-size: .95rem;
-}
-
-.fee-register-totals dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: .35rem .8rem;
-  margin: 0;
-}
-
-.fee-register-totals dl > div {
-  border-top: 1px solid #ffffff40;
-  padding-top: .3rem;
-}
-
-.fee-register-totals dt {
-  font-size: .75rem;
-}
-
-.fee-register-totals dd {
-  margin: 0;
+  border-top: 2px solid #267556;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
+}
+
+.fee-register-total > td:nth-child(-n+5) {
+  white-space: nowrap;
+}
+
+@media print {
+  .fee-register-footer { display: table-row-group; }
 }
 
 .parent-inquiry-heading,.parent-inquiry-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
@@ -573,7 +551,8 @@
   .workspace-shell > main > .page-content:has(.pay-print-heading) { padding-block-start: 8px; }
 
   .pay-print-register .challan-row > td,
-  .pay-print-register .challan-family-total > * {
+  .pay-print-register .challan-family-total > *,
+  .pay-print-register .fee-register-total > * {
     padding-block: 4px;
     line-height: 1.3;
   }
