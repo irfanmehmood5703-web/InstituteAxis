@@ -169,14 +169,19 @@ def configure_admission_capacity(app,db,Student):
                 if limit and limit.seats is not None and occupied[key]+number>limit.seats:
                     raise ValueError('Not enough available seats in '+key[1]+'. No students were approved. Increase the limit or select fewer students.')
         status='Active' if action=='approve' else 'Refused'
+        admission_sms=[]
         for student,data in rows:
             student.status=status
             detail=Details.query.filter_by(student_id=student.id).first()
             if detail:detail.data={**detail.data,'status':status};detail.updated_at=datetime.now(timezone.utc)
+            if action=='approve' and detail:
+                result=app.extensions['admission_confirmation_sms'](student,detail.data)
+                if result is not None:admission_sms.append(result)
             db.session.add(rm['event'](owner_kind='student',owner_id=student.id,action='Admission allowed' if action=='approve' else 'Admission refused'))
         db.session.add(Audit(action='Admission '+('allow' if action=='approve' else 'refuse'),data=dict(ids=sorted(ids),status=status,owner_id=session.get('owner_id'))))
         db.session.commit()
         flash(f'{len(rows)} admission(s) '+('allowed.' if action=='approve' else 'refused.'),'success')
+        app.extensions['flash_notice_sms']('admission confirmation',admission_sms)
         filters={k:request.form.get(k,'') for k in ('q','campus','class_name','academic_session')}
         return redirect(url_for('admission_limits.approvals',tab='Waiting',**filters))
 

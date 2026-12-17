@@ -132,6 +132,63 @@ class SmsGatewayTests(unittest.TestCase):
             self.assertEqual(self.M['job'].query.count(),2)
             self.assertEqual(ops['workflow'].query.filter_by(kind='message').count(),1)
             db.session.remove()
+    def test_admission_and_challan_notices_use_the_existing_family_mobile(self):
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            rm = app.extensions['record_models']
+            for category, value in [('class_name', 'One'), ('section', 'A'), ('group_name', 'General'),
+                                    ('academic_session', '2026-27'), ('fee_plan', 'QA Plan')]:
+                db.session.add(rm['settings'](category=category, value=value, class_name=''))
+            family = rm['family'](number='QA-FAMILY', data=dict(father='QA Guardian', phone='03001234567'))
+            db.session.add(family)
+            db.session.commit()
+            family_id = family.id
+            db.session.remove()
+
+        form = dict(_csrf=self.login(), name='Fictional New Pupil', admission_no='QA-ADM', gender='Male',
+                    admission_date='2026-12-16', family_mode='existing', family_id=family_id,
+                    father='QA Guardian', father_cnic='QA-GUARDIAN', guardian_relation='Father',
+                    phone='03007654321', campus='North', class_name='One', section='A',
+                    group_name='General', academic_session='2026-27', fee_plan='QA Plan',
+                    status='Active', app_sms='1', father_contact='1')
+        admission = self.c.post('/records/student/new', data=form, follow_redirects=True)
+        self.assertIn(b'1 admission confirmation SMS queued', admission.data)
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            sid = Student.query.filter_by(admission_no='QA-ADM').one().id
+            plan = app.extensions['student_fee_plan_model']
+            db.session.add(plan(student_id=sid, effective='2026-12', data=dict(due_day=20,
+                lines=[dict(particular='Tuition Fee', actual=350000, net=350000, discount=0, arrears=0)])))
+            db.session.commit()
+            db.session.remove()
+
+        route = '/workspace/student-fee-plans/generate'
+        self.assertIn(b'Generate &amp; Send SMS', self.c.get(route+'?month=2026-12').data)
+        bill_form = dict(_csrf=form['_csrf'], month='2026-12', student_ids=sid, timing_mode='plan',
+                         sms_action='send')
+        self.assertIn(b'1 challan SMS queued', self.c.post(route, data=bill_form, follow_redirects=True).data)
+        self.assertEqual(self.c.post(route, data=bill_form).status_code, 302)
+        bill_form.pop('sms_action')
+        self.assertEqual(self.c.post(route, data={**bill_form, 'month':'2027-01'}).status_code, 302)
+        waiting = {**form, 'name':'Fictional Waiting Pupil', 'admission_no':'QA-WAIT', 'status':'Waiting'}
+        self.assertEqual(self.c.post('/records/student/new', data=waiting).status_code, 302)
+        self.heartbeat()
+        notices = [job for job in self.call('pending').json['jobs'] if job['id'] != 'j' * 43]
+        self.assertEqual(len(notices), 2)
+        self.assertTrue(all(job['phone'] == '+923001234567' for job in notices))
+        self.assertTrue(any('Admission confirmed for Fictional New Pupil' in job['text'] for job in notices))
+        self.assertTrue(any('Amount due: Rs. 3,500.00\nDue date: 2026-12-20' in job['text'] for job in notices))
+        with app.test_request_context('/'):
+            g.institute_engine = app.extensions['identity_helpers']['engine'](self.school_id)
+            waiting_id = Student.query.filter_by(admission_no='QA-WAIT').one().id
+            db.session.remove()
+        approved = self.c.post(f'/records/student/{waiting_id}/enroll',
+                               data={'_csrf':form['_csrf'], 'action':'approve'}, follow_redirects=True)
+        self.assertIn(b'1 admission confirmation SMS queued', approved.data)
+        notices = self.call('pending').json['jobs']
+        self.assertEqual(len(notices), 4)
+        self.assertTrue(any('Admission confirmed for Fictional Waiting Pupil' in job['text'] for job in notices))
+
     def test_fee_receipt_request_queues_campus_sms_only_for_posted_payment(self):
         from datetime import date
 

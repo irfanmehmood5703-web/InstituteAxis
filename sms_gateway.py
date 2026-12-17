@@ -339,6 +339,50 @@ def configure_sms_gateway(app,db,Student):
     app.extensions['auto_attendance_sms_queue']=auto_attendance_queue
     app.extensions['fee_receipt_sms_queue']=fee_receipt_queue
 
+    def queue_student_notice(student, subject, body, contacts, *, notice_key=None):
+        if session.get('demo') or not (session.get('owner_id') or getattr(g, 'staff_principal', None)):
+            return 0, 'A signed-in school account is required.'
+        if notice_key and Workflow.query.filter_by(kind='message').filter(
+                Workflow.data['notice_key'].as_string() == notice_key).first():
+            return 0, ''
+        detail = rm['student'].query.filter_by(student_id=student.id).first()
+        campus = (detail.data or {}).get('campus', '') if detail else ''
+        payload = dict(subject=subject, ids=[student.id], audience='parent',
+                       preferences={'app_sms': True, **contacts},
+                       messages=[dict(person_id=student.id, text=body)])
+        if notice_key:
+            payload['notice_key'] = notice_key
+        row = Workflow(kind='message', status='Pending SMS review', data=payload)
+        db.session.add(row)
+        db.session.flush()
+        return queue_campus_message(row, campus, 'Queue ' + subject + ' SMS')
+
+    def admission_confirmation(student, data):
+        if not (data.get('app_sms') or data.get('send_sms')):
+            return None
+        contacts = {'mother_contact': bool(data.get('mother_contact')),
+                    'father_contact': bool(data.get('father_contact') or not data.get('mother_contact'))}
+        body = (f'{{school_name}}\nAdmission confirmed for {student.name}.\n'
+                f'Class: {student.class_name}\nAdmission No.: {student.admission_no}')
+        return queue_student_notice(student, 'Admission confirmation', body, contacts,
+                                    notice_key=f'admission-confirmation:{student.id}')
+
+    def challan_generated_notice(student, bill):
+        body = (f'{{school_name}}\nFee challan #{bill.id} generated for {student.name}.\n'
+                f'Month: {bill.month}\nAmount due: Rs. {bill.remaining / 100:,.2f}\nDue date: {bill.due.isoformat()}')
+        return queue_student_notice(student, 'New fee challan', body, {'father_contact': True})
+
+    def flash_notice_sms(label, results):
+        queued = sum(count for count, _ in results)
+        if queued:
+            flash(f'{queued} {label} SMS queued. Open the school SMS App and tap Send Messages.', 'success')
+        for reason in sorted({reason for _, reason in results if reason}):
+            flash(f'{label.capitalize()} SMS not queued. {reason}', 'warning')
+
+    app.extensions['admission_confirmation_sms'] = admission_confirmation
+    app.extensions['challan_generated_sms'] = challan_generated_notice
+    app.extensions['flash_notice_sms'] = flash_notice_sms
+
     def direct_blaster_queue(row,campus):
         # The explicit Send SMS action is the owner approval; dispatch stays on
         # the registered campus phone with its existing review and SIM pacing.

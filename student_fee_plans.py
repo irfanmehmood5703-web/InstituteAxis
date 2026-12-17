@@ -94,6 +94,13 @@ def configure_student_fee_plans(app, db, Student):
         return [dict(particular=k,actual=amounts.get(k,0),discount=0,arrears=0) for k in keys]
     def totals(lines): return {k:sum(x[k] for x in lines) for k in ('actual','discount','arrears','net')}
     def render(template,**kw): return render_template(template,**kw)
+    def queue_generated_sms(challans):
+        if request.form.get('sms_action') != 'send' or not challans:
+            return []
+        db.session.flush()
+        queue = app.extensions['challan_generated_sms']
+        return [queue(student, bill) for student, bill in challans]
+
     def commit():
         try: db.session.commit()
         except (IntegrityError,StaleDataError):
@@ -302,6 +309,7 @@ def configure_student_fee_plans(app, db, Student):
             rows.append((student, lines, sum(line['amount'] for _, line in lines)))
 
         if request.method == 'POST':
+            generated = []
             for student, lines, total in rows:
                 if total > MAX_INTEGER_PAISA:
                     raise ValueError('Imported opening dues exceed the challan amount limit.')
@@ -309,13 +317,16 @@ def configure_student_fee_plans(app, db, Student):
                             lines=[line for _, line in lines],
                             source=f'{OPENING_DUES_ONLY}student:{student.id}:month:{at}')
                 db.session.add(bill)
+                generated.append((student, bill))
                 for head, _ in lines:
                     db.session.add(FeeArrearsClaim(student_id=student.id, particular=head, bill=bill))
+            sms_results = queue_generated_sms(generated)
             if rows:
                 db.session.add(Audit(action='Generate imported opening dues challans',
                                      data=dict(month=at, count=len(rows), amount=sum(total for _, _, total in rows))))
                 commit()
             flash(f'{len(rows)} opening dues challans generated.', 'success' if rows else 'warning')
+            app.extensions['flash_notice_sms']('challan', sms_results)
             return redirect(url_for('student_plans.generate', **request.args.to_dict(flat=False)))
 
         return render('student_opening_dues_generate.html', title='Imported Opening Dues Only',
@@ -360,7 +371,7 @@ def configure_student_fee_plans(app, db, Student):
                 if (mode=='selected' and not heads) or not heads<=all_heads:
                     raise ValueError('Select the fee particulars to charge for this run.')
             fine_helper=app.extensions.get('fine_queue_helpers');fine_review=fine_helper['load_generation'](request.form.get('fine_review_token','')) if fine_helper and request.form.get('include_pending_fines')=='1' else None
-            count=0;skipped=0;helper=app.extensions['fee_setup_helpers']
+            generated=[];skipped=0;helper=app.extensions['fee_setup_helpers']
             specials=app.extensions['special_fee_helpers']
             pending_specials={}
             for charge in specials['pending'](ids,at):
@@ -417,9 +428,12 @@ def configure_student_fee_plans(app, db, Student):
                     db.session.flush()
                     for charge in pending_fines:fine_helper['post'](charge,bill)
                 for head in claim_heads: db.session.add(FeeArrearsClaim(student_id=sid,particular=head,bill=bill))
-                count+=1
+                generated.append((s,bill))
+            count=len(generated)
             db.session.add(Audit(action='Generate assigned fee challans',data=dict(month=at,count=count,skipped=skipped,mode=mode,particulars=sorted(heads))))
+            sms_results = queue_generated_sms(generated)
             commit();flash(f'{count} challans generated; {skipped} students had no due charges. Existing student/month combinations skipped.','success')
+            app.extensions['flash_notice_sms']('challan', sms_results)
             filters=request.args.to_dict(flat=False)
             filters['month']=[at]
             return redirect(url_for('student_plans.generate',**filters))

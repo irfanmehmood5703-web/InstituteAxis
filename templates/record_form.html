@@ -85,6 +85,7 @@
 {% else %}
 {{render_record_extras()}}
 {% endif %}
+{% if kind == 'student' and not obj %}<p class="muted">When App SMS is selected, the admission confirmation is queued for the guardian once the student is enrolled.</p>{% endif %}
 <div class="form-actions">{% if kind == 'student' %}<button class="button secondary" name="save_action" value="back">Save and Go Back</button><button class="button secondary" name="save_action" value="new">Save and Add New</button><button class="button" name="save_action" value="view">Save and View</button>{% else %}<button class="button secondary" name="save_action" value="back">Save &amp; Show All Employees</button><button class="button" name="save_action" value="salary">Save &amp; Create Salary Plan</button>{% endif %}</div>
 </form></div>
 <script src="{{asset_url('records.js')}}" defer></script>

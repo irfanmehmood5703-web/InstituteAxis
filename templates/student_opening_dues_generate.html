@@ -45,7 +45,7 @@
   </div>
   {% if rows %}
   <p><strong>Total opening dues shown: Rs. {{rows|sum(attribute=2)|cash}}</strong></p>
-  <button data-needs-selection type="submit">Generate opening dues challans</button>
+  <div class="form-actions"><button type="submit" data-needs-selection>Generate opening dues challans</button><button type="submit" name="sms_action" value="send" data-needs-selection>Generate &amp; Send SMS</button></div>
   {% endif %}
 </form>
 {% endblock %}

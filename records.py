@@ -453,6 +453,7 @@ def configure_records(app, db, Student, Employee):
                 errors['form']='Student name differs from the selected inquiry. Review the inquiry first.'
                 return render_form(kind,obj,data,errors,422)
         capacity_waiting = False
+        admission_sms = None
         try:
             if request.form.get('update_family_mobile')=='1' and (kind!='student' or created or data.get('family_mode')!='existing'):
                 raise ValueError('Update family mobile is available for an existing student in an existing family.')
@@ -548,6 +549,8 @@ def configure_records(app, db, Student, Employee):
             db.session.add(RecordEvent(owner_kind=kind, owner_id=obj.id, action="Created" if created else "Updated"))
             Audit=app.extensions['ops_models']['audit']
             db.session.add(Audit(action=('Create ' if created else 'Update ')+kind,data=dict(record_kind=kind,record_id=obj.id,record_name=obj.name,before=audit_before,after=safe(data))))
+            if kind == 'student' and created and obj.status == 'Active':
+                admission_sms = app.extensions['admission_confirmation_sms'](obj, data)
             db.session.commit()
         except ValueError as error:
             db.session.rollback()
@@ -562,7 +565,9 @@ def configure_records(app, db, Student, Employee):
         flash(kind.title()+" record saved successfully.", "success")
         if capacity_waiting:
             flash('This class has no available seats. The student was saved as Waiting Approval.', 'info')
-        if kind == "student" and (data.get("send_sms") or data.get("parent_notification")):
+        if admission_sms is not None:
+            app.extensions['flash_notice_sms']('admission confirmation', [admission_sms])
+        elif kind == "student" and (data.get("send_sms") or data.get("parent_notification")):
             flash("Communication preferences saved. No message was sent: delivery integration is not configured.", "info")
         action = request.form.get("save_action", "back")
         if action == "new":
@@ -667,8 +672,11 @@ def configure_records(app, db, Student, Employee):
                 Audit = app.extensions["ops_models"]["audit"]
                 db.session.add(Audit(action=f"Student {event.lower()}", data=dict(
                     record_kind=kind, record_id=obj.id, before={"status": previous}, after={"status": "Active"})))
+                admission_sms = app.extensions['admission_confirmation_sms'](obj, detail.data) if action == 'approve' and detail else None
                 db.session.commit()
                 flash(f"{obj.name} was {event.lower()} successfully.", "success")
+                if admission_sms is not None:
+                    app.extensions['flash_notice_sms']('admission confirmation', [admission_sms])
                 return redirect(destination, code=303)
             except ValueError as error:
                 flash(str(error), "error")
