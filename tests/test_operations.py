@@ -376,6 +376,35 @@ class OperationTests(unittest.TestCase):
         self.assertIn(b'Test Pupil',statement.data)
         self.assertIn(b'2026-09',statement.data)
 
+    def test_direct_payment_breakdown_uses_the_saved_fee_head_order(self):
+        bill = self.bill()
+        bill.lines = [
+            dict(particular='Tuition Fee', amount=350000),
+            dict(particular='Books Payment', amount=200000),
+            dict(particular='Annual Charges', amount=150000),
+        ]
+        db.session.commit()
+        path = '/workspace/direct-payment'
+        preview = self.client.get(path, query_string={'number': bill.id, 'lookup': 'challan'})
+        self.assertEqual(preview.status_code, 200)
+        html = preview.get_data(as_text=True)
+        self.assertEqual(re.findall(r'data-head-balance="(\d+)"', html), ['350000', '200000', '150000'])
+        self.assertIn('Fee Head Breakdown', html)
+        self.assertIn('name="preview_version_{}" value="{}"'.format(bill.id, bill.version), html)
+        payment = {'number': str(bill.id), 'lookup': 'challan', 'paid_date': '2026-09-15',
+                   'account': 'Cash', 'token': 'partial_direct_payment_first',
+                   f'amount_{bill.id}': '5000', f'preview_version_{bill.id}': str(bill.version)}
+        self.assertEqual(self.post(path, **payment).status_code, 302)
+        receipt = self.m['receipt'].query.one()
+        self.assertEqual(receipt.notes.splitlines()[0], '[SF-LINES][[350000,0],[150000,0],[0,0]]')
+        self.assertEqual(bill.remaining, 200000)
+
+        payment.update({'token': 'partial_direct_payment_stale', f'amount_{bill.id}': '100'})
+        stale = self.post(path, **payment)
+        self.assertEqual(stale.status_code, 422)
+        self.assertIn(b'updated fee-head breakdown', stale.data)
+        self.assertEqual(self.m['receipt'].query.count(), 1)
+
     def test_payment_history_lists_only_received_transactions(self):
         bill = self.bill()
         self.bill(month='2026-10')

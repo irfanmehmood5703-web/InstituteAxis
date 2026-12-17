@@ -1,0 +1,35 @@
+<section aria-labelledby="direct-payment-breakdown-title">
+  <h2 id="direct-payment-breakdown-title">Fee Head Breakdown</h2>
+  <p>Enter the paid amount above. It applies to the outstanding fee heads in the order shown below.</p>
+  {% for bill in rows %}
+  <input type="hidden" name="preview_version_{{bill.id}}" value="{{bill.version}}">
+  <div class="table" data-direct-payment-preview="amount_{{bill.id}}">
+    <table>
+      <caption>{{student(bill.student_id).name}} · Challan #{{bill.id}} · {{bill.month}}</caption>
+      <thead>
+        <tr><th>Fee Head</th><th>Outstanding</th><th>This Payment</th><th>Remaining After Payment</th></tr>
+      </thead>
+      <tbody>
+        {% for line in bill.lines %}
+        {% set balance = line_remaining[bill.id][loop.index0] %}
+        <tr data-head-balance="{{balance}}">
+          <th scope="row">{{line.get('display_name') or line.get('particular') or 'Fee Charge'}}</th>
+          <td>Rs. {{balance|cash}}</td>
+          <td data-preview-paid>Rs. 0</td>
+          <td data-preview-remaining>Rs. {{balance|cash}}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Challan Total</th>
+          <td>Rs. {{bill.remaining|cash}}</td>
+          <td><strong data-preview-total-paid>Rs. 0</strong></td>
+          <td><strong data-preview-total-remaining>Rs. {{bill.remaining|cash}}</strong></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% endfor %}
+</section>
+<script src="{{asset_url('direct-payment-breakdown.js')}}" defer></script>

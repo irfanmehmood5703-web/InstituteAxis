@@ -2726,8 +2726,17 @@ def configure_operations(app, db, Student, Employee):
             if Receipt.query.filter(Receipt.token.like(token+':%')).first(): raise ValueError('Already submitted.')
             d=day(request.form.get('paid_date'));account=request.form.get('account','').strip()
             if not account: raise ValueError('Receiving account is required.')
+            locked_bills = Bill.query.filter(Bill.id.in_([b.id for b in rows])).order_by(
+                Bill.id
+            ).with_for_update().populate_existing().all()
+            locked_versions = {str(bill.id): str(bill.version) for bill in locked_bills}
+            for key, version in request.form.items():
+                if key.startswith('preview_version_'):
+                    bill_id = key.removeprefix('preview_version_')
+                    if money(request.form.get(f'amount_{bill_id}')) and locked_versions.get(bill_id) != version:
+                        raise ValueError('A challan changed. Reload Direct Payment to review the updated fee-head breakdown.')
             saved=[];changes=[];receipts=[]
-            for b in Bill.query.filter(Bill.id.in_([b.id for b in rows])).with_for_update().all():
+            for b in locked_bills:
                 value=money(request.form.get('amount_'+str(b.id)))
                 if not value: continue
                 if b.frozen or value>b.remaining: raise ValueError('Unfreeze challans and enter amounts no greater than the balance.')
