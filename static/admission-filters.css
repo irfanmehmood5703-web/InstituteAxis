@@ -474,6 +474,41 @@
 
 @media screen {
   .workspace-shell > main > .page-content:has(.pay-print-heading) { padding-block-start: 8px; }
+
+  .pay-print-register .challan-row > td,
+  .pay-print-register .challan-family-total > * {
+    padding-block: 4px;
+    line-height: 1.3;
+  }
+
+  .pay-print-register .challan-row .result-person {
+    min-width: clamp(174px, 17vw, 220px);
+  }
+
+  .pay-print-register .challan-row :is(.challan-date, .result-person small) {
+    white-space: nowrap;
+  }
+
+  .pay-print-register .challan-row-actions {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .pay-print-register .challan-row .challan-action {
+    min-height: 32px;
+  }
+
+  .pay-print-register .challan-row-actions .challan-action:not(.challan-pay) {
+    flex: 0 0 32px;
+    padding: 0;
+  }
+
+  .pay-print-register .challan-row .challan-pay {
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 700px) {
@@ -499,8 +534,16 @@
     padding-inline: 5px;
   }
 
-  .pay-print-register td.result-person {
+  .pay-print-register .challan-row .result-person {
     min-width: 152px;
+  }
+
+  .pay-print-student {
+    gap: 5px;
+  }
+
+  .pay-print-register .pay-print-student .challan-pay {
+    padding-inline: 6px;
   }
 }
 
