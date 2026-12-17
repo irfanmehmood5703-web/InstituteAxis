@@ -110,18 +110,50 @@ class ReferenceRecordTests(unittest.TestCase):
     def test_left_student_can_be_filtered_and_reenrolled_on_same_record(self):
         self.assertEqual(self.client.post("/records/student/new", data=self.student(status="Left")).status_code, 302)
         student = Student.query.one()
-        family = self.models["family"].query.one()
+        detail = self.models["student"].query.one()
+        student_id, family_id = student.id, detail.family_id
         report = "/records/student?status=left-students&roll_no=R-100&family_no=F-TEST&academic_session=2026-27"
+        enroll = report.replace("/records/student?", f"/records/student/{student_id}/enroll?")
         page = self.client.get(report)
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Fictional Student", page.data)
-        self.assertIn(b"Re-enrol", page.data)
+        self.assertIn(b"Re-enroll", page.data)
+        self.assertIn(enroll.replace("&", "&amp;").encode(), page.data)
         self.assertNotIn(b"Fictional Student", self.client.get(report.replace("R-100", "UNKNOWN")).data)
-        reopen = f"/records/student/{student.id}/edit?reenrol=1"
-        self.assertIn(b"then save to re-enrol", self.client.get(reopen).data)
+        self.assertEqual(self.client.get(enroll).status_code, 405)
+        self.assertEqual(self.client.post(enroll, data={"action": "reenroll"}).status_code, 400)
         self.assertEqual(student.status, "Left")
-        self.assertEqual(self.client.post(reopen, data=self.student(family_mode="existing", family_id=str(family.id))).status_code, 302)
-        self.assertEqual(Student.query.one().id, student.id)
+        saved = self.client.post(enroll, data={"_csrf": self.csrf, "action": "reenroll"})
+        self.assertEqual(saved.status_code, 303)
+        self.assertEqual(saved.location, report)
+        returned = self.client.get(saved.location)
+        self.assertIn(b"was re-enrolled successfully", returned.data)
+        self.assertNotIn(b"Re-enroll</button>", returned.data)
+        self.assertEqual(Student.query.one().id, student_id)
+        self.assertEqual(student.status, "Active")
+        self.assertEqual((detail.family_id, detail.data["roll_no"], detail.data["status"]), (family_id, "R-100", "Active"))
+        self.client.post(enroll, data={"_csrf": self.csrf, "action": "reenroll"})
+        self.assertEqual(self.models["event"].query.filter_by(action="Re-enrolled").count(), 1)
+
+    def test_waiting_student_can_enroll_from_list_when_a_seat_is_available(self):
+        self.client.post("/records/student/new", data=self.student(status="Waiting"))
+        student = Student.query.one()
+        path = f"/records/student/{student.id}/enroll?status=Waiting"
+        page = self.client.get("/records/student?status=Waiting")
+        self.assertIn(b"Enroll</button>", page.data)
+        limit_model = app.extensions["admission_capacity_models"]["capacity"]
+        limit = limit_model(campus="Demo Campus", class_name="Demo Class", academic_session="2026-27", seats=0)
+        db.session.add(limit)
+        db.session.commit()
+        result = self.client.post(path, data={"_csrf": self.csrf, "action": "approve"}, follow_redirects=True)
+        self.assertIn(b"This class has no available seats.", result.data)
+        self.assertEqual(student.status, "Waiting")
+        limit.seats = 1
+        db.session.commit()
+        self.client.post(path, data={"_csrf": self.csrf, "action": "reenroll"})
+        self.assertEqual(student.status, "Waiting")
+        result = self.client.post(path, data={"_csrf": self.csrf, "action": "approve"}, follow_redirects=True)
+        self.assertIn(b"was enrolled successfully", result.data)
         self.assertEqual(student.status, "Active")
 
     def test_inquiry_filters_combine_without_changing_saved_rows(self):

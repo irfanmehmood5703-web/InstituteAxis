@@ -48,10 +48,10 @@ def configure_admission_capacity(app,db,Student):
         details={row.student_id:row.data for row in Details.query.all()}
         return Counter(cohort(s,details.get(s.id,{})) for s in active if s.id!=exclude)
 
-    def guard(data,obj=None):
+    def guard(data,obj=None,*,locked=False):
         # Acquire the write lock before counting seats, including unlimited
         # cohorts, so a simultaneous limit edit cannot race a student save.
-        lock()
+        if not locked:lock()
         if obj:db.session.refresh(obj)
         setup=app.extensions.get('institute_setup_helpers')
         if setup:

@@ -13,6 +13,7 @@ import secrets
 from datetime import date, datetime, timezone
 from school_clock import school_today
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy import and_, or_, cast, Text, JSON
@@ -630,6 +631,52 @@ def configure_records(app, db, Student, Employee):
             abort(404)
         return save_record(kind) if request.method == "POST" else render_form(kind)
 
+    @bp.post("/<kind>/<int:id>/enroll")
+    def enroll_record(kind, id):
+        if kind != "student":
+            abort(404)
+        action = request.form.get("action")
+        if action not in ("approve", "reenroll"):
+            abort(400)
+        destination = url_for("records.record_list", kind=kind)
+        if request.args:
+            destination += "?" + urlencode(list(request.args.items(multi=True)))
+        capacity = app.extensions["admission_capacity"]
+        capacity["lock"]()
+        obj = get_obj(kind, id)
+        previous = obj.status
+        eligible = ("Waiting",) if action == "approve" else FORMER_STUDENT_STATUSES
+        if previous == "Active":
+            flash(f"{obj.name} is already enrolled.", "info")
+        elif previous not in eligible:
+            flash("This student's status has changed. Check the list and try again.", "error")
+        else:
+            try:
+                data = {**read_data(kind, obj), "status": "Active"}
+                if capacity["guard"](data, obj, locked=True):
+                    raise ValueError("This class has no available seats.")
+                obj.status = "Active"
+                detail = StudentDetails.query.filter_by(student_id=obj.id).first()
+                if detail:
+                    detail.data = {**detail.data, "status": "Active",
+                                   "status_change_date": school_today().isoformat(),
+                                   "status_change_reason": "Enrolled from Manage Students"}
+                    detail.updated_at = datetime.now(timezone.utc)
+                event = "Enrolled" if action == "approve" else "Re-enrolled"
+                db.session.add(RecordEvent(owner_kind=kind, owner_id=obj.id, action=event))
+                Audit = app.extensions["ops_models"]["audit"]
+                db.session.add(Audit(action=f"Student {event.lower()}", data=dict(
+                    record_kind=kind, record_id=obj.id, before={"status": previous}, after={"status": "Active"})))
+                db.session.commit()
+                flash(f"{obj.name} was {event.lower()} successfully.", "success")
+                return redirect(destination, code=303)
+            except ValueError as error:
+                flash(str(error), "error")
+            except IntegrityError:
+                flash("Enrollment could not be saved. Reload the list and try again.", "error")
+        db.session.rollback()
+        return redirect(destination, code=303)
+
     @bp.route("/<kind>/<int:id>/edit", methods=["GET", "POST"])
     def edit_record(kind, id):
         if kind not in ("student", "employee"):
@@ -637,8 +684,6 @@ def configure_records(app, db, Student, Employee):
         obj = get_obj(kind, id)
         if request.method == "POST":
             return save_record(kind, obj)
-        if kind == "student" and request.args.get("reenrol") == "1" and obj.status in FORMER_STUDENT_STATUSES:
-            return render_form(kind, obj, data={**read_data(kind, obj), "status": "Active"})
         return render_form(kind, obj)
 
     def filtered_query(kind, *, status_default="Active", status_key="status", include_search=True):
