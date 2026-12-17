@@ -197,6 +197,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const optional = fields.filter(field => !visible.has(field));
     if (!optional.length) continue;
+    form.classList.add('workspace-filter-compact');
+    for (const layout of layouts.slice(1)) {
+      if (fieldsIn(layout, form).length) layout.classList.add('workspace-filter-row');
+    }
     const details = document.createElement('details');
     details.className = 'workspace-more-filters';
     const summary = document.createElement('summary');

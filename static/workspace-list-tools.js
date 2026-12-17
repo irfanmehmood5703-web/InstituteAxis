@@ -3,10 +3,7 @@ for (const form of document.querySelectorAll('.admission-filter-bar:not([data-pl
   const actions = form.querySelector('.admission-filter-actions');
   if (!actions || !fields.length) continue;
 
-  const heading = document.createElement('h2');
-  heading.className = 'schoolflow-filter-title';
-  heading.textContent = form.getAttribute('aria-label') || 'Find records';
-  form.prepend(heading);
+  if (!form.hasAttribute('aria-label')) form.setAttribute('aria-label', 'Filter records');
 
   const applied = new URL(location.href);
   const chips = document.createElement('ul');
@@ -16,6 +13,7 @@ for (const form of document.querySelectorAll('.admission-filter-bar:not([data-pl
     const input = label.querySelector('input[name], select[name]');
     const value = applied.searchParams.get(input.name);
     if (!value || ['size', 'sort'].includes(input.name)) continue;
+    if (input.name === 'status' && document.querySelector('.student-record-views [aria-current="page"]')) continue;
 
     const url = new URL(applied);
     for (const key of [input.name, 'page', 'export']) url.searchParams.delete(key);
@@ -33,8 +31,7 @@ for (const form of document.querySelectorAll('.admission-filter-bar:not([data-pl
     item.append(link);
     chips.append(item);
   }
-  if (chips.childElementCount) heading.after(chips);
-
+  if (chips.childElementCount) form.append(chips);
 }
 
 const feeForm = document.querySelector('[data-challan-workspace]');

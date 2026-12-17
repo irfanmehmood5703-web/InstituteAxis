@@ -543,3 +543,208 @@
 @media print {
   .workspace-more-filters { display: none; }
 }
+
+@media screen {
+  .workspace-shell .page-content :is(form.admission-filter-bar:not([data-plain-filters]), .workspace-filter-compact) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 7px 10px;
+    padding: 9px 12px;
+    margin-bottom: 10px;
+  }
+
+  .workspace-filter-compact > .workspace-filter-row {
+    display: contents;
+  }
+
+  :is(form.admission-filter-bar, .workspace-filter-compact, .workspace-filter-row) > :is(.admission-filter-field, .field, label:not(.check)) {
+    flex: 0 1 180px;
+    min-width: min(100%, 120px);
+  }
+
+  .workspace-filter-compact > :is(h2, h3, p),
+  .workspace-shell form.admission-filter-bar > :is(h2, p, .schoolflow-filter-chips),
+  .workspace-shell .workspace-more-filters[open] {
+    flex-basis: 100%;
+  }
+
+  .workspace-shell .page-content :is(form.admission-filter-bar, .workspace-filter-compact) > :is(.admission-filter-actions, .heading-actions, .filter-actions, .form-actions) {
+    margin: 0;
+    align-self: end;
+    flex-wrap: wrap;
+  }
+
+  .workspace-shell :is(form.admission-filter-bar, .workspace-filter-compact) > .workspace-more-filters:not([open]),
+  .workspace-filter-row > .workspace-more-filters:not([open]) {
+    flex: 0 0 auto;
+  }
+
+  .workspace-shell .page-content .sf-results-banner {
+    margin: 5px 0;
+    padding: 4px 8px;
+  }
+
+  .workspace-shell .page-content .sf-results-banner .sf-results-count {
+    padding: 2px 6px;
+  }
+
+  .workspace-shell .page-content .sf-results-banner:has(+ .record-list-results) {
+    display: none;
+  }
+
+  .workspace-shell .record-list-toolbar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 8px 0 6px;
+  }
+
+  .record-list-toolbar > div {
+    flex-wrap: wrap;
+  }
+
+  .record-list-toolbar .button {
+    padding: 6px 9px;
+  }
+}
+
+@media screen and (max-width: 650px) {
+  :is(form.admission-filter-bar, .workspace-filter-compact, .workspace-filter-row) > :is(.admission-filter-field, .field, label:not(.check)) {
+    flex: 1 1 min(100%, 138px);
+    min-width: 0;
+  }
+}
+
+@media screen {
+  .workspace-shell .page-content > .workspace-list-options {
+    padding: 6px 10px;
+    margin-bottom: 6px;
+  }
+
+  .workspace-list-options > summary {
+    cursor: pointer;
+    padding: 4px 0;
+    color: #185b47;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .workspace-list-option-form {
+    padding: 8px 0 2px;
+  }
+
+  .workspace-list-option-items {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding-top: 5px;
+  }
+
+  .query-followup-bar {
+    margin-bottom: 6px;
+  }
+
+  .query-followup-bar .query-followup-links {
+    gap: 5px;
+    margin-top: 0;
+  }
+
+  .query-followup-bar .query-followup-links a {
+    padding: 5px 8px;
+  }
+
+  .workspace-shell .page-content form.admission-filter-bar > .admission-filter-field {
+    flex-basis: clamp(120px, 12vw, 170px);
+  }
+}
+
+@media screen {
+  .workspace-shell :is(.record-stats, .report-print-document .cards) > .card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 9px;
+  }
+
+  .workspace-shell :is(.record-stats, .report-print-document .cards) > .card b {
+    margin: 0;
+    font-size: clamp(15px, 1.75vw, 22px);
+    line-height: 1.2;
+  }
+
+  .workspace-shell .report-print-document .cards {
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  .workspace-shell .report-controls.workspace-filter-compact .workspace-filter-row > .field {
+    flex-basis: clamp(118px, 10.5vw, 150px);
+  }
+
+  .workspace-shell .report-controls.workspace-filter-compact > .heading-actions {
+    max-width: none;
+  }
+
+  .workspace-shell form:has(.query-bulk-sms) .query-selection-help {
+    margin: 3px 0;
+  }
+}
+
+@media screen {
+  .record-list-heading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    align-items: center;
+    margin: 0 0 8px;
+  }
+
+  .record-list-heading h1 {
+    margin: 0;
+    font-size: clamp(21px, 2.1vw, 28px);
+  }
+
+  .record-list-heading .context-help {
+    margin: 0 0 0 auto;
+  }
+
+  .record-list-heading .context-help:has(details[open]),
+  .record-list-toolbar > div:has(.record-list-tools[open]) {
+    flex-basis: 100%;
+  }
+
+  .record-list-heading .context-help:has(details[open]) {
+    order: 1;
+  }
+
+  .record-list-heading a.button {
+    padding: 6px 9px;
+  }
+}
+
+@media screen {
+  .workspace-shell .report-results-toolbar,
+  .workspace-shell .table-toolbar:has(.query-list-search) {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 6px;
+  }
+
+  .workspace-shell .report-results-toolbar h2 { margin: 0; }
+
+  .workspace-shell :is(.report-results-toolbar .table-search, .query-list-search) {
+    width: min(100%, 220px);
+    margin: 0;
+  }
+
+  .workspace-shell .report-table-output {
+    padding-block: 10px;
+  }
+}

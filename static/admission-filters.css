@@ -95,14 +95,6 @@
   box-shadow: 0 4px 18px #152f2710;
 }
 
-.schoolflow-filter-title {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: #183e34;
-  font-size: 17px;
-  letter-spacing: -.02em;
-}
-
 .admission-filter-field :is(input, select) {
   min-height: 42px;
   border-color: #bfd1c8;
