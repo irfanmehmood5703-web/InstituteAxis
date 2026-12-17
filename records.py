@@ -23,7 +23,7 @@ from werkzeug.utils import secure_filename
 from workspace_actor import is_workspace_tool_fetch
 
 from record_schema import (CATEGORIES, DEMO_CHOICES, STANDARD_CHOICES, EMPLOYEE_SECTIONS, FAMILY_KEYS,
-                           STUDENT_COMMUNICATION, STUDENT_SECTIONS)
+                           FORMER_STUDENT_STATUSES, STUDENT_COMMUNICATION, STUDENT_SECTIONS)
 
 MAX_FILE = 5 * 1024 * 1024
 MAX_ATTACHMENTS = 20
@@ -630,8 +630,6 @@ def configure_records(app, db, Student, Employee):
             abort(404)
         return save_record(kind) if request.method == "POST" else render_form(kind)
 
-    former_student_statuses = ("Left", "Withdrawn", "Struck Off")
-
     @bp.route("/<kind>/<int:id>/edit", methods=["GET", "POST"])
     def edit_record(kind, id):
         if kind not in ("student", "employee"):
@@ -639,7 +637,7 @@ def configure_records(app, db, Student, Employee):
         obj = get_obj(kind, id)
         if request.method == "POST":
             return save_record(kind, obj)
-        if kind == "student" and request.args.get("reenrol") == "1" and obj.status in former_student_statuses:
+        if kind == "student" and request.args.get("reenrol") == "1" and obj.status in FORMER_STUDENT_STATUSES:
             return render_form(kind, obj, data={**read_data(kind, obj), "status": "Active"})
         return render_form(kind, obj)
 
@@ -664,7 +662,7 @@ def configure_records(app, db, Student, Employee):
         if status == 'non-active':
             query = query.filter(or_(model.status != 'Active', model.status.is_(None)))
         elif status == 'left-students' and kind == 'student':
-            query = query.filter(model.status.in_(former_student_statuses))
+            query = query.filter(model.status.in_(FORMER_STUDENT_STATUSES))
         elif status:
             query = query.filter(model.status == status)
         query = query.outerjoin(detail_model,detail_key==model.id)
@@ -717,9 +715,9 @@ def configure_records(app, db, Student, Employee):
         return render_template("record_list.html", title="Manage "+("Students" if kind == "student" else "Employees"),
             kind=kind, rows=result, total=total, page=page, limit=limit,
             photos={row.owner_id: row.id for row in RecordFile.query.with_entities(RecordFile.owner_id, RecordFile.id).filter(RecordFile.owner_kind==kind, RecordFile.photo.is_(True), RecordFile.owner_id.in_([obj.id for obj, _ in result])).order_by(RecordFile.id.desc()).all()},
-            pages=max(1, (total+limit-1)//limit), choices=setup_choices(), former_student_statuses=former_student_statuses,
+            pages=max(1, (total+limit-1)//limit), choices=setup_choices(), former_student_statuses=FORMER_STUDENT_STATUSES,
             active=model.query.filter_by(status="Active").count(), all_count=model.query.count(),
-            left_count=model.query.filter(model.status.in_(former_student_statuses)).count() if kind=="student" else 0)
+            left_count=model.query.filter(model.status.in_(FORMER_STUDENT_STATUSES)).count() if kind=="student" else 0)
 
     @bp.route("/<kind>/<int:id>")
     def record_detail(kind, id):

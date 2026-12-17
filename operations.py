@@ -12,7 +12,7 @@ from sqlalchemy import case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from student_performance_schema import PERFORMANCE_CATEGORIES
-from record_schema import HRM_CATALOG_CATEGORIES, hrm_catalog_values
+from record_schema import FORMER_STUDENT_STATUSES, HRM_CATALOG_CATEGORIES, hrm_catalog_values
 import monthly_attendance as monthly_totals
 from payroll_calendar import joining_pay, all_present_bonus, salary_paid_dates, salary_rate_days, FIXED_SALARY_DAYS
 from module_catalog import MENUS, QUICK_REPORTS, SIDEBAR_TOOLS, TITLES, SCHEMAS, STATUSES
@@ -852,9 +852,10 @@ def configure_operations(app, db, Student, Employee):
         if not family and not pupils:
             return None
         amounts = {pupil.id: [0, 0, 0, 0] for pupil in pupils}
+        current_ids = [pupil.id for pupil in pupils if pupil.status not in FORMER_STUDENT_STATUSES]
         bills = []
-        if show_fees and pupils:
-            query = Bill.query.filter(Bill.student_id.in_(amounts))
+        if show_fees and current_ids:
+            query = Bill.query.filter(Bill.student_id.in_(current_ids))
             if start:
                 query = query.filter(Bill.month >= start)
             if end:
@@ -886,7 +887,8 @@ def configure_operations(app, db, Student, Employee):
 
     def filtered_bills(mode='payments'):
         students=app.extensions['record_helpers']['filter_students'](include_search=False)
-        if mode=='inactive-fees':students=students.filter(Student.status!='Active')
+        if mode=='inactive-fees':
+            students=students.filter(Student.status!='Active', Student.status.not_in(FORMER_STUDENT_STATUSES))
         elif mode in ('payments','challans'):students=students.filter(Student.status=='Active')
         query=Bill.query.filter(Bill.student_id.in_(students.with_entities(Student.id)))
         start, end = challan_period() if mode in ('payments','challans') else ('','')
@@ -1026,6 +1028,8 @@ def configure_operations(app, db, Student, Employee):
         bill_id = inputs.get('bill_id')
         mode = inputs.get('mode', 'current')
         s=db.get_or_404(Student,int(sid or '0'))
+        if s.status in FORMER_STUDENT_STATUSES:
+            raise ValueError('Re-enroll this former student before collecting fees.')
         if mode not in ('current', 'all', 'through'):
             raise ValueError('Choose a valid challan payment option.')
         bills = Bill.query.filter_by(student_id=s.id).order_by(Bill.month, Bill.id)
@@ -1158,7 +1162,11 @@ def configure_operations(app, db, Student, Employee):
         if start: month(start)
         if end: month(end)
         if start and end and start>end: raise ValueError('From month must precede To month.')
+        view=request.args.get('view','payment-history')
+        defaulters=request.args.get('defaulters') or 'defaulters' in view or view=='fee-reminder'
         students=app.extensions['record_helpers']['filter_students'](include_search=False).with_entities(Student.id)
+        if defaulters:
+            students=students.filter((Student.status.is_(None)) | Student.status.not_in(FORMER_STUDENT_STATUSES))
         rows=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
         if start: rows=[b for b in rows if b.month>=start]
         if end: rows=[b for b in rows if b.month<=end]
@@ -1172,7 +1180,6 @@ def configure_operations(app, db, Student, Employee):
             item=summaries.setdefault(s.id,dict(student=s,data=d,family_key=family_key,payable=0,paid=0,discount=0,remaining=0))
             for k in ('paid','discount','remaining'): item[k]+=getattr(b,k)
             item['payable']+=b.total
-        view=request.args.get('view','payment-history');defaulters=request.args.get('defaulters') or 'defaulters' in view or view=='fee-reminder'
         if defaulters: summaries={id:v for id,v in summaries.items() if v['remaining']>0}
         q=request.args.get('q','').lower()
         if q: summaries={id:v for id,v in summaries.items() if q in (v['student'].name+' '+(v['student'].father or '')+' '+v['data'].get('family_no','')).lower()}
@@ -2635,6 +2642,11 @@ def configure_operations(app, db, Student, Employee):
             else:
                 students=[p for p in Student.query.all() if str(p.id)==query] if lookup=='sid' else [p for p in Student.query.all() if str(details(p).get('roll_no',''))==query]
                 rows=Bill.query.filter(Bill.student_id.in_([p.id for p in students])).order_by(Bill.month,Bill.id).all()
+            if not family_mode:
+                former_ids = {sid for (sid,) in db.session.query(Student.id).filter(
+                    Student.id.in_({bill.student_id for bill in rows}), Student.status.in_(FORMER_STUDENT_STATUSES)
+                )}
+                rows = [bill for bill in rows if bill.student_id not in former_ids]
             rows=[b for b in rows if b.remaining>0]
         if request.method=='POST':
             token=request.form.get('token','')
@@ -2710,15 +2722,23 @@ def configure_operations(app, db, Student, Employee):
             summary=summary.add_columns(app.extensions['class_cover_helpers']['has_unavailability'](cover_day))
         pending,queries,*cover=summary.one()
         bill_months={};billed=Counter();remaining_months=Counter();due=0;unpaid=0;defaulters=set();used_arrears=set()
-        for row in db.session.query(Bill.id,Bill.student_id,Bill.month,Bill.lines,Bill.paid,Bill.discount).all():
+        bills = db.session.query(Bill.id, Bill.student_id, Bill.month, Bill.lines, Bill.paid, Bill.discount,
+                                 Student.status.label('student_status')).outerjoin(Student, Student.id == Bill.student_id)
+        for row in bills:
             used_arrears.update(line['arrears_key'] for line in row.lines if line.get('arrears_key'))
             total=sum(line['amount'] for line in row.lines);remaining=total-row.paid-row.discount
-            bill_months[row.id]=row.month;billed[row.month]+=total;remaining_months[row.month]+=remaining;due+=remaining
-            if remaining>0:unpaid+=1;defaulters.add(row.student_id)
+            bill_months[row.id]=row.month;billed[row.month]+=total
+            if row.student_status not in FORMER_STUDENT_STATUSES:
+                remaining_months[row.month]+=remaining
+                due+=remaining
+                if remaining>0:unpaid+=1;defaulters.add(row.student_id)
         Plan=app.extensions['student_fee_plan_model'];Claim=app.extensions['fee_arrears_claim_model']
         claimed={(sid,head) for sid,head in db.session.query(Claim.student_id,Claim.particular).all()}
         latest={}
-        for p in db.session.query(Plan.student_id,Plan.data).filter(Plan.effective<=month_key).order_by(Plan.effective).all():
+        plans = db.session.query(Plan.student_id, Plan.data).outerjoin(Student, Student.id == Plan.student_id).filter(
+            Plan.effective <= month_key, Student.status.is_(None) | Student.status.not_in(FORMER_STUDENT_STATUSES)
+        ).order_by(Plan.effective)
+        for p in plans:
             latest[p.student_id]=p.data
         opening_unbilled=0
         for sid,data in latest.items():

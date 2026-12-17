@@ -4,6 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from flask import Blueprint,abort,g,jsonify,render_template,request,session,url_for
 from sqlalchemy import func
+from record_schema import FORMER_STUDENT_STATUSES
 from workspace_actor import actor,scopes,stamp,csrf
 
 STOP={'the','a','to','how','i','my','ka','ki','ke','hai','hain','ko','main','mein','kar','kya','is','ye','se','do','ban','kaise','bana','please','can','you','and','for','of'}
@@ -139,7 +140,11 @@ def configure_assistant(app,db,Student,Employee):
             return 'Student attendance on '+str(today)+':\n'+('\n'.join(str(status)+': '+str(count) for status,count in rows) if rows else 'No marks recorded. Unmarked students are not counted as present or absent.')
         bills=ops['bill'].query.filter_by(month=today.strftime('%Y-%m')).limit(2001).all()
         if len(bills)>2000:return 'This month has more than 2,000 challans. Open the Student Fee Status report for the complete filtered totals.'
-        return 'Saved challans for '+today.strftime('%Y-%m')+' in your permitted scope:\nChallans: '+str(len(bills))+'\nGross billed PKR: '+format(sum(b.total for b in bills)/100,'.2f')+'\nDiscount PKR: '+format(sum(b.discount for b in bills)/100,'.2f')+'\nNet payable PKR: '+format(sum(b.total-b.discount for b in bills)/100,'.2f')+'\nPaid PKR: '+format(sum(b.paid for b in bills)/100,'.2f')+'\nRemaining PKR: '+format(sum(b.remaining for b in bills)/100,'.2f')+'\nThese are current balances against this bill month, not cash received during the month.'
+        former_ids = {sid for (sid,) in db.session.query(Student.id).filter(
+            Student.status.in_(FORMER_STUDENT_STATUSES), Student.id.in_({bill.student_id for bill in bills})
+        )}
+        remaining = sum(bill.remaining for bill in bills if bill.student_id not in former_ids)
+        return 'Saved challans for '+today.strftime('%Y-%m')+' in your permitted scope:\nChallans: '+str(len(bills))+'\nGross billed PKR: '+format(sum(b.total for b in bills)/100,'.2f')+'\nDiscount PKR: '+format(sum(b.discount for b in bills)/100,'.2f')+'\nNet payable PKR: '+format(sum(b.total-b.discount for b in bills)/100,'.2f')+'\nPaid PKR: '+format(sum(b.paid for b in bills)/100,'.2f')+'\nRemaining PKR: '+format(remaining/100,'.2f')+'\nThese are current balances against this bill month, not cash received during the month.'
     @bp.post('/ask')
     def ask():
         app.extensions['admission_capacity']['lock']()

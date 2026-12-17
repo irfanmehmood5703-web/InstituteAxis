@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError,OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.exceptions import HTTPException
 from operations import money
+from record_schema import FORMER_STUDENT_STATUSES
 from school_clock import school_today
 from workspace_actor import actor,csrf,scopes,stamp
 
@@ -104,7 +105,7 @@ def configure_challan_amounts(app,db,Student):
         for b in bills:
             s=students.get(b.student_id);d=data.get(b.student_id,{})
             if s is None or (allowed is not None and d.get('campus','') not in allowed):abort(404,'A selected challan is outside your access or no longer exists.')
-            result[b.id]=dict(name=s.name,sid=s.id,father=s.father or '',campus=d.get('campus',''),class_name=s.class_name or '',section=d.get('section',''),roll_no=d.get('roll_no',''),family_no=d.get('family_no',''))
+            result[b.id]=dict(name=s.name,sid=s.id,father=s.father or '',campus=d.get('campus',''),class_name=s.class_name or '',section=d.get('section',''),roll_no=d.get('roll_no',''),family_no=d.get('family_no',''),status=s.status)
         return result
     def load(ids,lock=False):
         q=Bill.query.filter(Bill.id.in_(ids)).order_by(Bill.id)
@@ -122,6 +123,8 @@ def configure_challan_amounts(app,db,Student):
         if not head:raise ValueError('Choose a configured fee head. Fine-policy heads use their own workflow.')
         rows=[]
         for b in bills:
+            if people[b.id]['status'] in FORMER_STUDENT_STATUSES:
+                raise ValueError('Re-enroll this former student before changing their challan.')
             if b.frozen:raise ValueError('Challan #'+str(b.id)+' is frozen. Unfreeze it before changing charges.')
             lines,old,new,delta=adjusted_lines(b.lines,head,operation['direction'],operation['change_by'],operation['value'],nonce)
             total=sum(x['amount'] for x in lines)
@@ -160,7 +163,8 @@ def configure_challan_amounts(app,db,Student):
         Family=R['family']
         q=Bill.query.join(Student,Student.id==Bill.student_id).outerjoin(Detail,Detail.student_id==Student.id).outerjoin(Family,Family.id==Detail.family_id).filter(Bill.month>=start,Bill.month<=end)
         students=app.extensions['record_helpers']['filter_students'](include_search=False).with_entities(Student.id)
-        q=q.filter(Bill.student_id.in_(students))
+        q=q.filter(Bill.student_id.in_(students),
+                   (Student.status.is_(None)) | Student.status.not_in(FORMER_STUDENT_STATUSES))
         search=request.args.get('q','').strip()[:160]
         if search:q=q.filter(db.or_(Student.name.contains(search,autoescape=True),Student.father.contains(search,autoescape=True),Student.admission_no.contains(search,autoescape=True),Family.number.contains(search,autoescape=True),Detail.data['roll_no'].as_string().contains(search,autoescape=True),db.or_(Bill.id==int(search),Student.id==int(search)) if search.isdigit() and len(search)<=12 else db.false()))
         order=request.args.get('sort','latest')

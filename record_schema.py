@@ -8,6 +8,8 @@ def field(key, label, kind="text", required=False, options=None, category=None, 
     return dict(key=key, label=label, kind=kind, required=required,
                 options=options or [], category=category, **kw)
 
+FORMER_STUDENT_STATUSES = ("Left", "Withdrawn", "Struck Off")
+
 STUDENT_SECTIONS = [
     ("Student Personal Information", [
         field("name", "Student Name", required=True),

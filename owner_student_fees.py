@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from sqlalchemy import func
+from record_schema import FORMER_STUDENT_STATUSES
 
 from owner_report_intents import (
     CLASS_MARKERS, COLLECTION_TERMS, DIGITS, DUE_TERMS, EXPENSE_TERMS, FEE_TERMS, MONTH_NAMES,
@@ -291,7 +292,7 @@ def answer_student_fees(app, db, Student, subject, question, urdu, campus, campu
         (tr('Class','جماعت'),student.class_name or '—'),
         (tr('Session','سیشن'),profile.data.get('academic_session') or '—'),
         (tr('Billed in matching months','متعلقہ مہینوں کے جاری چالان'),money(sum(b.total for b in bills))),
-        (tr('Currently due on those challans','ان چالانوں کا موجودہ بقایا'),money(sum(b.remaining for b in bills))),
+        (tr('Currently due on those challans','ان چالانوں کا موجودہ بقایا'),money(0 if student.status in FORMER_STUDENT_STATUSES else sum(b.remaining for b in bills))),
         (tr('Received by payment date','تاریخ کے مطابق وصول شدہ رقم'),money(received)),
         (tr('Discounts by payment date','تاریخ کے مطابق علیحدہ رعایت'),money(discount)),
     ]

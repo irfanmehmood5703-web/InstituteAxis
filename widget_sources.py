@@ -3,6 +3,7 @@ from collections import Counter,defaultdict
 from datetime import date,timedelta
 from decimal import Decimal
 from widget_catalog import WIDGETS
+from record_schema import FORMER_STUDENT_STATUSES
 
 
 def saved_exam_schedule(app,today,campus='',period=None,class_name=''):
@@ -89,25 +90,30 @@ def build_widgets(app,db,Student,Employee,keys,start,end,today,releases,tuition_
         if campus:
             receipts=[r for r in receipts if r.student_id in by_id];month_receipts=[r for r in month_receipts if r.student_id in by_id]
         receipt_total=sum(r.amount for r in month_receipts)
+        former_ids = {student['id'] for student in people if student['status'] in FORMER_STUDENT_STATUSES}
+
+        def current_remaining(bill):
+            return 0 if bill.student_id in former_ids else bill.remaining
+
         def bill_rows(rows):
-            return [[b.id,by_id.get(b.student_id,{}).get('name',''),b.month,str(b.due),money(b.total),money(b.paid),money(b.discount),money(b.remaining)] for b in rows]
+            return [[b.id,by_id.get(b.student_id,{}).get('name',''),b.month,str(b.due),money(b.total),money(b.paid),money(b.discount),money(current_remaining(b))] for b in rows]
         bh=['Challan','Student','Month','Due date','Payable','Paid','Discount','Remaining']
         add('paid-amount',receipt_total,'money',['Payment ID','Student','Date','Paid','Discount','Account'],[[r.id,by_id.get(r.student_id,{}).get('name',''),str(r.day),money(r.amount),money(r.discount),r.account] for r in month_receipts],'Non-voided cash receipts dated in the current month through today; includes earlier bill months. This card always uses this month.')
         paid=sum(b.paid for b in selected);payable=sum(b.total-b.discount for b in selected)
         add('fee-collection',paid,'money',bh,bill_rows(selected),f'Current paid balances on challans in the selected bill months; net payable Rs {money(payable)}. This is not a historical as-of balance.')
-        unpaid=[b for b in selected if b.remaining>0]
+        unpaid=[b for b in selected if current_remaining(b)>0]
         add('unpaid-challans',len(unpaid),'challans',bh,bill_rows(unpaid),'Current outstanding challans in the selected bill months; paid discounts reduce remaining.')
         add('unpaid-amount',sum(b.remaining for b in unpaid),'money',bh,bill_rows(unpaid),'Current outstanding amounts on selected bill months; not a reconstructed historical balance.')
-        overdue=[b for b in bills if b.remaining>0 and b.due<today]
+        overdue=[b for b in bills if current_remaining(b)>0 and b.due<today]
         ids={b.student_id for b in overdue}
         add('fee-defaulters',len(ids),'students',bh,bill_rows(overdue),'Distinct students with a positive balance past the actual due date today; excludes future-due bills.')
         annual=[b for b in bills if b.month.startswith(str(today.year)+'-') and b.month<=today.strftime('%Y-%m')]
         class_totals=defaultdict(lambda:[0,0,0,0]);month_totals=defaultdict(lambda:[0,0,0,0])
         for b in selected:
             key=by_id.get(b.student_id,{}).get('class_name','Unassigned')
-            for i,v in enumerate((b.total,b.paid,b.discount,b.remaining)):class_totals[key][i]+=v
+            for i,v in enumerate((b.total,b.paid,b.discount,current_remaining(b))):class_totals[key][i]+=v
         for b in annual:
-            for i,v in enumerate((b.total,b.paid,b.discount,b.remaining)):month_totals[b.month][i]+=v
+            for i,v in enumerate((b.total,b.paid,b.discount,current_remaining(b))):month_totals[b.month][i]+=v
         heads=['Payable','Paid','Discount','Remaining']
         add('class-fees',paid,'money',['Class',*heads],[[k,*map(money,v)] for k,v in sorted(class_totals.items())],'Current totals by the student’s current class for selected bill months.',[(k,v[1]) for k,v in sorted(class_totals.items())])
         for key in ('month-chart','month-report'):

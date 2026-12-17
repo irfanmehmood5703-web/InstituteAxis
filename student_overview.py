@@ -7,6 +7,7 @@ from sqlalchemy import or_
 
 
 from student_performance_schema import PERFORMANCE_CATEGORIES
+from record_schema import FORMER_STUDENT_STATUSES
 
 
 def performance_totals(papers):
@@ -104,5 +105,5 @@ def configure_student_overview(app, db, Student):
         files=rm['file'].query.filter_by(owner_kind='student',owner_id=sid).all()
         photo=next((f for f in files if f.photo),None)
         events=rm['event'].query.filter_by(owner_kind='student',owner_id=sid).order_by(rm['event'].id.desc()).limit(20).all()
-        return render_template('student_360.html',title=student.name+' · Student 360°',today_month=date.today().strftime('%Y-%m'),s=student,d=data,start=start,end=end,bills=bills,receipts=receipts,balance=sum(b.remaining for b in all_bills),billed=sum(b.total for b in bills),bill_paid=sum(b.paid for b in bills),bill_discount=sum(b.discount for b in bills),bill_remaining=sum(b.remaining for b in bills),received=sum(r.amount for r in receipts),receipt_discount=sum(r.discount for r in receipts),attendance=attendance,counts=counts,attendance_months=sorted(attendance_months.items(),reverse=True),attendance_statuses=attendance_statuses,papers=papers,result=result,performance=performance,unclassified=unclassified,plans=plans,current_plan=current_plan,siblings=siblings,files=[f for f in files if not f.photo],photo=photo,events=events)
+        return render_template('student_360.html',title=student.name+' · Student 360°',today_month=date.today().strftime('%Y-%m'),s=student,d=data,start=start,end=end,bills=bills,receipts=receipts,balance=0 if student.status in FORMER_STUDENT_STATUSES else sum(b.remaining for b in all_bills),billed=sum(b.total for b in bills),bill_paid=sum(b.paid for b in bills),bill_discount=sum(b.discount for b in bills),bill_remaining=sum(b.remaining for b in bills),received=sum(r.amount for r in receipts),receipt_discount=sum(r.discount for r in receipts),attendance=attendance,counts=counts,attendance_months=sorted(attendance_months.items(),reverse=True),attendance_statuses=attendance_statuses,papers=papers,result=result,performance=performance,unclassified=unclassified,plans=plans,current_plan=current_plan,siblings=siblings,files=[f for f in files if not f.photo],photo=photo,events=events)
     app.register_blueprint(bp)

@@ -8,7 +8,7 @@ from flask import Blueprint,abort,redirect,render_template,request,url_for
 from module_catalog import TITLES
 from report_exports import report_xlsx
 from receipt_particulars import saved_allocation
-from record_schema import HRM_CATALOG_CATEGORIES, hrm_catalog_values
+from record_schema import FORMER_STUDENT_STATUSES, HRM_CATALOG_CATEGORIES, hrm_catalog_values
 
 FEE_REPORTS={'fee-sheet','fee-report','daily-fees','class-fees','student-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder'}
 ATTENDANCE_REPORTS={'combined-attendance','daily-attendance','individual-attendance','attendance-summary','absentees','attendance-sheet','staff-attendance-report','staff-attendance-sheet'}
@@ -120,7 +120,11 @@ def configure_reports(app,db,Student,Employee):
         start,end=bounds()
         if view=='daily-fees':
             return daily_fee_collection(start,end)
-        students={s.id:s for s in Student.query.all() if match(s)};all_bills=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
+        historical_metric = (view == 'fee-sheet' and request.args.get('metric', 'remaining') != 'remaining'
+                             and not request.args.get('defaulters'))
+        students = {student.id: student for student in Student.query
+                    if (historical_metric or student.status not in FORMER_STUDENT_STATUSES) and match(student)}
+        all_bills=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
         billing=[b for b in all_bills if start.strftime('%Y-%m')<=b.month<=end.strftime('%Y-%m')]
         receipts=Receipt.query.filter(Receipt.student_id.in_(students),Receipt.voided==False).all()
         if view=='fee-sheet':

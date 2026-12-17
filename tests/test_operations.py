@@ -94,6 +94,78 @@ class OperationTests(unittest.TestCase):
             self.assertIn(b'Test Pupil',response.data,path)
             self.assertNotIn(b'Another Pupil',response.data,path)
 
+    def test_leaving_and_reenrolling_remove_and_restore_only_current_dues(self):
+        from datetime import timedelta
+        from school_clock import school_today
+        from widget_sources import build_widgets
+
+        today = school_today()
+        month = today.strftime('%Y-%m')
+        family = self.rm['family'](number='F-DUES-STATUS', data={'father': 'Test Guardian'})
+        other = Student(admission_no='ACTIVE-SIBLING', name='Active Sibling', status='Active')
+        db.session.add_all([family, other])
+        db.session.flush()
+        for student in (self.s, other):
+            db.session.add(self.rm['student'](student_id=student.id, family_id=family.id,
+                                             data={'campus': 'Test Campus'}))
+        db.session.add(self.m['bill'](student_id=other.id, month=month, due=today - timedelta(days=1),
+                                      lines=[dict(particular='Tuition Fee', amount=200000)]))
+        bill = self.bill(650000, month)
+        bill.due = today - timedelta(days=1)
+        db.session.add(app.extensions['student_fee_plan_model'](
+            student_id=self.s.id, effective=month,
+            data={'lines': [{'particular': 'Tuition Fee', 'arrears': 25000}]}))
+        db.session.commit()
+
+        paid = self.post('/workspace/pay', student_id=self.s.id, bill_id=bill.id,
+                         token='left_student_original_receipt', paid_date=today.isoformat(),
+                         account='Cash', **{f'amount_{bill.id}': '1000'})
+        self.assertEqual(paid.status_code, 302)
+        original = (bill.total, bill.paid, bill.remaining, bill.version)
+        self.assertEqual(original[:3], (650000, 100000, 550000))
+        dashboard = app.extensions['operation_helpers']['dashboard']
+        keys = {'unpaid-amount', 'unpaid-challans', 'fee-defaulters', 'paid-amount'}
+        due_pages = [
+            '/workspace/fees/payments',
+            '/workspace/history?view=defaulters',
+            '/workspace/reports/fees/defaulters',
+            '/workspace/reports/fees/monthly-defaulters',
+            '/workspace/reports/fees/fee-sheet',
+            '/workspace/fees/add-amount',
+        ]
+
+        for status, due, count, opening in [
+            ('Active', 750000, 2, 25000), ('Left', 200000, 1, 0), ('Active', 750000, 2, 25000),
+        ]:
+            with self.subTest(status=status):
+                response = self.post('/records/student/bulk-status', status=status,
+                                     student_ids=str(self.s.id), effective_date=today.isoformat(),
+                                     reason='Fictional test status change')
+                self.assertEqual(response.status_code, 302)
+                totals = dashboard()
+                self.assertEqual((totals['due'], totals['unpaid'], totals['opening_unbilled']),
+                                 (due, count, opening))
+                self.assertEqual(totals['this_month'], 100000)
+                self.assertEqual(totals['remaining_months'][month], due)
+                with app.test_request_context('/'):
+                    widgets = build_widgets(app, db, Student, Employee, keys, today.replace(day=1), today, today, [])
+                self.assertEqual(widgets['unpaid-amount']['value'], due)
+                self.assertEqual(widgets['unpaid-challans']['value'], count)
+                self.assertEqual(widgets['fee-defaulters']['value'], count)
+                self.assertEqual(widgets['paid-amount']['value'], 100000)
+                for path in due_pages:
+                    page = self.client.get(path)
+                    self.assertEqual(page.status_code, 200, path)
+                    self.assertEqual(b'Test Pupil' in page.data, status == 'Active', path)
+                    self.assertIn(b'Active Sibling', page.data, path)
+                self.assertIn(b'Test Pupil', self.client.get('/workspace/history').data)
+                self.assertIn(b'Test Pupil', self.client.get('/workspace/fees/paid-challans').data)
+                summary = self.client.get('/workspace/family-fee-summary?family_no=F-DUES-STATUS')
+                self.assertEqual(summary.status_code, 200)
+                self.assertEqual(b'5,500' in summary.data, status == 'Active')
+                self.assertEqual((bill.total, bill.paid, bill.remaining, bill.version), original)
+                self.assertEqual(self.m['receipt'].query.filter_by(bill_id=bill.id, voided=False).count(), 1)
+
     def test_family_challan_totals_by_range_and_month(self):
         sibling=Student(admission_no='SIBLING',name='Sibling',status='Active')
         db.session.add(sibling)
