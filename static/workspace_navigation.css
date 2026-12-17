@@ -335,3 +335,133 @@
     .workspace-settings .configuration-menu .menu-panel { left: 0; right: auto; }
   }
 }
+
+/* Keep the working area near the top of every full workspace page. */
+@media screen {
+  body:has(.workspace-shell) .app-header .brand-row {
+    padding-block: 5px;
+    row-gap: 3px;
+  }
+
+  body:has(.workspace-shell) .app-header .school-header-banner {
+    padding: 4px 12px;
+  }
+
+  body:has(.workspace-shell) .app-header .school-header-name {
+    font-size: clamp(18px, 2vw, 27px);
+    letter-spacing: 0;
+  }
+
+  body:has(.workspace-shell) .app-header .school-header-slogan {
+    margin-top: 1px;
+    font-size: 12px;
+  }
+
+  .workspace-shell .workspace-settings {
+    padding-block: 4px;
+  }
+
+  .workspace-shell > main > .page-content {
+    padding-block-start: 12px;
+  }
+
+  .workspace-shell .page-content > .page-heading {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 0 0 12px;
+  }
+
+  .workspace-shell .page-content > .page-heading h1 {
+    margin-block: 0;
+    font-size: clamp(22px, 2.1vw, 29px);
+    line-height: 1.2;
+  }
+
+  .workspace-shell .page-heading > div > :is(.eyebrow, .muted) {
+    margin: 3px 0;
+  }
+
+  .workspace-shell .page-content > .context-help {
+    margin-bottom: 6px;
+  }
+
+  .workspace-shell .context-help summary {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .workspace-shell .page-content > .tab-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-bottom: 10px;
+    padding: 2px 0 5px;
+    overflow-x: auto;
+  }
+
+  .workspace-shell .page-content > .tab-strip a {
+    padding: 7px 9px;
+    white-space: nowrap;
+  }
+
+  .workspace-shell .page-content > :is(.form-card, .admission-filter-bar) {
+    padding-block: 12px;
+    margin-top: 0;
+    margin-bottom: 12px;
+  }
+
+  .workspace-shell .page-content > .pay-print-register {
+    padding-block: 10px;
+  }
+
+  .workspace-shell .page-content > .record-stats {
+    margin-block: 0 10px;
+    gap: 6px;
+  }
+
+  .workspace-shell .record-stats > .card {
+    min-height: auto;
+    padding: 7px 10px;
+  }
+}
+
+@media screen and (min-width: 761px) {
+  .workspace-shell .page-content > .context-help:has(+ .page-heading):not(:has(details[open])),
+  .workspace-shell .page-content > .context-help:has(+ style + .page-heading):not(:has(details[open])) {
+    float: inline-end;
+    margin-inline-start: 8px;
+  }
+}
+
+@media screen {
+  .workspace-shell .attendance-methods .attendance-mode-links {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 3px;
+  }
+
+  .workspace-shell .attendance-mode-links > a {
+    flex: 0 0 auto;
+    padding: 6px 9px;
+    white-space: nowrap;
+  }
+
+  .workspace-shell .attendance-methods .attendance-reports-panel {
+    margin: 4px 0 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .workspace-shell :is(.attendance-reports-panel, .payroll-setup) > summary {
+    color: #185b47;
+    cursor: pointer;
+    font-weight: 700;
+  }
+
+  .workspace-shell :is(.attendance-reports-panel, .payroll-setup)[open] > summary {
+    margin-bottom: 8px;
+  }
+}

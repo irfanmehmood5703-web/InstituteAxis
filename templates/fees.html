@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% import 'ops_macros.html' as m with context %}{% from 'admission_filters.html' import field, fee_students with context %}
-{% macro pay_button(b,s) %}<button type="button" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
+{% macro pay_button(b,s) %}<button type="button" id="pay-challan-{{b.id}}" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% endblock %}
 {% block page_help_control %}{% if mode != 'payments' %}{{super()}}{% endif %}{% endblock %}
 {% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if mode == 'payments' %}
@@ -106,7 +106,7 @@
     });
   });
 })();
-</script>{% else %}<form method="post" action="/workspace/fee-action" class="form-card schoolflow-challan-workspace{{' pay-print-register' if mode == 'payments' else ''}}" data-challan-workspace>{{m.csrf()}}{% if mode != 'payments' %}<div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div>{% endif %}<div class="schoolflow-selected-review" data-selected-review><div role="status"><strong data-selected-count>0 challans selected</strong><small>Selected balance · Rs. <span data-selected-balance>0</span></small></div><div class="schoolflow-review-actions">{% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div></div>{% set print_settings %}<details class="more-disclosure print-settings" data-advanced><summary>Print settings</summary><label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility settings for this print</label><div class="check-grid">{% for k,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}<label class="check"><input type="checkbox" name="{{k}}" checked>{{label}}</label>{% endfor %}</div><small><a href="{{url_for('challan_branding.index')}}">Configure copies, colors, bank details and campus branding</a>. Family printing includes selected challans only.</small></details>{% endset %}
+</script>{% else %}<form method="post" action="{{url_for('ops.fee_action', **return_filters)}}" class="form-card schoolflow-challan-workspace{{' pay-print-register' if mode == 'payments' else ''}}" data-challan-workspace>{{m.csrf()}}{% if mode != 'payments' %}<div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div>{% endif %}<div class="schoolflow-selected-review" data-selected-review><div role="status"><strong data-selected-count>0 challans selected</strong><small>Selected balance · Rs. <span data-selected-balance>0</span></small></div><div class="schoolflow-review-actions">{% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div></div>{% set print_settings %}<details class="more-disclosure print-settings" data-advanced><summary>Print settings</summary><label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility settings for this print</label><div class="check-grid">{% for k,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}<label class="check"><input type="checkbox" name="{{k}}" checked>{{label}}</label>{% endfor %}</div><small><a href="{{url_for('challan_branding.index')}}">Configure copies, colors, bank details and campus branding</a>. Family printing includes selected challans only.</small></details>{% endset %}
 {% set management_actions %}<div class="heading-actions">{% for key,label in [('freeze','Freeze fees'),('unfreeze','Unfreeze fees'),('fine','Add Fine preview'),('delete','Delete unpaid')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm deletion of selected unpaid challans</label>{% endset %}
 {% if mode == 'payments' %}
 <div class="pay-print-table-heading">
@@ -159,14 +159,22 @@ body.challan-modal-open{overflow:hidden}
 (function(){
 const modal=document.getElementById('challan-payment-modal'),frame=document.getElementById('challan-payment-frame'),heading=document.getElementById('challan-payment-title'),close=document.getElementById('challan-payment-close');if(!modal)return;
 let initialPaymentPath='';
-function hide(){modal.hidden=true;document.body.classList.remove('challan-modal-open');frame.removeAttribute('src');initialPaymentPath='';}
+let paymentTrigger=null;
+function reloadRegister(){
+  modal.dispatchEvent(new CustomEvent('workspace:before-reload', {
+    bubbles: true, detail: {control: paymentTrigger}
+  }));
+  modal.hidden=true;
+  document.body.classList.remove('challan-modal-open');
+  window.location.reload();
+}
 frame.addEventListener('load',()=>{
   if(modal.hidden||!initialPaymentPath)return;
   try{
     const destination=new URL(frame.contentWindow.location.href);
     if(destination.origin!==window.location.origin||destination.pathname===initialPaymentPath)return;
     if(destination.searchParams.get('payment_popup')==='1'){
-      window.location.reload();
+      reloadRegister();
       return;
     }
     window.location.assign(destination.href);
@@ -174,8 +182,8 @@ frame.addEventListener('load',()=>{
     // Keep the payment form usable if a browser restricts frame inspection.
   }
 });
-document.querySelectorAll('[data-payment-url]').forEach(btn=>btn.addEventListener('click',()=>{heading.textContent=btn.dataset.paymentTitle;initialPaymentPath=new URL(btn.dataset.paymentUrl,window.location.href).pathname;const popupUrl=new URL(btn.dataset.paymentUrl,window.location.href);popupUrl.searchParams.set('payment_popup','1');frame.src=popupUrl.href;modal.hidden=false;document.body.classList.add('challan-modal-open');close.focus();}));
-close.addEventListener('click',()=>{hide();window.location.reload();});modal.addEventListener('click',e=>{if(e.target===modal){hide();window.location.reload();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden){hide();window.location.reload();}});
+document.querySelectorAll('[data-payment-url]').forEach(btn=>btn.addEventListener('click',()=>{paymentTrigger=btn;heading.textContent=btn.dataset.paymentTitle;initialPaymentPath=new URL(btn.dataset.paymentUrl,window.location.href).pathname;const popupUrl=new URL(btn.dataset.paymentUrl,window.location.href);popupUrl.searchParams.set('payment_popup','1');frame.src=popupUrl.href;modal.hidden=false;document.body.classList.add('challan-modal-open');close.focus();}));
+close.addEventListener('click',reloadRegister);modal.addEventListener('click',e=>{if(e.target===modal)reloadRegister();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)reloadRegister();});
 })();
 </script>{% endblock %}

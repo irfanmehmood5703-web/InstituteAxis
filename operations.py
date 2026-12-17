@@ -914,6 +914,13 @@ def configure_operations(app, db, Student, Employee):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
+    def payment_register_filters():
+        keys = ('q', 'bill_month', 'bill_month_from', 'bill_month_to', 'bill_status',
+                'sid', 'admission_no', 'roll_no', 'student_name', 'father', 'mobile',
+                'family_no', 'campus', 'class_name', 'section', 'group_name',
+                'academic_session', 'gender')
+        return {key: request.args[key] for key in keys if key in request.args}
+
     @bp.route('/fees/<mode>')
     def fees(mode):
         if mode == 'payments' and request.args.get('payment_popup') == '1':
@@ -948,7 +955,7 @@ def configure_operations(app, db, Student, Employee):
                 group['bills'].append(bill)
             family_groups=list(groups.values())
         from special_fees import is_special_only
-        return render('fees.html',is_special_only=is_special_only,title={'inactive-fees':'Inactive Student Fee & Status Management','paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
+        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if mode=='payments' else {},title={'inactive-fees':'Inactive Student Fee & Status Management','paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
 
     @bp.route('/generate-challans',methods=['GET','POST'])
     def generate_challans():
@@ -1107,13 +1114,14 @@ def configure_operations(app, db, Student, Employee):
     @bp.route('/fee-action',methods=['POST'])
     def fee_action():
         action=request.form.get('action');ids=selected()
+        register_url = url_for('ops.fees', mode='payments', **payment_register_filters())
         rows=Bill.query.filter(Bill.id.in_(ids)).with_for_update().all()
         if not rows: raise ValueError('Select at least one challan.')
         if action in ('branded','horizontal','vertical','family'):
             return render('challan_print.html',title='Family Challans' if action=='family' else 'Fee Challans',**app.extensions['challan_branding_helpers']['print_context'](rows,action,request.form))
         if action=='freeze' or action=='unfreeze':
             for b in rows: b.frozen=action=='freeze'
-            audit(action,ids=ids);commit();flash('Challans updated successfully.','success');return redirect(url_for('ops.fees',mode='payments'))
+            audit(action,ids=ids);commit();flash('Challans updated successfully.','success');return redirect(register_url)
         if action=='fine':return app.extensions['late_fee_helpers']['selection'](rows)
         if action=='delete':
             if any(b.paid or b.discount or b.frozen for b in rows): raise ValueError('Paid, discounted or frozen challans cannot be deleted. Reverse receipts first.')
@@ -1122,7 +1130,7 @@ def configure_operations(app, db, Student, Employee):
             if any(line.get('special_fee_charge_id') for b in rows for line in b.lines):
                 raise ValueError('A selected challan is linked to a special fee. Cancel the fee from Special Fee Vouchers instead.')
             for b in rows: db.session.delete(b)
-            audit('Delete unpaid challans',ids=ids);commit();flash('Selected unpaid challans deleted successfully.','success');return redirect(url_for('ops.fees',mode='payments'))
+            audit('Delete unpaid challans',ids=ids);commit();flash('Selected unpaid challans deleted successfully.','success');return redirect(register_url)
         raise ValueError('Choose an available action.')
 
     @bp.route('/reverse-receipts',methods=['GET','POST'])

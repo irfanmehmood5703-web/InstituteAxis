@@ -72,3 +72,81 @@ document.addEventListener('DOMContentLoaded', () => {
     toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') === 'false'));
   });
 });
+
+// A form save can reload the workspace document. Restore position only when
+// the server returns to the same page and filters.
+document.addEventListener('DOMContentLoaded', () => {
+  const workspace = document.querySelector('.workspace-shell > main > .page-content');
+  if (!workspace) return;
+
+  const storageKey = 'ia:workspace-action-position';
+  const pageKey = () => {
+    const query = new URLSearchParams(location.search);
+    query.sort();
+    return location.pathname + '?' + query.toString() + location.hash;
+  };
+  const forms = () => [...workspace.querySelectorAll('form')];
+  const formKey = form => form.id || (form.getAttribute('action') || '') + ':' + forms().indexOf(form);
+  const identifyControl = control => {
+    if (!control || !workspace.contains(control)) return null;
+    if (control.id) return {id: control.id};
+    if (!control.form || !control.name) return null;
+    const matches = [...control.form.elements].filter(item => item.name === control.name);
+    return {form: formKey(control.form), name: control.name, index: matches.indexOf(control)};
+  };
+
+  function remember(control) {
+    const disclosures = [...workspace.querySelectorAll('details')];
+    const position = {
+      page: pageKey(),
+      time: Date.now(),
+      x: window.scrollX,
+      y: window.scrollY,
+      control: identifyControl(control),
+      controlTop: control?.getBoundingClientRect().top,
+      disclosures: disclosures.map((detail, index) => [detail.id || index, detail.open])
+    };
+    try { sessionStorage.setItem(storageKey, JSON.stringify(position)); } catch {}
+  }
+
+  let position;
+  try {
+    position = JSON.parse(sessionStorage.getItem(storageKey));
+    sessionStorage.removeItem(storageKey);
+  } catch {}
+  if (position?.page === pageKey() && Date.now() - position.time < 120000) {
+    const disclosures = [...workspace.querySelectorAll('details')];
+    for (const [key, open] of position.disclosures || []) {
+      const disclosure = typeof key === 'number' ? disclosures[key] : document.getElementById(key);
+      if (disclosure?.matches('details') && workspace.contains(disclosure)) disclosure.open = open;
+    }
+    const restore = () => {
+      const target = position.control;
+      const control = target?.id ? document.getElementById(target.id)
+        : target && [...(forms().find(form => formKey(form) === target.form)?.elements || [])]
+            .filter(item => item.name === target.name)[target.index];
+      const visible = control && workspace.contains(control) && control.getClientRects().length;
+      const top = visible && position.y > 0 && Number.isFinite(position.controlTop)
+        ? window.scrollY + control.getBoundingClientRect().top - position.controlTop : position.y;
+      window.scrollTo({left: position.x, top, behavior: 'instant'});
+      if (visible) control.focus({preventScroll: true});
+    };
+    if (document.readyState === 'complete') requestAnimationFrame(restore);
+    else window.addEventListener('load', () => requestAnimationFrame(restore), {once: true});
+  }
+
+  workspace.addEventListener('submit', event => {
+    const form = event.target;
+    const submitter = event.submitter;
+    const method = submitter?.getAttribute('formmethod') || form.method;
+    const destination = submitter?.getAttribute('formtarget') || form.target;
+    const action = new URL(submitter?.getAttribute('formaction') || form.action, location.href);
+    if (method.toLowerCase() !== 'post' || action.origin !== location.origin
+        || (destination && destination !== '_self')) return;
+    queueMicrotask(() => {
+      if (!event.defaultPrevented) remember(submitter || document.activeElement);
+    });
+  });
+
+  workspace.addEventListener('workspace:before-reload', event => remember(event.detail?.control));
+});
