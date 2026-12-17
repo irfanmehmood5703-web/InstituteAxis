@@ -121,6 +121,13 @@
   <details class="print-settings {{'pay-print-disclosure' if compact_register else 'more-disclosure'}}"{% if not compact_register %} data-advanced{% endif %}>
     <summary>Print settings</summary>
     <div class="pay-print-options">
+      <label>Student photo
+        <select name="print_student_photo">
+          <option value="">Use saved setting</option>
+          <option value="show">Show for this print</option>
+          <option value="hide">Hide for this print</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility for this print</label>
       <div class="check-grid">
         {% for key,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}

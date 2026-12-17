@@ -4,7 +4,8 @@ import qrcode
 from collections import OrderedDict
 from challan_carryover import prior_challan_totals
 from special_fees import is_special_only
-from flask import Blueprint,abort,render_template,request,session,redirect,url_for,send_file
+from flask import Blueprint,abort,g,render_template,request,session,redirect,url_for,send_file
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -12,7 +13,7 @@ DEFAULTS=dict(layout='landscape',primary='#176b4a',secondary='#e7f3ec',paper='#f
               copy_1='Student Copy',copy_2='Bank Copy',copy_3='Office Copy',
               address='',contact='',bank_name='',account_title='',account_no='',iban='',
               note='',footer='Received by: __________     Stamp & Signature: __________',
-              show_challan_qr=True,show_logo=True,show_address=True,show_contact=True,show_father=True,show_photo=False,
+              show_challan_qr=True,show_logo=True,show_address=True,show_contact=True,show_father=True,show_photo=True,
               hide_zero=True,hide_status=False,consumer_mode='bill',consumer_prefix='SF',payment_url='',show_payment_qr=False)
 FLAGS=('show_challan_qr','show_logo','show_address','show_contact','show_father','show_photo','hide_zero','hide_status','show_payment_qr')
 TEXT_LIMITS=dict(copy_1=60,copy_2=60,copy_3=60,address=500,contact=200,bank_name=160,account_title=160,account_no=100,iban=100,note=1500,footer=500)
@@ -96,7 +97,13 @@ def configure_challan_branding(app,db,Student):
     def student_photo(bill_id):
         bill=db.get_or_404(ops['bill'],bill_id);student=db.get_or_404(Student,bill.student_id)
         details=app.extensions['record_helpers']['raw_many']('student',[student]).get(student.id,{})
-        if not settings(details.get('campus',''))['show_photo']:abort(404)
+        if not settings(details.get('campus',''))['show_photo']:
+            try:
+                scope = photo_override_signer().loads(request.args.get('print_token', ''), max_age=3600)
+            except BadData:
+                abort(404)
+            if scope != photo_override_scope(bill):
+                abort(404)
         fid=app.extensions['branding_values']['prefetch_photos']('student',[student]).get(('student',student.id))
         if not fid:abort(404)
         photo=db.get_or_404(rm['file'],fid)
@@ -106,10 +113,23 @@ def configure_challan_branding(app,db,Student):
         response.headers['Content-Security-Policy']="default-src 'none'; sandbox"
         return response
 
+    def photo_override_signer():
+        return URLSafeTimedSerializer(app.secret_key, salt='challan-print-photo-v1')
+
+    def photo_override_scope(bill):
+        school = getattr(g, 'school_identity', None) or {}
+        return [school.get('scope') or school.get('code'), bill.id, bill.student_id]
+
     def print_context(bills,action,form):
         students={s.id:s for s in Student.query.filter(Student.id.in_({b.student_id for b in bills})).all()}
         details=app.extensions['record_helpers']['raw_many']('student',list(students.values()))
-        brand=app.extensions['branding_values'];consumers=app.extensions['challan_consumer_helpers']['many'](bills);all_rows=rows();photos=brand['prefetch_photos']('student',list(students.values())) if any(settings(details.get(s.id,{}).get('campus',''),all_rows)['show_photo'] for s in students.values()) else {}
+        brand=app.extensions['branding_values'];consumers=app.extensions['challan_consumer_helpers']['many'](bills);all_rows=rows()
+        photo_option = form.get('print_student_photo')
+        campuses = {d.get('campus', '') for d in details.values()} | {''}
+        photo_defaults = {campus: settings(campus, all_rows)['show_photo'] for campus in campuses}
+        photo_students = [s for s in students.values() if photo_option == 'show' or (
+            photo_option != 'hide' and photo_defaults[details.get(s.id, {}).get('campus', '')])]
+        photos = brand['prefetch_photos']('student', photo_students) if photo_students else {}
         # Only the latest monthly statement for each student shows the
         # cumulative balance when several months are selected for printing.
         latest_selected = {}
@@ -126,13 +146,19 @@ def configure_challan_branding(app,db,Student):
             key=(campus,'family',str(d['family_no'])) if action=='family' and d.get('family_no') else (campus,'student',s.id) if action=='family' else (campus,'bill',bill.id)
             if key not in groups:
                 config=settings(campus,all_rows)
+                if photo_option in ('show', 'hide'):
+                    config['show_photo'] = photo_option == 'show'
                 if action in ('horizontal','vertical'):config['layout']='portrait' if action=='horizontal' else 'landscape'
                 if form.get('print_options_present')=='1':
                     for flag in ('hide_zero','hide_status','show_payment_qr'):config[flag]=bool(form.get(flag))
                 groups[key]=dict(config=config,school=brand['school'](campus),campus=campus,entries=[],family=d.get('family_no','') if action=='family' else '',total=0)
-            photo=photos.get(('student',s.id))
+            photo = ''
+            if photos.get(('student', s.id)):
+                print_token = (photo_override_signer().dumps(photo_override_scope(bill))
+                               if not photo_defaults[campus] else None)
+                photo = url_for('challan_branding.student_photo', bill_id=bill.id, print_token=print_token)
             groups[key]['entries'].append(dict(bill=bill,student=s,previous_dues=(
-                previous.get(s.id, 0) if latest_selected.get(s.id) is bill else 0),details=d,photo=url_for('challan_branding.student_photo',bill_id=bill.id) if photo else '',reference_qr=reference_qr(bill,consumers.get(bill.id,'')) if groups[key]['config']['show_challan_qr'] else '',consumer=consumers.get(bill.id,''),payment_qr=url_for('challan_payment_qr',bill_id=bill.id) if app.extensions['challan_consumer_helpers']['payment_url'](bill,consumers.get(bill.id,''),groups[key]['config']) else ''))
+                previous.get(s.id, 0) if latest_selected.get(s.id) is bill else 0),details=d,photo=photo,reference_qr=reference_qr(bill,consumers.get(bill.id,'')) if groups[key]['config']['show_challan_qr'] else '',consumer=consumers.get(bill.id,''),payment_qr=url_for('challan_payment_qr',bill_id=bill.id) if app.extensions['challan_consumer_helpers']['payment_url'](bill,consumers.get(bill.id,''),groups[key]['config']) else ''))
             groups[key]['total']+=bill.remaining
         return dict(sheets=list(groups.values()))
     app.extensions['challan_branding_helpers']=dict(settings=settings,print_context=print_context,reference_qr=reference_qr,inline_qr=inline_qr)

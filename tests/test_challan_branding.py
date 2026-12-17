@@ -108,6 +108,24 @@ class ChallanBrandingTests(unittest.TestCase):
         self.assertIn(('/workspace/core/fees/challan-branding/student-photo/'+str(self.bill.id)).encode(),r.data)
         photo=self.c.get('/workspace/core/fees/challan-branding/student-photo/'+str(self.bill.id));self.assertEqual(photo.status_code,200);self.assertEqual(photo.data,b'PRIVATE_IMAGE_BYTES');self.assertEqual(photo.headers['Cache-Control'],'no-store')
         self.assertEqual(self.bill.lines[0]['display_name'],'Saved Tuition Name')
+    def test_default_print_photo_and_private_per_print_override(self):
+        from html import unescape
+
+        db.session.add(self.rm['file'](owner_kind='student', owner_id=self.s.id, title='Photo',
+            filename='photo.png', mime='image/png', photo=True, content=b'PRIVATE_IMAGE_BYTES', sha256='x'))
+        db.session.commit()
+        default = self.print()
+        self.assertEqual(default.data.count(b'alt="Student photo"'), 3)
+        self.assertNotIn(b'alt="Student photo"', self.print(print_student_photo='hide').data)
+        self.post(show_photo='')
+        self.assertNotIn(b'alt="Student photo"', self.print().data)
+        override = self.print(print_student_photo='show')
+        path = unescape(re.search(rb'<img src="([^"]+)" alt="Student photo"', override.data)[1].decode())
+        self.assertIn('print_token=', path)
+        self.assertEqual(self.c.get(path).data, b'PRIVATE_IMAGE_BYTES')
+        self.assertEqual(self.c.get(path.split('?')[0] + '?print_token=tampered').status_code, 404)
+        self.assertFalse(self.row().data['show_photo'])
+
     def test_audit_before_after_and_preview_of_existing_row(self):
         self.post(note='First');version=self.row().version;self.post(note='Second')
         audit=self.ops['audit'].query.order_by(self.ops['audit'].id.desc()).first();self.assertEqual(audit.data['before']['note'],'First');self.assertEqual(audit.data['after']['note'],'Second')
