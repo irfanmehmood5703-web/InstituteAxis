@@ -49,7 +49,10 @@ class CertificateTests(unittest.TestCase):
     def test_admission_letter_tab_selects_only_the_admission_template(self):
         response = self.c.get('/workspace/admission-letter', follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'aria-current="page">Admission Letter</a>', response.data)
+        sidebar, content = response.data.split(b'</nav>', 1)
+        self.assertIn(b'aria-current="page">Student Card and Certificates</a>', sidebar)
+        self.assertNotIn(b'>Admission Letter</a>', sidebar)
+        self.assertIn(b'aria-current=page>Admission Letter</a>', content)
         catalog = response.data.split(b'<div class="certificate-catalog">', 1)[1].split(b'<div class="table-toolbar">', 1)[0]
         template_id = self.template('admission-confirmation').id
         self.assertIn(f'name="template_id" value="{template_id}" checked'.encode(), catalog)
