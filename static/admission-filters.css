@@ -215,6 +215,32 @@
   white-space: nowrap;
 }
 
+.family-amount-box {
+  display: inline-grid;
+  gap: 1px;
+  padding: 3px 7px;
+  border: 1px solid #8ebba6;
+  border-radius: 5px;
+  background: #f8fcfa;
+  text-align: right;
+  line-height: 1.2;
+}
+
+.family-amount-box > span {
+  font-size: 10px;
+}
+
+.family-amount-box > strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.family-remaining-box {
+  border-color: #267556;
+  background: #176045;
+  color: #fff;
+}
+
 .parent-inquiry-heading,.parent-inquiry-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .parent-inquiry-heading h2{margin:0}
 .parent-inquiry-badge,.parent-inquiry-source{display:inline-block;padding:.17rem .5rem;border-radius:2rem;background:#e8f4ee;color:#174d38;font-size:.78rem;font-weight:700;white-space:nowrap}
@@ -311,6 +337,7 @@
 }
 
 .pay-print-heading {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -353,23 +380,55 @@
   min-height: 36px;
 }
 
-.pay-print-more:open,
-.pay-print-tools:open {
+.pay-print-more:open {
   grid-column: 1 / -1;
   flex-basis: 100%;
 }
 
-.pay-print-more .admission-filter-bar,
-.pay-print-tools .tab-strip {
+.pay-print-more .admission-filter-bar {
   margin: 6px 0;
 }
 
-:is(.pay-print-more, .pay-print-tools) > summary {
+.pay-print-more > summary {
   padding: 7px 0;
   color: #185b47;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.pay-print-tools > summary {
+  padding: 5px 8px;
+  border: 1px solid #90b9a6;
+  border-radius: 6px;
+  background: #e7f4ec;
+  color: #17513d;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.pay-print-tools[open] > summary {
+  border-color: #267556;
+  background: #d5eddf;
+}
+
+.pay-print-tools-panel {
+  position: absolute;
+  z-index: 6;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  width: min(100%, 760px);
+  padding: 8px;
+  border: 1px solid #b7d5c6;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 18px #173d2c24;
+}
+
+.pay-print-tools-panel .tab-strip {
+  flex-wrap: wrap;
+  margin: 0 0 6px;
 }
 
 .pay-print-register {
@@ -512,6 +571,10 @@
 }
 
 @media (max-width: 700px) {
+  .pay-print-heading {
+    column-gap: 6px;
+  }
+
   .pay-print-heading .context-help summary {
     padding: 4px 6px;
     font-size: 12px;

@@ -6,15 +6,18 @@
 {% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if compact_register %}
 <header class="pay-print-heading">
   <h1>{{'Fee Challans' if mode == 'challans' else 'Fee Payments'}}</h1>
+  {% if mode == 'payments' %}
+  <details class="pay-print-tools">
+    <summary>More Fee Tools</summary>
+    <div class="pay-print-tools-panel">
+      {{m.fee_tabs()}}
+      <button type="button" class="button secondary" onclick="window.print()">Print / PDF</button>
+    </div>
+  </details>
+  {% endif %}
   {% include "page_help.html" %}
   {% if mode == 'challans' %}
   <a class="button" href="{{url_for('student_plans.generate')}}">Generate challans</a>
-  {% else %}
-  <details class="pay-print-tools">
-    <summary>Fee tools</summary>
-    {{m.fee_tabs()}}
-    <button type="button" class="button secondary" onclick="window.print()">Print / PDF</button>
-  </details>
   {% endif %}
 </header>
 {% else %}
@@ -174,11 +177,11 @@
 {% endfor %}
 {% if group.family_no %}
 <tr class="challan-family-total">
-  <th scope="row" colspan="7">Family {{group.family_no}} total</th>
-  <td>{{group.bills|sum(attribute='total')|cash}}</td>
+  <th scope="row" colspan="7">Family total · {{group.family_no}}</th>
+  <td><span class="family-amount-box"><span>Total Fee</span><strong>Rs. {{group.bills|sum(attribute='total')|cash}}</strong></span></td>
   <td>{{group.bills|sum(attribute='discount')|cash}}</td>
   <td>{{group.bills|sum(attribute='paid')|cash}}</td>
-  <td>{{group.bills|sum(attribute='remaining')|cash}}</td>
+  <td><span class="family-amount-box family-remaining-box"><span>Remaining Balance</span><strong>Rs. {{group.bills|sum(attribute='remaining')|cash}}</strong></span></td>
   <td colspan="{{1 if mode == 'challans' else 2}}"></td>
 </tr>
 {% endif %}

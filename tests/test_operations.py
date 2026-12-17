@@ -189,9 +189,12 @@ class OperationTests(unittest.TestCase):
             response=self.client.get(path+query)
             self.assertEqual(response.status_code,200)
             subtotal=re.search(rb'<tr class="challan-family-total">(.*?)</tr>',response.data,re.S)[1]
-            self.assertIn(b'Family 101 total',subtotal)
-            for amount in expected:
-                self.assertIn(f'<td>{amount}</td>'.encode(),subtotal)
+            self.assertIn('Family total · 101'.encode(), subtotal)
+            total, discount, paid, remaining = expected
+            self.assertIn(f'<span>Total Fee</span><strong>Rs. {total}</strong>'.encode(), subtotal)
+            self.assertIn(f'<td>{discount}</td>'.encode(), subtotal)
+            self.assertIn(f'<td>{paid}</td>'.encode(), subtotal)
+            self.assertIn(f'<span>Remaining Balance</span><strong>Rs. {remaining}</strong>'.encode(), subtotal)
             self.assertNotIn(b'2027-01',response.data)
         for path in ('/workspace/fees/payments?family_no=101',
                      '/workspace/fees/challans?family_no=101',
