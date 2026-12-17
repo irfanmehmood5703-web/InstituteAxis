@@ -70,7 +70,7 @@
 <form class="pay-print-filters" method="get" aria-label="Filter fee challans">
   {{field('q','Search challan, student or family')}}
   <button type="submit">Search</button>
-  <details class="pay-print-more">
+  <details class="pay-print-more workspace-more-filters">
     {% set active_filters = request.args.items()|rejectattr(0, 'equalto', 'q')|selectattr(1)|list %}
     <summary>More filters{% if active_filters %} (active){% endif %}</summary>
     <div class="admission-filter-bar" data-plain-filters>

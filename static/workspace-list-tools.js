@@ -1,10 +1,5 @@
-const primaryFilters = new Set([
-  'q', 'student_name', 'name', 'campus', 'class_name', 'bill_month', 'status', 'bill_status', 'month'
-]);
-
 for (const form of document.querySelectorAll('.admission-filter-bar:not([data-plain-filters])')) {
   const fields = [...form.querySelectorAll(':scope > .admission-filter-field')];
-  const optional = fields.filter(label => !primaryFilters.has(label.firstElementChild.nextElementSibling.name));
   const actions = form.querySelector('.admission-filter-actions');
   if (!actions || !fields.length) continue;
 
@@ -40,17 +35,6 @@ for (const form of document.querySelectorAll('.admission-filter-bar:not([data-pl
   }
   if (chips.childElementCount) heading.after(chips);
 
-  if (optional.length) {
-    const groups = document.createElement('details');
-    groups.className = 'schoolflow-more-filters';
-    const toggle = document.createElement('summary');
-    toggle.textContent = 'More filters';
-    const contents = document.createElement('div');
-    contents.className = 'schoolflow-filter-fields';
-    contents.append(...optional);
-    groups.append(toggle, contents);
-    actions.before(groups);
-  }
 }
 
 const feeForm = document.querySelector('[data-challan-workspace]');

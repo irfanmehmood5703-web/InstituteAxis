@@ -465,3 +465,81 @@
     margin-bottom: 8px;
   }
 }
+
+@media screen {
+  .workspace-more-filters {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .workspace-shell .page-content :is(.workspace-more-filters > summary, .workspace-filter-toggle) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    box-sizing: border-box;
+    padding: 6px 11px;
+    border: 1px solid #adcbbd;
+    border-radius: 8px;
+    background: #f7fbf9;
+    color: #164e3b;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .workspace-more-filters > summary::-webkit-details-marker { display: none; }
+
+  :is(.workspace-more-filters > summary, .workspace-filter-toggle)::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  .workspace-shell .page-content .workspace-more-filters[open] > summary {
+    background: #e5f3ec;
+    border-color: #78a990;
+  }
+
+  :is(.workspace-more-filters[open] > summary, .workspace-filter-toggle[aria-expanded="true"])::after {
+    transform: translateY(2px) rotate(225deg);
+  }
+
+  :is(.workspace-more-filters > summary, .workspace-filter-toggle):focus-visible {
+    outline: 2px solid #176b4a;
+    outline-offset: 2px;
+  }
+
+  .workspace-more-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: 9px 12px;
+    margin-top: 8px;
+    padding: 10px;
+    border: 1px solid #d4e5dc;
+    border-radius: 8px;
+    background: #f7fbf9;
+  }
+
+  .workspace-more-filter-grid > :is(label, .field) {
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+  }
+
+  .workspace-more-filter-grid :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pay-print-more.workspace-more-filters:not([open]) { grid-column: auto; }
+  .attendance-column-filters[hidden], .workspace-filter-toggle[hidden] { display: none; }
+}
+
+@media print {
+  .workspace-more-filters { display: none; }
+}

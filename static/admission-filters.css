@@ -133,25 +133,6 @@
   overflow-wrap: anywhere;
 }
 
-.schoolflow-more-filters {
-  grid-column: 1 / -1;
-  padding: 8px 0;
-  border-block: 1px solid #e2ebe6;
-}
-
-.schoolflow-more-filters summary {
-  cursor: pointer;
-  color: #195943;
-  font-weight: 700;
-}
-
-.schoolflow-filter-fields {
-  display: grid;
-  grid-template-columns: var(--filter-columns);
-  gap: 12px 14px;
-  padding-top: 12px;
-}
-
 .schoolflow-result-count {
   display: inline-block;
   margin-inline-start: 6px;

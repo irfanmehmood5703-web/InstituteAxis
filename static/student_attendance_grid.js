@@ -7,6 +7,17 @@ document.addEventListener('DOMContentLoaded',()=>{
  const warn=()=>!dirty()||window.confirm('Unsaved attendance changes will be lost. Continue without saving?');
  document.querySelectorAll('[data-att-mode-link]').forEach(el=>el.addEventListener('click',e=>{if(!warn())e.preventDefault();}));
  if(filters){
+   const toggle=filters.querySelector('[data-att-filter-toggle]');
+   const filterRow=document.getElementById('attendance-column-filters');
+   if(toggle&&filterRow){
+     toggle.hidden=false;
+     filterRow.hidden=true;
+     toggle.addEventListener('click',()=>{
+       filterRow.hidden=!filterRow.hidden;
+       toggle.setAttribute('aria-expanded',String(!filterRow.hidden));
+       if(!filterRow.hidden)filterRow.querySelector('select')?.focus();
+     });
+   }
    const dropdowns=[...document.querySelectorAll('[data-att-filter]')];
    dropdowns.forEach(el=>{el.dataset.previous=el.value;el.addEventListener('change',()=>{if(!warn()){el.value=el.dataset.previous;return;}if(filters.reportValidity())filters.submit();else el.value=el.dataset.previous;});});
    filters.addEventListener('submit',e=>{if(e.submitter&&e.submitter.name==='export')return;if(!warn())e.preventDefault();});

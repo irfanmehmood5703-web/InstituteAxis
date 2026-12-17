@@ -150,3 +150,64 @@ document.addEventListener('DOMContentLoaded', () => {
 
   workspace.addEventListener('workspace:before-reload', event => remember(event.detail?.control));
 });
+
+// Keep common criteria visible. Move optional controls within their existing
+// form so their names, server query parameters, and handlers stay attached.
+document.addEventListener('DOMContentLoaded', () => {
+  const primaryGroups = [
+    ['q', 'search', 'student_name', 'name', 'term', 'keyword'],
+    ['day', 'date', 'month', 'bill_month', 'from', 'to', 'start', 'end', 'date_from', 'date_to'],
+    ['campus', 'class_name', 'status', 'bill_status', 'state']
+  ];
+  const filterButtons = /^(apply|filter|search|load|fetch|show|run report|view report|refresh|find)/i;
+  const fieldWrapper = '.field, .admission-filter-field, label';
+  const fieldsIn = (container, form) => [...container.children].flatMap(wrapper => {
+    if (!wrapper.matches(fieldWrapper)) return [];
+    const controls = [...wrapper.querySelectorAll('select[name], input[name]:not([type=hidden])')];
+    const control = controls[0];
+    const name = wrapper.dataset.filterKey || control?.name;
+    if (!name || controls.some(item => item.name !== name || item.form !== form)) return [];
+    return controls.some(item => !item.disabled) || wrapper.dataset.filterKey
+      ? [{wrapper, name, required: controls.some(item => item.required)}] : [];
+  });
+
+  for (const form of document.querySelectorAll('.workspace-shell .page-content form[method="get" i]')) {
+    if (form.closest('details') || form.querySelector('.workspace-more-filters') || form.hasAttribute('data-plain-filters')) continue;
+    const submit = [...form.querySelectorAll('button, input[type=submit]')]
+      .find(button => button.type === 'submit' && filterButtons.test((button.textContent || button.value).trim()));
+    if (!submit && !form.matches('.admission-filter-bar, .filter-grid, .report-controls, [role=search]')) continue;
+
+    const layouts = [form, ...form.querySelectorAll(':scope > :is(.fields-grid, .filter-grid)')];
+    const fields = layouts.flatMap(container => fieldsIn(container, form));
+    if (fields.length < 4) continue;
+
+    const visible = new Set(fields.filter(({required}) => required));
+    for (const [index, names] of primaryGroups.entries()) {
+      const matching = fields.filter(({name}) => names.includes(name));
+      // Keep a date range together and avoid repeating two name searches.
+      const selected = index === 1 ? matching : matching.slice(0, 1);
+      for (const field of selected) {
+        if (visible.size < 3 || index === 1) visible.add(field);
+      }
+    }
+    for (const field of fields) {
+      if (visible.size >= 2) break;
+      visible.add(field);
+    }
+
+    const optional = fields.filter(field => !visible.has(field));
+    if (!optional.length) continue;
+    const details = document.createElement('details');
+    details.className = 'workspace-more-filters';
+    const summary = document.createElement('summary');
+    const params = new URLSearchParams(location.search);
+    const active = optional.filter(({name}) => params.getAll(name).some(Boolean)).length;
+    summary.textContent = active ? `More filters (${active} active)` : 'More filters';
+    const grid = document.createElement('div');
+    grid.className = 'workspace-more-filter-grid';
+    fields.findLast(field => visible.has(field)).wrapper.after(details);
+    grid.append(...optional.map(({wrapper}) => wrapper));
+    details.append(summary, grid);
+    details.addEventListener('invalid', () => { details.open = true; }, true);
+  }
+});
