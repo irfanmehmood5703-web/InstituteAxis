@@ -82,13 +82,18 @@ class OperationTests(unittest.TestCase):
                 self.assertEqual(self.client.get(path).status_code, 200)
 
     def test_student_filters_apply_to_fee_lists_and_history(self):
-        self.bill()
+        bill = self.bill()
         other=Student(admission_no='SECOND-FEE',name='Another Pupil',class_name='Other Class',status='Active')
         db.session.add(other);db.session.flush()
-        db.session.add(self.m['bill'](student_id=other.id,month='2026-09',due=date(2026,9,10),lines=[dict(particular='Tuition',amount=1000)]))
+        other_bill = self.m['bill'](student_id=other.id,month='2026-09',due=date(2026,9,10),lines=[dict(particular='Tuition',amount=1000)])
+        db.session.add(other_bill)
         db.session.add(self.rm['student'](student_id=self.s.id,data={'section':'Alpha','academic_session':'2026-27'}))
         db.session.add(self.rm['student'](student_id=other.id,data={'section':'Beta','academic_session':'2026-27'}))
         db.session.commit()
+        for paid_bill in (bill, other_bill):
+            self.assertEqual(self.post('/workspace/pay', student_id=paid_bill.student_id, bill_id=paid_bill.id,
+                                       paid_date='2026-09-15', account='Cash', token=f'history_filter_receipt_{paid_bill.id}',
+                                       **{f'amount_{paid_bill.id}': '5'}).status_code, 302)
         for path in ('/workspace/fees/payments','/workspace/history','/workspace/student-fee-plans'):
             response=self.client.get(path+'?section=Alpha&academic_session=2026-27')
             self.assertEqual(response.status_code,200,path)
@@ -370,6 +375,38 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(statement.status_code,200)
         self.assertIn(b'Test Pupil',statement.data)
         self.assertIn(b'2026-09',statement.data)
+
+    def test_payment_history_lists_only_received_transactions(self):
+        bill = self.bill()
+        self.bill(month='2026-10')
+        receipt = self.m['receipt']
+        db.session.add_all([
+            receipt(student_id=self.s.id, bill_id=bill.id, day=date(2026, 10, 1), account='Cash',
+                    amount=12000, token='history-first'),
+            receipt(student_id=self.s.id, bill_id=bill.id, day=date(2026, 10, 2), account='Bank',
+                    amount=23000, discount=1000, token='history-second'),
+            receipt(student_id=self.s.id, bill_id=bill.id, day=date(2026, 10, 3), account='Discount only',
+                    amount=0, discount=1000, token='history-discount'),
+            receipt(student_id=self.s.id, bill_id=bill.id, day=date(2026, 10, 4), account='Reversed account',
+                    amount=45000, voided=True, token='history-reversed'),
+        ])
+        db.session.commit()
+
+        response = self.client.get('/workspace/history')
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertNotRegex(page, r'<th>(Payable|Discount|Remaining|Status)</th>')
+        self.assertLess(page.index('<td>2026-10-02</td>'), page.index('<td>2026-10-01</td>'))
+        self.assertIn('Rs. 350', page)
+        self.assertNotIn('Discount only', page)
+        self.assertNotIn('Reversed account', page)
+
+        csv = self.client.get('/workspace/history?paid_from=2026-10-02&paid_to=2026-10-02&export=csv')
+        lines = csv.get_data(as_text=True).splitlines()
+        self.assertEqual(csv.status_code, 200)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].startswith('2026-10-02,'))
+        self.assertTrue(lines[1].endswith(',2026-09,Bank,230.00'))
 
 
     def test_sandwich_disabled_including_old_plan_flags(self):

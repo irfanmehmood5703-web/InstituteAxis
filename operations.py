@@ -1186,6 +1186,44 @@ def configure_operations(app, db, Student, Employee):
             changes.append(dict(student_id=b.student_id,bill_id=b.id,before=before,after=dict(paid_paisa=b.paid,discount_paisa=b.discount,remaining_paisa=b.remaining)))
         audit('Reverse receipts',ids=[r.id for r in rows],changes=changes);commit();return redirect(url_for('ops.fees',mode='paid-challans'))
 
+    def receipt_history(start, end):
+        helpers = app.extensions['record_helpers']
+        students = helpers['filter_students']().with_entities(Student.id)
+        query = db.session.query(Receipt, Bill.month, Student.name).join(
+            Bill, Bill.id == Receipt.bill_id
+        ).join(Student, Student.id == Receipt.student_id).filter(
+            Receipt.student_id.in_(students), Receipt.voided.is_(False), Receipt.amount > 0
+        )
+        if start:
+            query = query.filter(Bill.month >= start)
+        if end:
+            query = query.filter(Bill.month <= end)
+        if sid := request.args.get('student_id'):
+            query = query.filter(Receipt.student_id == int(sid))
+        paid_from = request.args.get('paid_from')
+        paid_to = request.args.get('paid_to')
+        first_day = day(paid_from) if paid_from else None
+        last_day = day(paid_to) if paid_to else None
+        if first_day and last_day and first_day > last_day:
+            raise ValueError('Payment date to must be on or after payment date from.')
+        if first_day:
+            query = query.filter(Receipt.day >= first_day)
+        if last_day:
+            query = query.filter(Receipt.day <= last_day)
+        entries = query.order_by(Receipt.day.desc(), Receipt.id.desc()).all()
+        family_by_student = helpers['family_numbers'](receipt.student_id for receipt, _, _ in entries)
+        if request.args.get('export') == 'csv':
+            headers = ['Payment Date', 'Receipt No.', 'Student', 'SID', 'Family No.',
+                       'Challan No.', 'Challan Month', 'Receiving Account', 'Amount Received']
+            return csv_response(headers, [
+                [receipt.day, receipt.id, name, receipt.student_id, family_by_student.get(receipt.student_id, ''),
+                 receipt.bill_id, challan_month, receipt.account, f'{receipt.amount / 100:.2f}']
+                for receipt, challan_month, name in entries
+            ], 'payment-history')
+        return render('receipt_history.html', title='Payment History', entries=entries,
+                      family_by_student=family_by_student, filter_choices=helpers['choices'](),
+                      received=sum(receipt.amount for receipt, _, _ in entries))
+
     @bp.route('/history')
     def history():
         start=request.args.get('from','');end=request.args.get('to','')
@@ -1193,6 +1231,10 @@ def configure_operations(app, db, Student, Employee):
         if end: month(end)
         if start and end and start>end: raise ValueError('From month must precede To month.')
         view=request.args.get('view','payment-history')
+        if view == 'payment-history' and not any(
+            request.args.get(key) for key in ('detail', 'family', 'family_view', 'defaulters')
+        ):
+            return receipt_history(start, end)
         defaulters=request.args.get('defaulters') or 'defaulters' in view or view=='fee-reminder'
         students=app.extensions['record_helpers']['filter_students'](include_search=False).with_entities(Student.id)
         if defaulters:

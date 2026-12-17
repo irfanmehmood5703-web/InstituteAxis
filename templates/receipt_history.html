@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% from 'admission_filters.html' import field, fee_students with context %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}">
+<script src="{{asset_url('workspace-list-tools.js')}}" defer></script>
+{% endblock %}
+{% block content %}
+{{m.heading(title)}}
+<form method="get" class="admission-filter-bar" aria-label="Filter payment history">
+  {% if request.args.get('student_id') %}
+  <input type="hidden" name="student_id" value="{{request.args['student_id']}}">
+  {% endif %}
+  {{field('paid_from', 'Payment Date From', type='date')}}
+  {{field('paid_to', 'Payment Date To', type='date')}}
+  {{field('q', 'Search student or family')}}
+  {{fee_students(filter_choices, student_status=true)}}
+  {{field('from', 'Challan Month From', type='month')}}
+  {{field('to', 'Challan Month To', type='month')}}
+  <div class="admission-filter-actions">
+    <button>Apply filters</button>
+    <a href="{{url_for('ops.history')}}">Clear filters</a>
+    <button name="export" value="csv" class="secondary">Export CSV</button>
+  </div>
+</form>
+<section class="form-card">
+  <div class="table admission-results">
+    <table>
+      <thead>
+        <tr><th>Payment Date</th><th>Receipt No.</th><th>Student / SID</th><th>Family No.</th>
+          <th>Challan No.</th><th>Challan Month</th><th>Receiving Account</th><th>Amount Received</th></tr>
+      </thead>
+      <tbody>
+        {% for receipt, challan_month, name in entries %}
+        <tr>
+          <td>{{receipt.day.isoformat()}}</td><td>#{{receipt.id}}</td>
+          <td class="result-person">{{name}}<small>SID {{receipt.student_id}}</small></td>
+          <td>{{family_by_student.get(receipt.student_id) or '—'}}</td>
+          <td>#{{receipt.bill_id}}</td><td>{{challan_month}}</td>
+          <td>{{receipt.account}}</td><td>Rs. {{receipt.amount|cash}}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty-state">No payments found.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if entries %}
+      <tfoot>
+        <tr><th scope="row" colspan="7">Total Received</th><td><strong>Rs. {{received|cash}}</strong></td></tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</section>
+{% endblock %}
