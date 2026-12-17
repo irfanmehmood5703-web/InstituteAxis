@@ -5,6 +5,7 @@
 @media print {
   /* Shared workspace reports: prevent scroll containers clipping rows. */
   .page-content :is(.table,.report-table-output,.date-sheet-table-wrap){overflow:visible!important;max-height:none!important}
+  .page-content .form-card.table{padding:0!important;border:0!important}
   .page-content :is(.table,.report-table-output)>table{min-width:0!important;max-width:100%;table-layout:auto}
   .page-content :is(.table,.report-table-output)>table :is(td,th){overflow-wrap:anywhere}
   .page-content table thead{display:table-header-group}

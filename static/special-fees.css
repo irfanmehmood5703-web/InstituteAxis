@@ -23,7 +23,7 @@
 .special-print-caption{color:#435b50;font-size:12px;margin:4px 0}
 @media(max-width:550px){.special-head-row{grid-template-columns:1fr;gap:0}.special-print-sheet{padding:12px}}
 @media print{
-  @page{size:A4;margin:12mm}
+  @page{size:auto;margin:12mm}
   .special-print-body{background:white}
   .special-print-toolbar{display:none}
   .special-print-sheet{break-after:page;border:1px solid #a9c9b8;border-top:4px solid #176b4a;border-radius:0;width:100%;margin:0;padding:12px}

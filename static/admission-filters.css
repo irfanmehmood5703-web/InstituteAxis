@@ -612,4 +612,13 @@
 
 @media print {
   .pay-print-filters, .pay-print-tools, .pay-print-table-tools { display: none; }
+  .pay-print-register :is(.challan-action, [data-challan-balance], [data-select-all]) {
+    display: none !important;
+  }
+  .pay-print-register .table :is(th, td) {
+    padding-inline: 3px;
+  }
+  .pay-print-register .challan-date {
+    white-space: nowrap;
+  }
 }

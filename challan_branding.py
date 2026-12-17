@@ -160,6 +160,7 @@ def configure_challan_branding(app,db,Student):
             groups[key]['entries'].append(dict(bill=bill,student=s,previous_dues=(
                 previous.get(s.id, 0) if latest_selected.get(s.id) is bill else 0),details=d,photo=photo,reference_qr=reference_qr(bill,consumers.get(bill.id,'')) if groups[key]['config']['show_challan_qr'] else '',consumer=consumers.get(bill.id,''),payment_qr=url_for('challan_payment_qr',bill_id=bill.id) if app.extensions['challan_consumer_helpers']['payment_url'](bill,consumers.get(bill.id,''),groups[key]['config']) else ''))
             groups[key]['total']+=bill.remaining
-        return dict(sheets=list(groups.values()))
+        arrangement = {'horizontal': 'vertical', 'vertical': 'horizontal'}.get(action)
+        return dict(sheets=list(groups.values()), print_arrangement=arrangement)
     app.extensions['challan_branding_helpers']=dict(settings=settings,print_context=print_context,reference_qr=reference_qr,inline_qr=inline_qr)
     app.register_blueprint(bp)
