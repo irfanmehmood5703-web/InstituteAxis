@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% block page_styles %}{% if kind == 'student' %}<link rel="stylesheet" href="{{asset_url('family-search.css')}}"><script src="{{asset_url('family-search.js')}}" defer></script>{% endif %}{% endblock %}
 {% macro render_field(f) %}
 {% set value = data.get(f.key, '') %}
 <div class="field {{ 'field-wide' if f.kind in ['textarea','radio','subjects'] else '' }} {{ 'has-error' if errors.get(f.key) else '' }}" data-field="{{f.key}}">
@@ -7,9 +8,9 @@
   {% elif f.kind == 'radio' %}
   <fieldset class="radio-group"><legend>{{f.label}}</legend>{% for key, label in f.options %}<label class="check"><input type="radio" name="{{f.key}}" value="{{key}}" {{'checked' if key == value else ''}}> {{label}}</label>{% endfor %}</fieldset>
   {% else %}
-  <label for="{{f.key}}" {% if f.kind == 'subjects' %}id="subjects-label"{% endif %}>{{f.label}} {% if f.required %}<span aria-label="required">*</span>{% endif %}</label>
+  <label for="{{f.key}}" {% if f.kind == 'subjects' %}id="subjects-label"{% endif %}>{{'Search existing family' if f.kind == 'family' else f.label}} {% if f.required %}<span aria-label="required">*</span>{% endif %}</label>
   {% if f.kind in ['select','family','subjects'] %}
-  <select id="{{f.key}}" name="{{f.key}}" {% if f.required %}required{% endif %} {% if f.kind == 'subjects' %}multiple size="5"{% endif %} {% if errors.get(f.key) %}aria-invalid="true" aria-describedby="error-{{f.key}}"{% endif %}>
+  <select id="{{f.key}}" name="{{f.key}}" {% if f.kind == 'family' %}data-family-search{% endif %} {% if f.required %}required{% endif %} {% if f.kind == 'subjects' %}multiple size="5"{% endif %} {% if errors.get(f.key) %}aria-invalid="true" aria-describedby="error-{{f.key}}"{% endif %}>
     {% if f.kind != 'subjects' %}<option value="">{{'Not Set' if f.key == 'increment_month' else 'Select ' + f.label}}</option>{% endif %}
     {% if f.kind == 'family' %}{% for family in families %}<option value="{{family.id}}" {{'selected' if family.id|string == value|string else ''}}>{{family.number}} · {{family.data.get('father','')}}</option>{% endfor %}
     {% else %}

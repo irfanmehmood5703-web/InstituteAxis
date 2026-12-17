@@ -1,0 +1,48 @@
+.family-search {
+  position: relative;
+  min-width: 0;
+}
+
+.family-search input {
+  width: 100%;
+}
+
+select[data-family-search][hidden],
+.family-search-results[hidden] {
+  display: none;
+}
+
+.family-search-results {
+  position: absolute;
+  z-index: 8;
+  inset: calc(100% + 3px) 0 auto;
+  max-height: 15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid #9dbfac;
+  border-radius: 7px;
+  background: #fff;
+  color: #173c32;
+  box-shadow: 0 5px 14px #203a2c22;
+  list-style: none;
+}
+
+.family-search-results li {
+  padding: 7px 8px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.family-search-results li:hover,
+.family-search-results li[aria-selected="true"] {
+  background: #dcefe4;
+}
+
+.family-search-status {
+  display: block;
+  color: #405d50;
+  font-size: 12px;
+}
