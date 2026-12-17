@@ -336,3 +336,146 @@
   white-space: nowrap;
   text-align: right;
 }
+
+.pay-print-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+.pay-print-heading .context-help {
+  margin: 0 0 0 auto;
+}
+
+.pay-print-heading .context-help:has(details[open]) {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.pay-print-heading h1 {
+  margin: 0;
+  font-size: clamp(21px, 3vw, 28px);
+}
+
+.pay-print-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.pay-print-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pay-print-filters .admission-filter-field :is(input, select),
+.pay-print-filters > button {
+  min-height: 36px;
+}
+
+.pay-print-more:open,
+.pay-print-tools:open {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+}
+
+.pay-print-more .admission-filter-bar,
+.pay-print-tools .tab-strip {
+  margin: 6px 0;
+}
+
+:is(.pay-print-more, .pay-print-tools, .pay-print-table-tools details) > summary {
+  padding: 7px 0;
+  color: #185b47;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-print-register {
+  padding: 10px;
+}
+
+.pay-print-register .sf-results-banner,
+.pay-print-register .schoolflow-selected-review:not(.has-selection) {
+  display: none;
+}
+
+.pay-print-table-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 6px;
+}
+
+.pay-print-student {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pay-print-student .challan-pay {
+  flex: 0 0 auto;
+}
+
+.pay-print-table-heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.pay-print-table-tools .print-settings {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.pay-print-table-tools:has(details[open]) {
+  flex-basis: 100%;
+  align-items: start;
+}
+
+@media screen {
+  .workspace-shell > main > .page-content:has(.pay-print-heading) { padding-block-start: 8px; }
+}
+
+@media (max-width: 700px) {
+  .pay-print-heading .context-help summary {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  .pay-print-filters {
+    gap: 4px 6px;
+  }
+
+  .pay-print-table-tools {
+    gap: 0 8px;
+  }
+
+  .pay-print-table-heading {
+    gap: 0 8px;
+  }
+
+  .pay-print-table-heading .schoolflow-result-count {
+    margin-inline-start: 2px;
+    padding-inline: 5px;
+  }
+
+  .pay-print-register td.result-person {
+    min-width: 152px;
+  }
+}
+
+@media print {
+  .pay-print-filters, .pay-print-tools, .pay-print-table-tools { display: none; }
+}

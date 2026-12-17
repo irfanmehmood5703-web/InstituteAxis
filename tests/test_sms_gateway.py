@@ -163,22 +163,24 @@ class SmsGatewayTests(unittest.TestCase):
                     **{f'line_amount_{bid}_0': '2000', f'line_discount_{bid}_1': '100'})
         popup = self.c.post('/workspace/pay?payment_popup=1', data=data)
         self.assertEqual(popup.status_code, 302)
-        self.assertIn('payment_popup=1', popup.location)
+        self.assertEqual(popup.location, '/workspace/fees/payments?payment_popup=1')
         self.assertEqual(self.c.get(popup.location).data, b'')
-        history = self.c.get(popup.location.replace('&payment_popup=1', ''))
-        self.assertIn(b'1 fee receipt SMS queued', history.data)
+        register = self.c.get('/workspace/fees/payments?bill_month=2026-12&campus=North')
+        self.assertEqual(register.status_code, 200)
+        self.assertIn(b'1 fee receipt SMS queued', register.data)
+        self.assertIn(b'Fictional Receipt Pupil', register.data)
         self.heartbeat()
         pending = self.call('pending').json
         self.assertEqual(pending['total'], 2)
         receipt_sms = next(job for job in pending['jobs'] if job['id'] != 'j' * 43)
         self.assertEqual(receipt_sms['phone'], '+12025550123')
         self.assertEqual(receipt_sms['text'],
-                         'Fee receipt for Fictional Receipt Pupil. Paid: Rs. 2,000.00 on 2026-12-16. '
-                         'Remaining balance: Rs. 7,150.00. Fictional SMS School\n'
+                         'Fictional SMS School\nFee receipt for Fictional Receipt Pupil\n'
+                         'Paid: Rs. 2,000.00 on 2026-12-16\n\nUnpaid fees\n'
                          'Tuition Fee (2026-11): Rs. 500.00\n'
                          'Tuition Fee (2026-12): Rs. 3,400.00\n'
                          'Annual Charges (2026-12): Rs. 3,000.00\n'
-                         'Library Fee (2026-12): Rs. 250.00')
+                         'Library Fee (2026-12): Rs. 250.00\n\nTotal remaining balance: Rs. 7,150.00')
 
         self.assertEqual(self.c.post('/workspace/pay', data=data).status_code, 422)
         data.update(action='save', token='receipt_sms_' + 'b' * 30)
@@ -205,10 +207,10 @@ class SmsGatewayTests(unittest.TestCase):
             rows = ops['workflow'].query.filter_by(kind='message').order_by(ops['workflow'].id).all()
             self.assertEqual([row.status for row in rows], ['Queued for SMS App', 'Pending SMS review'])
             self.assertIn('Paid: Rs. 1,000.00', rows[1].data['messages'][0]['text'])
-            self.assertIn('Remaining balance: Rs. 5,150.00', rows[1].data['messages'][0]['text'])
             self.assertEqual(rows[1].data['fee_balance_details'],
-                             'Tuition Fee (2026-11): Rs. 500.00\nTuition Fee (2026-12): Rs. 1,400.00\n'
-                             'Annual Charges (2026-12): Rs. 3,000.00\nLibrary Fee (2026-12): Rs. 250.00')
+                             '\nUnpaid fees\nTuition Fee (2026-11): Rs. 500.00\n'
+                             'Tuition Fee (2026-12): Rs. 1,400.00\nAnnual Charges (2026-12): Rs. 3,000.00\n'
+                             'Library Fee (2026-12): Rs. 250.00\n\nTotal remaining balance: Rs. 5,150.00')
             self.assertEqual(db.session.get(ops['bill'], bid).remaining, 465000)
             db.session.remove()
 

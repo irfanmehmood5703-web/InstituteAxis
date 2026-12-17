@@ -2,7 +2,7 @@ const primaryFilters = new Set([
   'q', 'student_name', 'name', 'campus', 'class_name', 'bill_month', 'status', 'bill_status', 'month'
 ]);
 
-for (const form of document.querySelectorAll('.admission-filter-bar')) {
+for (const form of document.querySelectorAll('.admission-filter-bar:not([data-plain-filters])')) {
   const fields = [...form.querySelectorAll(':scope > .admission-filter-field')];
   const optional = fields.filter(label => !primaryFilters.has(label.firstElementChild.nextElementSibling.name));
   const actions = form.querySelector('.admission-filter-actions');

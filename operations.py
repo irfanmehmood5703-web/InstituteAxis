@@ -249,12 +249,15 @@ def configure_operations(app, db, Student, Employee):
             items = outstanding[sid]
             balance = Decimal(sum(items.values())) / 100
             paid_date = student_receipts[0].day.isoformat()
-            body = (f'Fee receipt for [studentName]. Paid: Rs. {paid:,.2f} on {paid_date}. '
-                    f'Remaining balance: Rs. {balance:,.2f}. {{school_name}}')
-            balance_details = '\n'.join(
-                f'{name} ({bill_month}): Rs. {Decimal(amount) / 100:,.2f}'
-                for (bill_month, name), amount in items.items()
-            )
+            body = (f'{{school_name}}\nFee receipt for [studentName]\n'
+                    f'Paid: Rs. {paid:,.2f} on {paid_date}')
+            balance_details = f'\nTotal remaining balance: Rs. {balance:,.2f}'
+            if items:
+                unpaid_fees = '\n'.join(
+                    f'{name} ({bill_month}): Rs. {Decimal(amount) / 100:,.2f}'
+                    for (bill_month, name), amount in items.items()
+                )
+                balance_details = f'\nUnpaid fees\n{unpaid_fees}\n{balance_details}'
             row = queue('Fee receipt', [sid], body=body)
             row.data = {**row.data, 'receipt_ids': [r.id for r in student_receipts],
                         'fee_balance_details': balance_details}
@@ -913,6 +916,9 @@ def configure_operations(app, db, Student, Employee):
 
     @bp.route('/fees/<mode>')
     def fees(mode):
+        if mode == 'payments' and request.args.get('payment_popup') == '1':
+            # The parent page refreshes with its existing filters and renders the confirmation.
+            return '', 200
         rows=filtered_bills(mode)
         receipts=Receipt.query.filter_by(voided=False).order_by(Receipt.id.desc()).all() if mode in ('paid-challans','discount-challans') else []
         if receipts:
@@ -1093,7 +1099,7 @@ def configure_operations(app, db, Student, Employee):
             flash('Payment saved.','success')
             flash_receipt_sms(sms_result)
             popup = '1' if request.args.get('payment_popup') == '1' else None
-            return redirect(url_for('ops.history',student_id=s.id,detail='1',payment_popup=popup))
+            return redirect(url_for('ops.fees', mode='payments', payment_popup=popup))
         title = 'Pay special fee' if special else 'Pay all dues' if mode == 'all' else 'Pay'
         return render('pay.html',title=title,student=s,rows=rows,token=secrets.token_urlsafe(24),
                       mode=mode,particulars=payment_particulars,special=special,through=through)
@@ -1140,9 +1146,6 @@ def configure_operations(app, db, Student, Employee):
 
     @bp.route('/history')
     def history():
-        if request.args.get('payment_popup') == '1':
-            # The payment iframe hands navigation to the main window, which renders the confirmation.
-            return '', 200
         start=request.args.get('from','');end=request.args.get('to','')
         if start: month(start)
         if end: month(end)

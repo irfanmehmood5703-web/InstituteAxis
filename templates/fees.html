@@ -1,6 +1,21 @@
 {% extends 'base.html' %}{% import 'ops_macros.html' as m with context %}{% from 'admission_filters.html' import field, fee_students with context %}
+{% macro pay_button(b,s) %}<button type="button" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% endblock %}
-{% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{{m.heading(title,'Calculated from saved bills and receipts.')}}{% if mode != 'inactive-fees' %}{{m.fee_tabs()}}{% endif %}{% if mode == 'inactive-fees' %}
+{% block page_help_control %}{% if mode != 'payments' %}{{super()}}{% endif %}{% endblock %}
+{% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if mode == 'payments' %}
+<header class="pay-print-heading">
+  <h1>Pay or Print</h1>
+  {% include "page_help.html" %}
+  <details class="pay-print-tools">
+    <summary>Fee tools</summary>
+    {{m.fee_tabs()}}
+    <button type="button" class="button secondary" onclick="window.print()">Print / PDF</button>
+  </details>
+</header>
+{% else %}
+  {{m.heading(title,'Calculated from saved bills and receipts.')}}
+  {% if mode != 'inactive-fees' %}{{m.fee_tabs()}}{% endif %}
+{% endif %}{% if mode == 'inactive-fees' %}
 <section class="form-card" aria-labelledby="student-status-title">
   <h2 id="student-status-title">Student Status Management</h2>
   <p class="muted">Search and select students to mark inactive, re-enroll, or change their status. Fees, receipts and student history remain unchanged.</p>
@@ -40,9 +55,8 @@
     if(!window.confirm('Change status of '+n+' student(s) to '+status+'? Existing fees and records will be retained.'))e.preventDefault();
   });
 })();
-</script>{% endif %}<form class="admission-filter-bar" method="get" aria-label="Filter fee challans">
-{{field('q','Search challan, student or family')}}
-{{field('bill_month','Challan Month',type='month')}}
+</script>{% endif %}
+{% set extra_filters %}
 {% if family_context %}
 {% with family_field='family_no' %}{% include 'family_picker.html' %}{% endwith %}
 {{field('bill_month_from','From month',type='month')}}
@@ -51,8 +65,29 @@
 {% endif %}
 {{field('bill_status','Challan Status',[('','Any status'),('Unpaid','Unpaid'),('Partially Paid','Partially Paid'),('Fully Paid','Fully Paid')])}}
 {{fee_students(filter_choices, include_family=not family_context)}}
-<div class="admission-filter-actions"><button>Apply filters</button><a href="{{url_for('ops.fees',mode=mode)}}">Clear filters</a><a href="{{url_for('student_plans.generate')}}">Generate challans</a></div>
-</form>{% if mode in ['paid-challans','discount-challans'] %}<form method="post" action="/workspace/reverse-receipts" class="form-card">{{m.csrf()}}<h2>{{receipts|length}} payment / discount entries</h2><button type="button" onclick="window.print()">Print / PDF</button> <button data-needs-selection>Reverse selected receipts</button><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm reversal of selected amounts and discounts</label><div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all></th><th>Receipt</th><th>Student</th><th>Family No.</th><th>Challan</th><th>Date</th><th>Amount</th><th>Discount</th><th>Account</th><th>Notes</th><th>Undo challan payment</th></tr></thead><tbody>{% set fn=family_numbers(receipts|map(attribute='student_id')|list) %}{% for r in receipts %}<tr><td><input type="checkbox" name="ids" value="{{r.id}}" data-bill-id="{{r.bill_id}}"></td><td>{{r.id}}</td><td>{{student(r.student_id).name}}</td><td>{{fn.get(r.student_id) or '—'}}</td><td>{{r.bill_id}}</td><td>{{r.day}}</td><td>{{r.amount|cash}}</td><td>{{r.discount|cash}}</td><td>{{r.account}}</td><td>{% set note = (r.notes or '') %}{% if note.startswith('[SF-LINES]') %}{% set note = note.split('\n', 1)[1] if '\n' in note else '' %}{% endif %}{{ note.strip() or '—' }}</td><td><button type="button" class="undo-challan-payment" data-bill-id="{{r.bill_id}}" title="Reverse every active receipt and discount for this challan">Undo payment #{{r.bill_id}}</button></td></tr>{% else %}<tr><td colspan="11" class="empty-state">No saved entries.</td></tr>{% endfor %}</tbody></table></div></form><script>
+{% endset %}
+{% if mode == 'payments' %}
+<form class="pay-print-filters" method="get" aria-label="Filter fee challans">
+  {{field('q','Search challan, student or family')}}
+  <button type="submit">Search</button>
+  <details class="pay-print-more">
+    {% set active_filters = request.args.items()|rejectattr(0, 'equalto', 'q')|selectattr(1)|list %}
+    <summary>More filters{% if active_filters %} (active){% endif %}</summary>
+    <div class="admission-filter-bar" data-plain-filters>
+      {{field('bill_month','Challan month',type='month')}}
+      {{extra_filters}}
+      <div class="admission-filter-actions"><button type="submit">Apply filters</button><a href="{{url_for('ops.fees',mode=mode)}}">Clear filters</a></div>
+    </div>
+  </details>
+</form>
+{% else %}
+<form class="admission-filter-bar" method="get" aria-label="Filter fee challans">
+  {{field('q','Search challan, student or family')}}
+  {{field('bill_month','Challan Month',type='month')}}
+  {{extra_filters}}
+  <div class="admission-filter-actions"><button>Apply filters</button><a href="{{url_for('ops.fees',mode=mode)}}">Clear filters</a><a href="{{url_for('student_plans.generate')}}">Generate challans</a></div>
+</form>
+{% endif %}{% if mode in ['paid-challans','discount-challans'] %}<form method="post" action="/workspace/reverse-receipts" class="form-card">{{m.csrf()}}<h2>{{receipts|length}} payment / discount entries</h2><button type="button" onclick="window.print()">Print / PDF</button> <button data-needs-selection>Reverse selected receipts</button><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm reversal of selected amounts and discounts</label><div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all></th><th>Receipt</th><th>Student</th><th>Family No.</th><th>Challan</th><th>Date</th><th>Amount</th><th>Discount</th><th>Account</th><th>Notes</th><th>Undo challan payment</th></tr></thead><tbody>{% set fn=family_numbers(receipts|map(attribute='student_id')|list) %}{% for r in receipts %}<tr><td><input type="checkbox" name="ids" value="{{r.id}}" data-bill-id="{{r.bill_id}}"></td><td>{{r.id}}</td><td>{{student(r.student_id).name}}</td><td>{{fn.get(r.student_id) or '—'}}</td><td>{{r.bill_id}}</td><td>{{r.day}}</td><td>{{r.amount|cash}}</td><td>{{r.discount|cash}}</td><td>{{r.account}}</td><td>{% set note = (r.notes or '') %}{% if note.startswith('[SF-LINES]') %}{% set note = note.split('\n', 1)[1] if '\n' in note else '' %}{% endif %}{{ note.strip() or '—' }}</td><td><button type="button" class="undo-challan-payment" data-bill-id="{{r.bill_id}}" title="Reverse every active receipt and discount for this challan">Undo payment #{{r.bill_id}}</button></td></tr>{% else %}<tr><td colspan="11" class="empty-state">No saved entries.</td></tr>{% endfor %}</tbody></table></div></form><script>
 (function(){
   const form=document.querySelector('form[action="/workspace/reverse-receipts"]');
   if(!form)return;
@@ -71,10 +106,27 @@
     });
   });
 })();
-</script>{% else %}<form method="post" action="/workspace/fee-action" class="form-card schoolflow-challan-workspace" data-challan-workspace>{{m.csrf()}}<div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div><div class="schoolflow-selected-review" data-selected-review><div role="status"><strong data-selected-count>0 challans selected</strong><small>Selected balance · Rs. <span data-selected-balance>0</span></small></div><div class="schoolflow-review-actions">{% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div></div><details class="more-disclosure print-settings" data-advanced><summary>Print settings</summary><label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility settings for this print</label><div class="check-grid">{% for k,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}<label class="check"><input type="checkbox" name="{{k}}" checked>{{label}}</label>{% endfor %}</div><small><a href="{{url_for('challan_branding.index')}}">Configure copies, colors, bank details and campus branding</a>. Family printing includes selected challans only.</small></details><div class="heading-actions">{% for key,label in [('freeze','Freeze fees'),('unfreeze','Unfreeze fees'),('fine','Add Fine preview'),('delete','Delete unpaid')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm deletion of selected unpaid challans</label><div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all></th><th>Challan</th><th>Student / SID</th><th>Family No.</th><th>Class</th><th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% set fn=family_by_student if family_context else family_numbers(rows|map(attribute='student_id')|list) %}
+</script>{% else %}<form method="post" action="/workspace/fee-action" class="form-card schoolflow-challan-workspace{{' pay-print-register' if mode == 'payments' else ''}}" data-challan-workspace>{{m.csrf()}}{% if mode != 'payments' %}<div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div>{% endif %}<div class="schoolflow-selected-review" data-selected-review><div role="status"><strong data-selected-count>0 challans selected</strong><small>Selected balance · Rs. <span data-selected-balance>0</span></small></div><div class="schoolflow-review-actions">{% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div></div>{% set print_settings %}<details class="more-disclosure print-settings" data-advanced><summary>Print settings</summary><label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility settings for this print</label><div class="check-grid">{% for k,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}<label class="check"><input type="checkbox" name="{{k}}" checked>{{label}}</label>{% endfor %}</div><small><a href="{{url_for('challan_branding.index')}}">Configure copies, colors, bank details and campus branding</a>. Family printing includes selected challans only.</small></details>{% endset %}
+{% set management_actions %}<div class="heading-actions">{% for key,label in [('freeze','Freeze fees'),('unfreeze','Unfreeze fees'),('fine','Add Fine preview'),('delete','Delete unpaid')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm deletion of selected unpaid challans</label>{% endset %}
+{% if mode == 'payments' %}
+<div class="pay-print-table-heading">
+  <h2>Challans <span class="schoolflow-result-count">{{rows|length}}</span></h2>
+  <div class="pay-print-table-tools">
+    <details class="pay-print-manage" data-advanced>
+      <summary>Challan options</summary>
+      {{print_settings}}
+      {{management_actions}}
+    </details>
+  </div>
+</div>
+{% else %}
+{{print_settings}}
+{{management_actions}}
+{% endif %}
+<div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>Student / SID</th><th>Family No.</th><th>Class</th><th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% set fn=family_by_student if family_context else family_numbers(rows|map(attribute='student_id')|list) %}
 {% for group in (family_groups if family_context else ([{'bills': rows}] if rows else [])) %}
-{% for b in group.bills %}{% set s=student(b.student_id) %}<tr><td><input type="checkbox" name="ids" value="{{b.id}}" data-challan-balance="{{b.remaining}}" aria-label="Select challan {{b.id}} for {{s.name}}"></td><td>#{{b.id}} {{'🔒' if b.frozen else ''}}</td><td class="result-person">{{s.name}}<small>SID {{s.id}}</small></td><td>{{fn.get(s.id) or '—'}}</td><td>{{s.class_name}}</td><td>{{b.month}}</td><td>{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td><td><div class="row-actions" style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
-<button type="button" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>
+{% for b in group.bills %}{% set s=student(b.student_id) %}<tr><td><input type="checkbox" name="ids" value="{{b.id}}" data-challan-balance="{{b.remaining}}" aria-label="Select challan {{b.id}} for {{s.name}}"></td><td>#{{b.id}} {{'🔒' if b.frozen else ''}}</td><td class="result-person">{% if mode == 'payments' %}<div class="pay-print-student"><span>{{s.name}}<small>SID {{s.id}}</small></span>{{pay_button(b,s)}}</div>{% else %}{{s.name}}<small>SID {{s.id}}</small>{% endif %}</td><td>{{fn.get(s.id) or '—'}}</td><td>{{s.class_name}}</td><td>{{b.month}}</td><td>{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td><td><div class="row-actions" style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+{% if mode != 'payments' %}{{pay_button(b,s)}}{% endif %}
 <button type="button" class="challan-hint challan-action challan-wallet" data-hint="Pay all dues" title="Pay all dues" aria-label="Pay all dues for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,mode='all')}}" data-payment-title="Pay all dues · {{s.name}}">▣</button>
 <button type="button" class="challan-hint challan-action challan-installment" data-hint="Create installment" title="Create installment" aria-label="Create installment for challan #{{b.id}}" data-payment-url="{{url_for('ops.installment',bill_id=b.id)}}" data-payment-title="Installment · {{s.name}}">▤</button>
 </div></td></tr>
@@ -112,12 +164,12 @@ frame.addEventListener('load',()=>{
   if(modal.hidden||!initialPaymentPath)return;
   try{
     const destination=new URL(frame.contentWindow.location.href);
-    // A successful payment redirects to Payment History. Show that page in
-    // the main window instead of nesting the entire site inside the popup.
-    if(destination.origin===window.location.origin&&destination.pathname!==initialPaymentPath){
-      destination.searchParams.delete('payment_popup');
-      window.location.assign(destination.href);
+    if(destination.origin!==window.location.origin||destination.pathname===initialPaymentPath)return;
+    if(destination.searchParams.get('payment_popup')==='1'){
+      window.location.reload();
+      return;
     }
+    window.location.assign(destination.href);
   }catch(error){
     // Keep the payment form usable if a browser restricts frame inspection.
   }
