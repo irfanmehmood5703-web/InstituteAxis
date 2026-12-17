@@ -957,7 +957,9 @@ def configure_operations(app, db, Student, Employee):
                 group['bills'].append(bill)
             family_groups=list(groups.values())
         from special_fees import is_special_only
-        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if mode=='payments' else {},title={'inactive-fees':'Inactive Student Fee & Status Management','paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
+        titles={'challans':'Fee Challans','payments':'Fee Payments','inactive-fees':'Inactive Student Fee & Status Management',
+                'paid-challans':'Paid Challans','discount-challans':'Challan Discounts'}
+        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if family_context else {},title=titles.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices']())
 
     @bp.route('/generate-challans',methods=['GET','POST'])
     def generate_challans():
@@ -1118,11 +1120,13 @@ def configure_operations(app, db, Student, Employee):
     @bp.route('/fee-action',methods=['POST'])
     def fee_action():
         action=request.form.get('action');ids=selected()
-        register_url = url_for('ops.fees', mode='payments', **payment_register_filters())
+        register = 'challans' if request.args.get('register') == 'challans' else 'payments'
+        register_url = url_for('ops.fees', mode=register, **payment_register_filters())
         rows=Bill.query.filter(Bill.id.in_(ids)).with_for_update().all()
         if not rows: raise ValueError('Select at least one challan.')
         if action in ('branded','horizontal','vertical','family'):
-            return render('challan_print.html',title='Family Challans' if action=='family' else 'Fee Challans',**app.extensions['challan_branding_helpers']['print_context'](rows,action,request.form))
+            return render('challan_print.html',title='Family Challans' if action=='family' else 'Fee Challans',
+                          register_url=register_url, **app.extensions['challan_branding_helpers']['print_context'](rows,action,request.form))
         if action=='freeze' or action=='unfreeze':
             for b in rows: b.frozen=action=='freeze'
             audit(action,ids=ids);commit();flash('Challans updated successfully.','success');return redirect(register_url)
