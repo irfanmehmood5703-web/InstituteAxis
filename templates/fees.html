@@ -1,8 +1,9 @@
 {% extends 'base.html' %}{% import 'ops_macros.html' as m with context %}{% from 'admission_filters.html' import field, fee_students with context %}
 {% macro pay_button(b,s) %}<button type="button" id="pay-challan-{{b.id}}" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% endblock %}
-{% block page_help_control %}{% if mode != 'payments' %}{{super()}}{% endif %}{% endblock %}
-{% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if mode == 'payments' %}
+{% set compact_register = mode in ('payments', 'challans') %}
+{% block page_help_control %}{% if not compact_register %}{{super()}}{% endif %}{% endblock %}
+{% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if compact_register %}
 <header class="pay-print-heading">
   <h1>Pay or Print</h1>
   {% include "page_help.html" %}
@@ -66,7 +67,7 @@
 {{field('bill_status','Challan Status',[('','Any status'),('Unpaid','Unpaid'),('Partially Paid','Partially Paid'),('Fully Paid','Fully Paid')])}}
 {{fee_students(filter_choices, include_family=not family_context)}}
 {% endset %}
-{% if mode == 'payments' %}
+{% if compact_register %}
 <form class="pay-print-filters" method="get" aria-label="Filter fee challans">
   {{field('q','Search challan, student or family')}}
   <button type="submit">Search</button>
@@ -106,23 +107,57 @@
     });
   });
 })();
-</script>{% else %}<form method="post" action="{{url_for('ops.fee_action', **return_filters)}}" class="form-card schoolflow-challan-workspace{{' pay-print-register' if mode == 'payments' else ''}}" data-challan-workspace>{{m.csrf()}}{% if mode != 'payments' %}<div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div>{% endif %}<div class="schoolflow-selected-review" data-selected-review><div role="status"><strong data-selected-count>0 challans selected</strong><small>Selected balance · Rs. <span data-selected-balance>0</span></small></div><div class="schoolflow-review-actions">{% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div></div>{% set print_settings %}<details class="more-disclosure print-settings" data-advanced><summary>Print settings</summary><label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility settings for this print</label><div class="check-grid">{% for k,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}<label class="check"><input type="checkbox" name="{{k}}" checked>{{label}}</label>{% endfor %}</div><small><a href="{{url_for('challan_branding.index')}}">Configure copies, colors, bank details and campus branding</a>. Family printing includes selected challans only.</small></details>{% endset %}
-{% set management_actions %}<div class="heading-actions">{% for key,label in [('freeze','Freeze fees'),('unfreeze','Unfreeze fees'),('fine','Add Fine preview'),('delete','Delete unpaid')] %}<button name="action" value="{{key}}" data-needs-selection>{{label}}</button>{% endfor %}</div><label class="check"><input type="checkbox" name="confirm" value="yes">Confirm deletion of selected unpaid challans</label>{% endset %}
-{% if mode == 'payments' %}
-<div class="pay-print-table-heading">
-  <h2>Challans <span class="schoolflow-result-count">{{rows|length}}</span></h2>
-  <div class="pay-print-table-tools">
-    <details class="pay-print-manage" data-advanced>
-      <summary>Challan options</summary>
-      {{print_settings}}
-      {{management_actions}}
-    </details>
+</script>{% else %}
+<form method="post" action="{{url_for('ops.fee_action', **return_filters)}}" class="form-card schoolflow-challan-workspace{{' pay-print-register' if compact_register else ''}}" data-challan-workspace>
+  {{m.csrf()}}
+  {% set print_settings %}
+  <details class="print-settings {{'pay-print-disclosure' if compact_register else 'more-disclosure'}}"{% if not compact_register %} data-advanced{% endif %}>
+    <summary>Print settings</summary>
+    <div class="pay-print-options">
+      <label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility for this print</label>
+      <div class="check-grid">
+        {% for key,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}
+        <label class="check"><input type="checkbox" name="{{key}}" checked>{{label}}</label>
+        {% endfor %}
+      </div>
+      <small><a href="{{url_for('challan_branding.index')}}">Challan branding and copy settings</a></small>
+    </div>
+  </details>
+  {% endset %}
+  {% set management_actions %}
+  <div class="heading-actions">
+    {% for key,label in [('freeze','Freeze fees'),('unfreeze','Unfreeze fees'),('fine','Add Fine preview'),('delete','Delete unpaid')] %}
+    <button name="action" value="{{key}}" data-needs-selection>{{label}}</button>
+    {% endfor %}
   </div>
-</div>
-{% else %}
-{{print_settings}}
-{{management_actions}}
-{% endif %}
+  <label class="check"><input type="checkbox" name="confirm" value="yes">Confirm deletion of selected unpaid challans</label>
+  {% endset %}
+  {% if compact_register %}
+  <div class="pay-print-table-heading">
+    <h2>Challans <span class="schoolflow-result-count">{{rows|length}}</span></h2>
+    <div class="pay-print-table-tools">
+      {{print_settings}}
+      <details class="pay-print-disclosure">
+        <summary>Manage challans</summary>
+        <div class="pay-print-options">{{management_actions}}</div>
+      </details>
+    </div>
+  </div>
+  {% else %}
+  <div class="table-toolbar"><h2>Challan register <span class="schoolflow-result-count">{{rows|length}}</span></h2></div>
+  {% endif %}
+  <div class="schoolflow-selected-review" data-selected-review>
+    <div class="schoolflow-selection-summary" role="status">
+      <strong data-selected-count>0 challans selected</strong>
+      <small>Selected balance · Rs. <span data-selected-balance>0</span></small>
+    </div>
+    <div class="schoolflow-review-actions">
+      {% for key,label in [('branded','Print selected'),('horizontal','Copies down'),('vertical','Copies across'),('family','Family Challans')] %}
+      <button name="action" value="{{key}}" data-needs-selection>{{label}}</button>
+      {% endfor %}
+    </div>
+  </div>
+  {% if not compact_register %}{{print_settings}}{{management_actions}}{% endif %}
 <div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>Student / SID</th><th>Family No.</th><th>Class</th><th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% set fn=family_by_student if family_context else family_numbers(rows|map(attribute='student_id')|list) %}
 {% for group in (family_groups if family_context else ([{'bills': rows}] if rows else [])) %}
 {% for b in group.bills %}{% set s=student(b.student_id) %}<tr><td><input type="checkbox" name="ids" value="{{b.id}}" data-challan-balance="{{b.remaining}}" aria-label="Select challan {{b.id}} for {{s.name}}"></td><td>#{{b.id}} {{'🔒' if b.frozen else ''}}</td><td class="result-person">{% if mode == 'payments' %}<div class="pay-print-student"><span>{{s.name}}<small>SID {{s.id}}</small></span>{{pay_button(b,s)}}</div>{% else %}{{s.name}}<small>SID {{s.id}}</small>{% endif %}</td><td>{{fn.get(s.id) or '—'}}</td><td>{{s.class_name}}</td><td>{{b.month}}</td><td>{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td><td><div class="row-actions" style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">

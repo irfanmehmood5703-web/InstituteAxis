@@ -344,7 +344,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 
 .pay-print-filters .admission-filter-field :is(input, select),
@@ -363,7 +364,7 @@
   margin: 6px 0;
 }
 
-:is(.pay-print-more, .pay-print-tools, .pay-print-table-tools details) > summary {
+:is(.pay-print-more, .pay-print-tools) > summary {
   padding: 7px 0;
   color: #185b47;
   font-size: 13px;
@@ -380,10 +381,31 @@
   display: none;
 }
 
-.pay-print-table-heading {
+.pay-print-register .schoolflow-selected-review {
+  gap: 6px 12px;
+  margin: 0 0 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.pay-print-register .schoolflow-selection-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+}
+
+.pay-print-register .schoolflow-review-actions button {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.pay-print-table-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 0 12px;
   margin-bottom: 6px;
@@ -405,11 +427,44 @@
   font-size: 16px;
 }
 
-.pay-print-table-tools .print-settings {
+.pay-print-disclosure {
   margin: 0;
   padding: 0;
-  border: 0;
-  background: transparent;
+}
+
+.pay-print-disclosure > summary {
+  width: fit-content;
+  padding: 4px 7px;
+  border: 1px solid #bfd8cc;
+  border-radius: 6px;
+  background: #f3f9f5;
+  color: #185b47;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay-print-options {
+  margin-top: 4px;
+  padding: 7px 9px;
+  border: 1px solid #d2e4dc;
+  border-radius: 7px;
+  background: #f7fbf8;
+}
+
+.pay-print-options .check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.pay-print-options .check {
+  margin-block: 3px;
+}
+
+.pay-print-disclosure[open] {
+  flex-basis: 100%;
+  order: 1;
 }
 
 .pay-print-table-tools:has(details[open]) {
