@@ -218,7 +218,8 @@
   max-height:20mm!important;object-fit:contain!important;
  }
 }
-/* Fill the browser's printable area. Long documents can flow to another page. */
+/* Keep a physical-height allowance for mobile print engines that measure
+   viewport units differently. Longer edited documents may still paginate. */
 @media print {
  .issued-document:has(.certificate-sheet.document){
   padding:0!important;margin:0!important;
@@ -228,15 +229,19 @@
  .issued-document .certificate-sheet.document{
   box-sizing:border-box!important;
   width:100%!important;max-width:none!important;
-  min-height:calc(100vh - 4mm)!important;height:auto!important;
-  display:grid!important;grid-template-rows:auto 1fr auto;
+  min-height:min(246mm, calc(100vh - 12mm))!important;height:auto!important;
+  display:flex!important;flex-direction:column;
   padding:6mm 8mm!important;
   font-size:12px!important;line-height:1.4!important;
   break-inside:avoid!important;page-break-inside:avoid!important;
  }
+ .issued-document .certificate-sheet.document > :is(header,article,footer){
+  flex:none;
+ }
  .issued-document .certificate-sheet.document>footer{
-  margin-top:0!important;
+  margin-top:auto!important;
   padding-top:7px!important;
+  break-inside:avoid;
  }
  .issued-document .certificate-sheet.document>footer>table{
   margin-top:7px!important;
@@ -264,6 +269,7 @@
 }
 @media print and (orientation: landscape) {
  .issued-document:has(.certificate-sheet.document) .certificate-sheet.document{
+  min-height:min(174mm, calc(100vh - 12mm))!important;
   padding:4mm 8mm!important;
  }
  .issued-document:has(.certificate-sheet.document) .certificate-sheet.document :is(h1,h2,h3,p,table){
