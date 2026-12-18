@@ -8,6 +8,9 @@
 }
 
 .dashboard-welcome {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -17,9 +20,23 @@
   padding: clamp(16px, 2.4vw, 28px);
   border: 1px solid #28554a;
   border-radius: 16px;
-  background: linear-gradient(110deg, #102f29, #1d5346);
+  background: radial-gradient(ellipse at 90% 120%, #167a61, transparent 52%),
+    linear-gradient(110deg, #102f29, #1c5145 72%, #185c50);
   color: #fff;
   box-shadow: var(--dashboard-shadow);
+}
+
+.dashboard-welcome::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -115% -3% auto auto;
+  width: clamp(260px, 55%, 680px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 21px, #caf6df38 22px 23px);
+  mask-image: linear-gradient(100deg, transparent, #000 60%);
+  pointer-events: none;
 }
 
 .dashboard-welcome-eyebrow {
@@ -66,33 +83,38 @@
   font-weight: 600;
 }
 
-.school-dashboard [data-tone="admissions"] {
-  --tone: #147255;
-  --tone-dark: #165742;
-  --tone-light: #e5f6ee;
-  --tone-line: #cce8da;
+.school-dashboard :is(.dashboard-metric, .widget) {
+  --card-accent: 28 106 86;
+  --tone: rgb(var(--card-accent));
+  --tone-dark: #162b27;
+  --tone-dark: color-mix(in srgb, var(--tone) 74%, #132e28);
+  --tone-light: rgb(var(--card-accent) / .13);
+  --tone-line: rgb(var(--card-accent) / .27);
 }
 
-.school-dashboard [data-tone="finance"] {
-  --tone: #3466b1;
-  --tone-dark: #274d86;
-  --tone-light: #eaf2ff;
-  --tone-line: #d5e3f8;
-}
+.school-dashboard [data-summary-card="students"] { --card-accent: 29 91 164; }
+.school-dashboard [data-summary-card="active"] { --card-accent: 17 119 80; }
+.school-dashboard [data-summary-card="inactive"] { --card-accent: 113 70 154; }
+.school-dashboard [data-summary-card="waiting"] { --card-accent: 153 88 17; }
+.school-dashboard [data-summary-card="month-collected"] { --card-accent: 11 104 118; }
+.school-dashboard [data-summary-card="period-remaining"] { --card-accent: 167 77 28; }
+.school-dashboard [data-summary-card="total-dues"] { --card-accent: 151 49 80; }
 
-.school-dashboard [data-tone="attendance"] {
-  --tone: #a26021;
-  --tone-dark: #804715;
-  --tone-light: #fff3e2;
-  --tone-line: #f1dfc0;
-}
-
-.school-dashboard [data-tone="staff"] {
-  --tone: #7144ab;
-  --tone-dark: #59328a;
-  --tone-light: #f3ebfc;
-  --tone-line: #e7d9f4;
-}
+.school-dashboard [data-dashboard-widget="queries"] { --card-accent: 169 53 108; }
+.school-dashboard [data-dashboard-widget="active"] { --card-accent: 47 109 30; }
+.school-dashboard [data-dashboard-widget="classes"] { --card-accent: 50 70 174; }
+.school-dashboard [data-dashboard-widget="capacity"] { --card-accent: 123 96 22; }
+.school-dashboard [data-dashboard-widget="collected"] { --card-accent: 0 118 105; }
+.school-dashboard [data-dashboard-widget="expenses"] { --card-accent: 169 53 57; }
+.school-dashboard [data-dashboard-widget="due"] { --card-accent: 141 68 149; }
+.school-dashboard [data-dashboard-widget="unpaid"] { --card-accent: 171 86 19; }
+.school-dashboard [data-dashboard-widget="defaulters"] { --card-accent: 130 57 104; }
+.school-dashboard [data-dashboard-widget="months"] { --card-accent: 21 107 143; }
+.school-dashboard [data-dashboard-widget="average"] { --card-accent: 103 59 174; }
+.school-dashboard [data-dashboard-widget="attendance"] { --card-accent: 32 116 58; }
+.school-dashboard [data-dashboard-widget="employees"] { --card-accent: 51 92 177; }
+.school-dashboard [data-dashboard-widget="pending"] { --card-accent: 146 66 24; }
+.school-dashboard [data-dashboard-widget="staff"] { --card-accent: 43 106 107; }
 
 .dashboard-overview {
   margin-bottom: 26px;
@@ -119,7 +141,8 @@
   padding: 13px 14px 10px;
   border: 1px solid var(--tone-line);
   border-radius: 13px;
-  background: linear-gradient(155deg, var(--tone-light), #fff 85%);
+  border-top: 3px solid var(--tone);
+  background: linear-gradient(145deg, var(--tone-light), transparent 90%), #fff;
   color: var(--dashboard-ink);
   box-shadow: var(--dashboard-shadow);
   transition: box-shadow .16s ease, border-color .16s ease;
@@ -220,13 +243,10 @@ a.dashboard-metric:hover {
   text-decoration: underline;
 }
 
-.dashboard-view-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 0 0 12px;
+.dashboard-controls {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dashboard-border);
 }
 
 .dashboard-widgets-title {
@@ -256,7 +276,7 @@ a.dashboard-metric:hover {
 .school-dashboard .dashboard-toolbar {
   justify-content: flex-start;
   gap: 8px;
-  margin: 0;
+  margin: 0 0 10px;
 }
 
 .dashboard-switch {
@@ -321,15 +341,17 @@ a.dashboard-metric:hover {
 .school-dashboard .widget {
   display: flex;
   flex-direction: column;
-  border-color: var(--dashboard-border);
+  border-color: var(--tone-line);
+  border-top: 3px solid var(--tone);
   border-radius: 15px;
+  background: linear-gradient(160deg, rgb(var(--card-accent) / .065), transparent 82%), #fff;
   box-shadow: var(--dashboard-shadow);
 }
 
 .school-dashboard .widget-head {
   gap: 9px;
-  border-color: var(--dashboard-border);
-  background: #fff;
+  border-color: var(--tone-line);
+  background: linear-gradient(110deg, var(--tone-light), transparent 95%);
 }
 
 .school-dashboard .widget-head h3 {
@@ -380,8 +402,8 @@ a.dashboard-metric:hover {
   justify-content: flex-end;
   margin-top: auto;
   padding: 10px 16px;
-  border-color: var(--dashboard-border);
-  background: #f7faf8;
+  border-color: var(--tone-line);
+  background: rgb(var(--card-accent) / .045);
 }
 
 .school-dashboard .widget-foot a {
@@ -515,10 +537,10 @@ a.dashboard-metric:hover {
     color: #162b27;
   }
 
+  .dashboard-welcome::before,
   .dashboard-metric-action,
   .dashboard-period-note a,
-  .school-dashboard .dashboard-toolbar,
-  .school-dashboard .dashboard-customise,
+  .school-dashboard .dashboard-controls,
   .school-dashboard .widget-expand {
     display: none;
   }

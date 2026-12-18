@@ -2,9 +2,8 @@
 {% macro csrf() %}<input type="hidden" name="_csrf" value="{{record_csrf}}">{% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('dashboard.css')}}">{% endblock %}
 {% block content %}
-{% set widget_tones = {'Admissions':'admissions','Finance':'finance','Exam & Attendance':'attendance','HRM':'staff'} %}
 {% macro render_widget(item) %}
-<article class="widget" data-dashboard-widget="{{item.key}}" data-tone="{{widget_tones[item.group]}}"><div class="widget-head"><div><small>{{item.group}}</small><h3>{{item.label}}</h3></div><button type="button" class="widget-expand" aria-pressed="false" data-expand-widget>Expand</button></div><div class="widget-body">
+<article class="widget" data-dashboard-widget="{{item.key}}"><div class="widget-head"><div><small>{{item.group}}</small><h3>{{item.label}}</h3></div><button type="button" class="widget-expand" aria-pressed="false" data-expand-widget>Expand</button></div><div class="widget-body">
 {% if item.stat %}<div class="widget-value">{% if item.money %}{{stats[item.stat]|cash}}{% elif item.key=='average' %}{{stats.average}}%{% else %}{{stats[item.stat]}}{% endif %}</div>
 {% elif item.key=='capacity' %}<div class="capacity-widget">{% for row in stats.capacity_rows[:6] %}<p><strong>{{row.class_name}}</strong> · {{row.campus}} · {{row.academic_session}}<small>{{row.occupied}} enrolled / {{row.seats if row.seats is not none else 'unlimited'}} seats · {{row.available if row.available is not none else 'unlimited'}} available</small></p>{% else %}<p class="muted">No class seat limits configured.</p>{% endfor %}</div>
 {% elif item.key=='months' %}{% set remaining_months=stats.remaining_months|default({}) %}{% set maximum=([1000]+(remaining_months.values()|list)+(stats.months|map(attribute=1)|list)+(stats.months|map(attribute=2)|list))|max %}{% set ceiling=((maximum/1000)|round(0,'ceil'))*1000 %}{% set names=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}<div style="overflow-x:auto;padding:24px 4px 8px" tabindex="0" aria-label="Monthly fee chart"><div style="display:flex;gap:10px;min-width:1000px"><div style="display:flex;flex-direction:column;justify-content:space-between;height:180px;text-align:right;font-size:11px;min-width:55px">{% for fraction in [1,0.75,0.5,0.25,0] %}<span>{{(ceiling*fraction)|cash}}</span>{% endfor %}</div><div style="display:flex;flex:1;gap:12px">{% for label,due,paid in stats.months %}<div style="flex:1;text-align:center;min-width:65px" tabindex="0" title="{{label}} · Billed {{due|cash}} · Collected {{paid|cash}} · Outstanding {{remaining_months.get(label,0)|cash}}"><div style="height:180px;display:flex;align-items:flex-end;justify-content:center;gap:4px;border-bottom:1px solid #a9c6bc;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),#dce8e2 calc(25% - 1px),#dce8e2 25%)">{% for value,color in [(due,'#a9cfc0'),(paid,'#176b52'),(remaining_months.get(label,0),'#d97706')] %}<span style="display:block;position:relative;width:30%;height:{{value/ceiling*100}}%;background:{{color}};border-radius:3px 3px 0 0">{% if value %}<b style="position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-size:9px;white-space:nowrap">{{value|cash}}</b>{% endif %}</span>{% endfor %}</div><small>{{names[(label[5:7]|int)-1]}}</small></div>{% endfor %}</div></div></div><p class="kpi-note">Light green: billed · Dark green: collected · Orange: outstanding after discounts and payments. Swipe to see all months.</p><details class="dashboard-finance-summary"><summary>Monthly Finance Summary{% if stats.monthly_cashflow %} · {{stats.monthly_cashflow[-1].month[-4:]}}{% endif %}</summary><p class="kpi-note">Received: payments by actual receipt date · Expenses: posted expense ledger entries by date · Net: received minus expenses. This differs from the billed-month chart above.</p><div style="overflow-x:auto"><table style="width:100%;min-width:390px;border-collapse:collapse;font-size:12px"><thead><tr><th style="text-align:left;padding:9px 6px">Month</th><th style="text-align:right;padding:9px 6px">Received (Rs.)</th><th style="text-align:right;padding:9px 6px">Expenses (Rs.)</th><th style="text-align:right;padding:9px 6px">Net (Rs.)</th></tr></thead><tbody>{% for month in stats.monthly_cashflow|default([]) %}<tr style="border-top:1px solid #dce8e2;{% if loop.last %}background:#e8f4ed;font-weight:700{% endif %}"><td style="padding:9px 6px">{{month.month}}</td><td style="text-align:right;padding:9px 6px">{{month.received|cash}}</td><td style="text-align:right;padding:9px 6px">{{month.expenses|cash}}</td><td style="text-align:right;padding:9px 6px">{{month.net|cash}}</td></tr>{% endfor %}</tbody></table></div></details>
@@ -30,22 +29,6 @@
 {% if uncovered_periods is not none %}
 <p><a class="button secondary" href="{{url_for('class_cover.index')}}">Uncovered Periods Today · {{uncovered_periods}}</a></p>
 {% endif %}
-<div class="dashboard-view-heading">
-  <div class="dashboard-toolbar" aria-label="Dashboard controls">
-    <form class="dashboard-switch" method="post" action="{{url_for('dashboard_layout.update')}}">
-      {{csrf()}}
-      <button name="action" value="widgets" aria-pressed="{{'true' if layout.mode=='widgets' else 'false'}}">Widgets</button>
-      <button name="action" value="simple" aria-pressed="{{'true' if layout.mode=='simple' else 'false'}}">Simple Dashboard</button>
-    </form>
-    <a class="button secondary" href="#dashboard-customise" data-open-dashboard>Customise</a>
-    <a class="button" href="#widget-picker" data-open-dashboard>Add Widgets</a>
-  </div>
-</div>
-<details class="form-card dashboard-customise" id="dashboard-customise"><summary>Customise your dashboard</summary><p class="muted">Select Show at top for the cards you want above School overview. Use the arrows to set their order. Apply changes for this session, or save your default.</p>{% if not personal %}<p class="dashboard-demo-note">Demo preferences stay in this browser session. They do not change another visitor's dashboard.</p>{% endif %}
-<form method="post" id="dashboard-layout" action="{{url_for('dashboard_layout.update')}}">{{csrf()}}<input type="hidden" name="version" value="{{layout_version}}"><div class="dashboard-picker" id="widget-picker" aria-label="Available dashboard widgets">{% for item in catalog %}<div class="dashboard-picker-row" data-dashboard-item><input type="hidden" name="order" value="{{item.key}}"><label class="check"><input type="checkbox" name="widgets" value="{{item.key}}" {{'checked' if item.key in layout.widgets else ''}}><span><strong>{{item.label}}</strong><small>{{item.group}}</small></span></label><div class="dashboard-picker-actions">
-<label class="check"><input type="checkbox" name="pinned" value="{{item.key}}" {{'checked' if item.key in layout.pinned|default([]) else ''}} aria-label="Show {{item.label}} at top">Show at top</label>
-<button type="button" class="button secondary" data-move-widget="up" aria-label="Move {{item.label}} up">↑</button><button type="button" class="button secondary" data-move-widget="down" aria-label="Move {{item.label}} down">↓</button></div></div>{% endfor %}</div>
-<details class="more-disclosure dashboard-advanced"><summary>Advanced settings</summary><div class="fields-grid"><div class="field"><label for="dashboard-mode">Dashboard mode</label><select name="mode" id="dashboard-mode"><option value="widgets" {{'selected' if layout.mode=='widgets' else ''}}>Widgets</option><option value="simple" {{'selected' if layout.mode=='simple' else ''}}>Simple Dashboard</option></select></div><div class="field"><label for="dashboard-columns">Columns on large screens</label><select name="columns" id="dashboard-columns">{% for n in [1,2,3] %}<option value="{{n}}" {{'selected' if layout.columns==n else ''}}>{{n}}</option>{% endfor %}</select></div><label class="check"><input type="checkbox" name="compact" {{'checked' if layout.compact else ''}}>Compact widget spacing</label><label class="check"><input type="checkbox" name="quick" {{'checked' if layout.quick else ''}}>Show quick summary cards</label></div></details><div class="heading-actions"><button name="action" value="apply">Apply changes</button><button class="button secondary" name="action" value="default">Make this my default dashboard</button><button class="button secondary" name="action" value="restore" formnovalidate>Restore my saved default</button></div></form></details>
 {% if layout.mode == 'widgets' and top_widgets %}
 <section class="dashboard-top-widgets" aria-label="Widgets shown at top">
   <div class="dashboard-grid personal-dashboard columns-{{layout.columns}} {{'compact' if layout.compact else ''}}" data-dashboard-scope="{{scope}}">
@@ -59,14 +42,14 @@
 <div class="dashboard-summary">
   {% if 'active' in legacy_quick %}
   {% for label,key,status in [('TOTAL STUDENTS','students',''),('ACTIVE STUDENTS','active','Active'),('INACTIVE STUDENTS','inactive','Inactive'),('WAITING STUDENTS','waiting','Waiting')] %}
-  <a class="dashboard-metric" data-tone="admissions" href="/records/student?status={{status}}">
+  <a class="dashboard-metric" data-summary-card="{{key}}" href="/records/student?status={{status}}">
     <span class="dashboard-metric-label">{{label}}</span><strong>{{stats[key]}}</strong>
     <span class="dashboard-metric-action">View students <span aria-hidden="true">→</span></span>
   </a>
   {% endfor %}
   {% endif %}
   {% if 'collected' in legacy_quick %}
-  <a class="dashboard-metric" data-tone="finance" href="{{url_for('ops.history')}}">
+  <a class="dashboard-metric" data-summary-card="month-collected" href="{{url_for('ops.history')}}">
     <span class="dashboard-metric-label">THIS MONTH COLLECTED</span>
     <strong>Rs. {{stats.this_month|cash}}</strong>
     <span class="dashboard-metric-detail">{{dashboard_date.strftime('%B %Y')}} · By payment date</span>
@@ -77,13 +60,13 @@
   </a>
   {% endif %}
   {% if session_dues %}
-  <a class="dashboard-metric" data-tone="attendance" href="{{session_dues.url}}">
+  <a class="dashboard-metric" data-summary-card="period-remaining" href="{{session_dues.url}}">
     <span class="dashboard-metric-label">{{'SESSION REMAINING' if session_dues.is_current else 'YEAR REMAINING'}}</span>
     <strong>Rs. {{session_dues.amount|cash}}</strong>
     <span class="dashboard-metric-detail">{{session_dues.period}}{% if session_dues.name %} · {{session_dues.name}}{% endif %}</span>
     <span class="dashboard-metric-action">View period dues <span aria-hidden="true">→</span></span>
   </a>
-  <a class="dashboard-metric" data-tone="staff" href="{{url_for('ops.history', view='defaulters')}}">
+  <a class="dashboard-metric" data-summary-card="total-dues" href="{{url_for('ops.history', view='defaulters')}}">
     <span class="dashboard-metric-label">TOTAL DUES</span>
     <strong>Rs. {{stats.due|cash}}</strong>
     <span class="dashboard-metric-detail">Unpaid challans across all sessions</span>
@@ -103,6 +86,22 @@
 <h2 class="dashboard-widgets-title">Dashboard widgets</h2>
 <div class="dashboard-grid personal-dashboard columns-{{layout.columns}} {{'compact' if layout.compact else ''}}" data-dashboard-scope="{{scope}}">
 {% for item in widgets %}{{render_widget(item)}}{% else %}<section class="form-card"><h2>No widgets selected</h2><p>Choose Add Widgets to build your dashboard.</p><a href="#widget-picker" class="button secondary" data-open-dashboard>Add Widgets</a></section>{% endfor %}</div>{% endif %}
+<div class="dashboard-controls">
+  <div class="dashboard-toolbar" aria-label="Dashboard controls">
+    <form class="dashboard-switch" method="post" action="{{url_for('dashboard_layout.update')}}">
+      {{csrf()}}
+      <button name="action" value="widgets" aria-pressed="{{'true' if layout.mode=='widgets' else 'false'}}">Widgets</button>
+      <button name="action" value="simple" aria-pressed="{{'true' if layout.mode=='simple' else 'false'}}">Simple Dashboard</button>
+    </form>
+    <a class="button secondary" href="#dashboard-customise" data-open-dashboard>Customise</a>
+    <a class="button" href="#widget-picker" data-open-dashboard>Add Widgets</a>
+  </div>
+<details class="form-card dashboard-customise" id="dashboard-customise"><summary>Customise your dashboard</summary><p class="muted">Select Show at top for the cards you want above School overview. Use the arrows to set their order. Apply changes for this session, or save your default.</p>{% if not personal %}<p class="dashboard-demo-note">Demo preferences stay in this browser session. They do not change another visitor's dashboard.</p>{% endif %}
+<form method="post" id="dashboard-layout" action="{{url_for('dashboard_layout.update')}}">{{csrf()}}<input type="hidden" name="version" value="{{layout_version}}"><div class="dashboard-picker" id="widget-picker" aria-label="Available dashboard widgets">{% for item in catalog %}<div class="dashboard-picker-row" data-dashboard-item><input type="hidden" name="order" value="{{item.key}}"><label class="check"><input type="checkbox" name="widgets" value="{{item.key}}" {{'checked' if item.key in layout.widgets else ''}}><span><strong>{{item.label}}</strong><small>{{item.group}}</small></span></label><div class="dashboard-picker-actions">
+<label class="check"><input type="checkbox" name="pinned" value="{{item.key}}" {{'checked' if item.key in layout.pinned|default([]) else ''}} aria-label="Show {{item.label}} at top">Show at top</label>
+<button type="button" class="button secondary" data-move-widget="up" aria-label="Move {{item.label}} up">↑</button><button type="button" class="button secondary" data-move-widget="down" aria-label="Move {{item.label}} down">↓</button></div></div>{% endfor %}</div>
+<details class="more-disclosure dashboard-advanced"><summary>Advanced settings</summary><div class="fields-grid"><div class="field"><label for="dashboard-mode">Dashboard mode</label><select name="mode" id="dashboard-mode"><option value="widgets" {{'selected' if layout.mode=='widgets' else ''}}>Widgets</option><option value="simple" {{'selected' if layout.mode=='simple' else ''}}>Simple Dashboard</option></select></div><div class="field"><label for="dashboard-columns">Columns on large screens</label><select name="columns" id="dashboard-columns">{% for n in [1,2,3] %}<option value="{{n}}" {{'selected' if layout.columns==n else ''}}>{{n}}</option>{% endfor %}</select></div><label class="check"><input type="checkbox" name="compact" {{'checked' if layout.compact else ''}}>Compact widget spacing</label><label class="check"><input type="checkbox" name="quick" {{'checked' if layout.quick else ''}}>Show quick summary cards</label></div></details><div class="heading-actions"><button name="action" value="apply">Apply changes</button><button class="button secondary" name="action" value="default">Make this my default dashboard</button><button class="button secondary" name="action" value="restore" formnovalidate>Restore my saved default</button></div></form></details>
+</div>
 </div>
 <script src="{{asset_url('dashboard.js')}}" defer></script>
 {% endblock %}
