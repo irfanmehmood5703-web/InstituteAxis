@@ -197,7 +197,7 @@
     </div>
   </div>
   {% if not compact_register %}{{print_settings}}{{management_actions}}{% endif %}
-<div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>{{'Student Name' if compact_register else 'Student / SID'}}</th><th>Family No.</th>{% for key,label in profile_columns %}<th class="challan-col-{{key}}">{{label}}</th>{% endfor %}<th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th>{% if mode != "challans" %}<th>Actions</th>{% endif %}</tr>
+<div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>{{'Student Name' if compact_register else 'Student / SID'}}</th><th>Family No.</th>{% for key,label in profile_columns %}<th class="challan-col-{{key}}">{{label}}</th>{% endfor %}<th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th class="challan-col-status">Status</th>{% if mode != "challans" %}<th>Actions</th>{% endif %}</tr>
 {% if compact_register %}{% include 'challan_column_filters.html' %}{% endif %}
 </thead><tbody>{% set fn=family_by_student if family_context else family_numbers(rows|map(attribute='student_id')|list) %}
 {% for group in (family_groups if family_context else ([{'bills': rows}] if rows else [])) %}
@@ -206,7 +206,7 @@
 {% for key,label in profile_columns %}
 <td class="challan-col-{{key}}">{{(s.id if key == 'sid' else s[key] if key in ('admission_no','father','class_name') else profile.get(key)) or '—'}}</td>
 {% endfor %}
-<td class="challan-date">{{b.month}}</td><td class="challan-date">{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td>{% if mode != 'challans' %}<td><div class="row-actions challan-row-actions">
+<td class="challan-date">{{b.month}}</td><td class="challan-date">{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td class="challan-col-status">{{b.state}}</td>{% if mode != 'challans' %}<td><div class="row-actions challan-row-actions">
 {% if mode != 'payments' %}{{pay_button(b,s)}}{% endif %}
 <button type="button" class="challan-hint challan-action challan-wallet" data-hint="Pay all dues" title="Pay all dues" aria-label="Pay all dues for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,mode='all')}}" data-payment-title="Pay all dues · {{s.name}}">▣</button>
 <button type="button" class="challan-hint challan-action challan-installment" data-hint="Create installment" title="Create installment" aria-label="Create installment for challan #{{b.id}}" data-payment-url="{{url_for('ops.installment',bill_id=b.id)}}" data-payment-title="Installment · {{s.name}}">▤</button>

@@ -606,6 +606,11 @@
     min-width: 115px;
   }
 
+  .pay-print-register .challan-col-status {
+    min-width: 128px;
+    white-space: nowrap;
+  }
+
   .pay-print-register .challan-row > :nth-child(-n+3) {
     background: var(--sf-row, #f3faf6);
   }
