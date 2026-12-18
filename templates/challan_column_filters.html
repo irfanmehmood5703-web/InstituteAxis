@@ -34,5 +34,5 @@
   <td>{{input('due_date', 'Filter by due date', type='date')}}</td>
   <td colspan="4"></td>
   <td>{{select('bill_status', 'Filter by challan status', [('', 'Any status'), ('Unpaid', 'Unpaid'), ('Partially Paid', 'Partially paid'), ('Fully Paid', 'Fully paid')])}}</td>
-  <td></td>
+  {% if mode != 'challans' %}<td></td>{% endif %}
 </tr>

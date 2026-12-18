@@ -209,7 +209,9 @@ class OperationTests(unittest.TestCase):
                 self.assertEqual(html.count(f'name="{key}"'), 1)
             self.assertIn('<option value="Imported Class" selected>', html)
             self.assertIn('<option value="Class One" ', html)
-            self.assertIn('>Add Fine</a>', html)
+            self.assertIn('data-add-manual-fine', html)
+            self.assertIn('data-manual-fine-url=', html)
+            self.assertNotIn('>Add Fine</a>', html)
 
     def test_challan_register_month_range_includes_both_boundaries(self):
         months = ('2026-12', '2027-01', '2027-02', '2027-03', '2027-04')

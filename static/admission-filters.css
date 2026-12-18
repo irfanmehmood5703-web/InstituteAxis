@@ -657,10 +657,10 @@
 
   .pay-print-register .challan-row-actions {
     display: inline-flex;
-    flex-direction: row;
+    flex-flow: row nowrap;
     align-items: center;
     gap: 4px;
-    min-width: 0;
+    width: max-content;
   }
 
   .pay-print-register .challan-row .challan-action {

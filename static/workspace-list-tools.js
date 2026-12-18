@@ -68,13 +68,21 @@ if (feeForm) {
   const review = feeForm.querySelector('[data-selected-review]');
   const count = feeForm.querySelector('[data-selected-count]');
   const balance = feeForm.querySelector('[data-selected-balance]');
+  const addFine = feeForm.querySelector('[data-add-manual-fine]');
+  const selectedChallans = () => checks.filter(input => input.checked && !input.disabled);
+  const fineTarget = selected => selected.length === 1 ? selected[0].dataset.manualFineUrl : null;
+  addFine?.addEventListener('click', () => {
+    const url = fineTarget(selectedChallans());
+    if (url) window.location.assign(url);
+  });
   const currency = new Intl.NumberFormat('en-PK', {maximumFractionDigits: 2});
   const update = () => {
-    const selected = checks.filter(input => input.checked && !input.disabled);
+    const selected = selectedChallans();
     const remaining = selected.reduce((sum, input) => sum + Number(input.dataset.challanBalance), 0);
     count.textContent = selected.length + (selected.length === 1 ? ' challan selected' : ' challans selected');
     balance.textContent = currency.format(remaining / 100);
     review.classList.toggle('has-selection', selected.length > 0);
+    if (addFine) addFine.disabled = !fineTarget(selected);
   };
   feeForm.addEventListener('change', () => queueMicrotask(update));
   window.addEventListener('pageshow', update);
