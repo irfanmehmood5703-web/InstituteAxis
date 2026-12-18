@@ -1,0 +1,33 @@
+.payment-approval-review {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.payment-approval-review input[name="reason"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.payment-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.payment-approval-actions > button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin: 0;
+}
+
+.payment-approval-actions > button[value="reject"] {
+  border: 1px solid #a84c45;
+  background: #fff6f5;
+  color: #842d27;
+}
+
+.payment-approval-actions > button[value="reject"]:hover {
+  background: #fce7e4;
+}
