@@ -550,6 +550,62 @@
 @media screen {
   .workspace-shell > main > .page-content:has(.pay-print-heading) { padding-block-start: 8px; }
 
+  .pay-print-register .admission-results {
+    --challan-select-width: 36px;
+    --challan-number-width: 60px;
+    isolation: isolate;
+  }
+
+  .pay-print-register .admission-results > table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .pay-print-register :is(thead tr, .challan-row) > :nth-child(-n+3) {
+    position: sticky;
+    z-index: 1;
+  }
+
+  .pay-print-register thead tr > :nth-child(-n+3) {
+    z-index: 2;
+    background: #185d47;
+    color: #fff;
+  }
+
+  .pay-print-register .challan-row > :nth-child(-n+3) {
+    background: var(--sf-row, #f3faf6);
+  }
+
+  .pay-print-register :is(thead tr, .challan-row) > :first-child {
+    left: 0;
+    width: var(--challan-select-width);
+    min-width: var(--challan-select-width);
+    max-width: var(--challan-select-width);
+    padding-inline: 4px;
+    text-align: center;
+  }
+
+  .pay-print-register .admission-results :is([data-select-all], [data-challan-balance]) {
+    width: 16px;
+    height: 16px;
+    min-width: 0;
+    margin: 0;
+    vertical-align: middle;
+  }
+
+  .pay-print-register :is(thead tr, .challan-row) > :nth-child(2) {
+    left: var(--challan-select-width);
+    width: var(--challan-number-width);
+    min-width: var(--challan-number-width);
+    max-width: var(--challan-number-width);
+    padding-inline: 5px;
+  }
+
+  .pay-print-register :is(thead tr, .challan-row) > :nth-child(3) {
+    left: calc(var(--challan-select-width) + var(--challan-number-width));
+    box-shadow: 4px 0 6px -4px #124933a6;
+  }
+
   .pay-print-register .challan-row > td,
   .pay-print-register .challan-family-total > *,
   .pay-print-register .fee-register-total > * {
@@ -615,11 +671,21 @@
   }
 
   .pay-print-register .challan-row .result-person {
-    min-width: 152px;
+    min-width: 126px;
+  }
+
+  .pay-print-register .admission-results {
+    --challan-select-width: 32px;
+    --challan-number-width: 56px;
   }
 
   .pay-print-student {
     gap: 5px;
+  }
+
+  .pay-print-student > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .pay-print-register .pay-print-student .challan-pay {
