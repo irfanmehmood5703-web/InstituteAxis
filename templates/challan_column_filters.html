@@ -26,7 +26,7 @@
     {% if key in select_columns %}
     {{select(key, 'Filter by ' ~ label, [('', select_columns[key])] + filter_choices.get(key, []))}}
     {% else %}
-    {{input(key, 'Filter by ' ~ label, label)}}
+    {{input(key, 'Filter by ' ~ label, 'Guardian' if key == 'father' else label)}}
     {% endif %}
   </td>
   {% endfor %}

@@ -611,6 +611,18 @@
     white-space: nowrap;
   }
 
+  .pay-print-register .challan-col-sid {
+    min-width: 68px;
+  }
+
+  .pay-print-register .challan-col-roll_no {
+    min-width: 94px;
+  }
+
+  .pay-print-register .challan-col-father {
+    min-width: 130px;
+  }
+
   .pay-print-register .challan-row > :nth-child(-n+3) {
     background: var(--sf-row, #f3faf6);
   }
