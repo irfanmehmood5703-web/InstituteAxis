@@ -22,6 +22,15 @@
   box-shadow: var(--dashboard-shadow);
 }
 
+.dashboard-welcome-eyebrow {
+  display: block;
+  margin-bottom: 5px;
+  color: #c7eddb;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .08em;
+}
+
 .dashboard-welcome h1 {
   margin: 0;
   color: inherit;
@@ -29,6 +38,13 @@
   line-height: 1.15;
   font-weight: 760;
   letter-spacing: -.035em;
+}
+
+.dashboard-welcome p {
+  margin: 7px 0 0;
+  color: #e2f8ec;
+  font-size: clamp(13px, 1.45vw, 16px);
+  line-height: 1.4;
 }
 
 .dashboard-welcome time {
@@ -491,6 +507,8 @@ a.dashboard-metric:hover {
   }
 
   .dashboard-welcome,
+  .dashboard-welcome-eyebrow,
+  .dashboard-welcome p,
   .dashboard-welcome time,
   .dashboard-welcome time span {
     background: #fff;
