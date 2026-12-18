@@ -116,6 +116,13 @@ class ChallanBrandingTests(unittest.TestCase):
         db.session.commit()
         default = self.print()
         self.assertEqual(default.data.count(b'alt="Student photo"'), 3)
+        for copy in re.findall(rb'<section class="sf-fee-copy">(.*?)</section>', default.data, re.S):
+            header = re.search(rb'<header class="sf-fee-school[^"]*">(.*?)</header>', copy, re.S)[1]
+            self.assertLess(header.index(b'<h2>Fictional School</h2>'), header.index(b'>Campus A</p>'))
+            self.assertLess(header.index(b'>Campus A</p>'), header.index(b'class="sf-fee-address"'))
+            media = re.search(rb'<table class="sf-fee-media".*?</table>', copy, re.S)[0]
+            self.assertLess(media.index(b'alt="Student photo"'), media.index(b'alt="Challan reference QR"'))
+            self.assertLess(copy.index(media), copy.index(b'>Student details</th>'))
         self.assertNotIn(b'alt="Student photo"', self.print(print_student_photo='hide').data)
         self.post(show_photo='')
         self.assertNotIn(b'alt="Student photo"', self.print().data)
