@@ -273,7 +273,8 @@ class StaffAccessTests(unittest.TestCase):
     def test_queue_rejects_missing_csrf_discount_account_and_missing_payment_day(self):
         self.two_step();self.login()
         self.assertEqual(self.payment(_csrf='').status_code,400)
-        self.assertEqual(self.payment(discount_1='5').status_code,403)
+        self.assertEqual(self.payment(discount_1='5', discount_account='Discounts').status_code,403)
+        self.assertEqual(self.payment(account='Cash at Bank', discount_account='Discounts').status_code,403)
         self.assertEqual(self.payment(paid_date='').status_code,422);self.assertEqual(self.balances(),(0,0,0))
     def test_staff_can_change_own_password_without_access_admin_and_old_password_fails(self):
         self.login();new='Changed-fictional-password-2026'
@@ -306,7 +307,7 @@ class StaffAccessTests(unittest.TestCase):
         self.assertEqual(self.c.post('/workspace/payroll',data={'_csrf':self.token(),'action':'send','month':'2026-10','ids':['1'],'credit':'Cash in Hand','debit':'Cash in Hand','paid_date':school_today().isoformat()}).status_code,403)
     def test_direct_payment_request_and_discount_approval_keep_real_receipt_amounts(self):
         self.two_step();self.login()
-        response=self.c.post('/workspace/direct-payment',data={'_csrf':self.token(),'number':'1','lookup':'sid','token':'directQueuePayment_1234567890','account':'Cash in Hand','paid_date':school_today().isoformat(),'amount_1':'10','action':'pay'});self.assertEqual(response.status_code,302,response.data);self.assertEqual(self.balances(),(0,0,1))
+        response=self.c.post('/workspace/direct-payment',data={'_csrf':self.token(),'number':'1','lookup':'sid','token':'directQueuePayment_1234567890','account':'Cash in Hand','discount_account':'Discounts','paid_date':school_today().isoformat(),'amount_1':'10','action':'pay'});self.assertEqual(response.status_code,302,response.data);self.assertEqual(self.balances(),(0,0,1))
         self.login('owner@example.invalid');self.assertEqual(self.c.post('/workspace/core/users/payment-requests',data={'_csrf':self.token(),'id':'1','action':'approve'}).status_code,302);self.assertEqual(self.balances(),(1000,1,1))
         def discount_access():
             r=db.session.get(self.Staff,1);r.data={**r.data,'accounts':['Cash in Hand','Discounts']}

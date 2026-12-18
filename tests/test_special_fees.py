@@ -219,7 +219,7 @@ class SpecialFeeStaffTests(unittest.TestCase):
         token=re.search(rb'name="token" value="([^"]+)"',pay.data)[1].decode()
         payment=dict(_csrf=self.token(),bill_id=bid,student_id='1',mode='current',special_fee=paths[1],
                      token=token,account='Cash in Hand',paid_date=school_today().isoformat(),action='save',
-                     **{f'line_amount_{bid}_0':'1000'})
+                     discount_account='Discounts', **{f'line_amount_{bid}_0':'1000', f'line_discount_{bid}_0':'0'})
         self.assertEqual(self.c.post('/workspace/pay',data=payment).status_code,302)
         def snapshot():
             row=self.ops['workflow'].query.filter_by(kind='staff-payment-approval').one()

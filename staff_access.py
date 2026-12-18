@@ -548,7 +548,11 @@ def configure_staff_access(app,db,Student,Employee):
         if (code.split('.')[0] in ('core','access','finance') or (request.blueprint=='certificate_manager' and request.method=='POST') or request.endpoint=='whatsapp_settings.command' or (request.endpoint=='ops.payroll_policy' and request.method=='POST')) and allowed!=set(campuses()):abort(403,'Institute-wide settings require this permission for every configured campus.')
         if request.values.get('campus') and request.values['campus'] not in allowed:abort(403,'This campus is not granted for this action.')
         if code.endswith(('.pay','.reverse')):
-            for key in ('account','discount_account','credit','debit'):
+            is_challan_payment = request.endpoint in ('ops.pay', 'ops.batch_payment')
+            # The challan form submits a default discount account even for cash-only payments.
+            # payment_policy checks that account when the request applies a discount.
+            account_fields = ('account', 'credit', 'debit') if is_challan_payment else ('account', 'discount_account', 'credit', 'debit')
+            for key in account_fields:
                 value=request.form.get(key)
                 if value and value not in p.data.get('accounts',[]):abort(403,'This cash account is not granted.')
             raw=request.form.get('day' if request.blueprint=='req_posting' else 'paid_date','')
@@ -558,8 +562,9 @@ def configure_staff_access(app,db,Student,Employee):
                 except ValueError:abort(422,'Choose a valid payment date.')
                 today=datetime.now(ZoneInfo('Asia/Karachi')).date();mode=p.data.get('payment_mode','none')
                 if paid>today or (mode=='day' and paid!=today) or (mode=='month' and paid.strftime('%Y-%m')!=today.strftime('%Y-%m')) or (mode=='custom' and (today-paid).days>p.data.get('payment_days',0)):abort(403,'This payment date is outside the staff account limit.')
-            if request.endpoint in ('ops.pay','ops.batch_payment'):payment_policy(p,request.form,allowed)
-            if p.data.get('two_step') and request.endpoint in ('ops.pay','ops.batch_payment'):return queue_payment(p)
+            if is_challan_payment:
+                payment_policy(p,request.form,allowed)
+                if p.data.get('two_step'):return queue_payment(p)
     @event.listens_for(InstituteSession,'do_orm_execute')
     def restrict_rows(execute):
         if not execute.is_orm_statement:return
