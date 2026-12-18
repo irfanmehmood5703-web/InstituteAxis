@@ -377,10 +377,14 @@
 
 .pay-print-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto auto;
   align-items: end;
   gap: 8px 12px;
   margin-bottom: 10px;
+}
+
+.pay-print-filters > .admission-filter-field {
+  min-width: 0;
 }
 
 .pay-print-table-tools {
@@ -640,6 +644,12 @@
 
   .pay-print-register .challan-row .challan-pay {
     font-size: 12px;
+  }
+}
+
+@media (max-width: 1050px) {
+  .pay-print-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

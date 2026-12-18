@@ -1,5 +1,5 @@
 <div class="admission-filter-field">
-  <label for="family-select-{{family_field}}">Search family</label>
+  <label for="family-select-{{family_field}}">{{family_label|default('Search family')}}</label>
   <select id="family-select-{{family_field}}" name="{{family_field}}" data-family-search onchange="this.form.requestSubmit()">
     <option value="">{{'All families' if family_field == 'family_no' else 'Clear family'}}</option>
     {% for number, guardian in family_options %}

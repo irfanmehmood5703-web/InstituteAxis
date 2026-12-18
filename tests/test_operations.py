@@ -100,6 +100,37 @@ class OperationTests(unittest.TestCase):
             self.assertIn(b'Test Pupil',response.data,path)
             self.assertNotIn(b'Another Pupil',response.data,path)
 
+    def test_challan_registers_show_the_four_primary_filters_and_combine_them(self):
+        target = self.bill(month='2026-09')
+        self.bill(month='2026-10')
+        db.session.add(self.rm['student'](student_id=self.s.id, data={'family_no': 'F-QUICK'}))
+        for name, family, class_name in (
+            ('Pupil Other Family', 'F-OTHER', self.s.class_name),
+            ('Pupil Other Class', 'F-QUICK', 'Other Class'),
+            ('Another Student', 'F-QUICK', self.s.class_name),
+        ):
+            pupil = Student(admission_no=name, name=name, class_name=class_name, status='Active')
+            db.session.add(pupil)
+            db.session.flush()
+            db.session.add(self.rm['student'](student_id=pupil.id, data={'family_no': family}))
+            db.session.add(self.m['bill'](student_id=pupil.id, month='2026-09', due=date(2026, 9, 10),
+                                          lines=[dict(particular='Tuition Fee', amount=100000)]))
+        db.session.commit()
+
+        for mode in ('challans', 'payments'):
+            page = self.client.get(f'/workspace/fees/{mode}', query_string={
+                'q': 'Pupil', 'family_no': 'F-QUICK', 'class_name': self.s.class_name, 'bill_month': '2026-09',
+            })
+            self.assertEqual(page.status_code, 200)
+            html = page.get_data(as_text=True)
+            form = re.search(r'<form class="pay-print-filters".*?</form>', html, re.S)[0]
+            primary = form.split('<details', 1)[0]
+            for field in ('q', 'family_no', 'class_name', 'bill_month'):
+                self.assertIn(f'name="{field}"', primary)
+                self.assertEqual(form.count(f'name="{field}"'), 1)
+            self.assertNotIn('More filters (active)', form)
+            self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
+
     def test_leaving_and_reenrolling_remove_and_restore_only_current_dues(self):
         from datetime import timedelta
         from school_clock import school_today
