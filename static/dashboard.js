@@ -1,6 +1,12 @@
 document.addEventListener('DOMContentLoaded',()=>{
  const panel=document.getElementById('dashboard-customise');
  document.querySelectorAll('[data-open-dashboard]').forEach(link=>link.addEventListener('click',()=>{panel.open=true}));
+ panel?.addEventListener('change',({target})=>{
+  const row=target.closest('[data-dashboard-item]');
+  if (!row) return;
+  if (target.name==='pinned' && target.checked) row.querySelector('[name="widgets"]').checked=true;
+  if (target.name==='widgets' && !target.checked) row.querySelector('[name="pinned"]').checked=false;
+ });
  panel?.addEventListener('click',event=>{
   const button=event.target.closest('[data-move-widget]');if(!button)return;
   const row=button.closest('[data-dashboard-item]');

@@ -63,6 +63,23 @@ class DashboardTests(unittest.TestCase):
         self.owner(42,other)
         self.assertEqual(other.get('/workspace/dashboard').data.count(b'data-dashboard-widget='),len(KEYS))
 
+    def test_pinned_widgets_are_saved_above_overview_in_widget_order(self):
+        self.owner()
+        self.assertEqual(self.post(action='default', widgets=['active', 'queries', 'unpaid'],
+                                   order=['unpaid', 'queries', 'active'],
+                                   pinned=['active', 'unpaid']).status_code, 302)
+        other = app.test_client()
+        self.owner(client=other)
+        page = other.get('/workspace/dashboard').data
+        unpaid = b'data-dashboard-widget="unpaid"'
+        active = b'data-dashboard-widget="active"'
+        overview = b'id="dashboard-overview-title"'
+        self.assertLess(page.index(unpaid), page.index(active))
+        self.assertLess(page.index(active), page.index(overview))
+        self.assertLess(page.index(overview), page.index(b'data-dashboard-widget="queries"'))
+        self.assertEqual(page.count(unpaid), 1)
+        self.assertEqual(page.count(active), 1)
+
     def test_demo_default_is_session_only_not_shared(self):
         with self.c.session_transaction() as sess:sess['demo']=True
         self.post(action='default',widgets=['active'])

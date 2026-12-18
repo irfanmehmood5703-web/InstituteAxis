@@ -213,17 +213,28 @@ a.dashboard-metric:hover {
   margin: 0 0 12px;
 }
 
-.dashboard-view-heading h2 {
-  margin: 0;
+.dashboard-widgets-title {
+  margin: 0 0 12px;
   font-size: clamp(20px, 2.4vw, 27px);
   line-height: 1.2;
   letter-spacing: -.025em;
 }
 
-.dashboard-view-heading p {
-  margin: 4px 0 0;
-  color: var(--dashboard-muted);
-  font-size: 12px;
+.dashboard-top-widgets {
+  margin-bottom: 20px;
+}
+
+.school-dashboard .dashboard-picker-row {
+  flex-wrap: wrap;
+}
+
+.school-dashboard .dashboard-picker-actions {
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-picker-actions label {
+  white-space: nowrap;
 }
 
 .school-dashboard .dashboard-toolbar {

@@ -62,13 +62,17 @@ def configure_dashboard(app, db):
     def validate():
         selected = request.form.getlist('widgets')
         order = request.form.getlist('order')
+        pinned = request.form.getlist('pinned')
         if len(selected)!=len(set(selected)) or any(k not in KEYS for k in selected):
             raise ValueError('Choose valid dashboard widgets.')
         if len(order)!=len(set(order)) or any(k not in KEYS for k in order) or any(k not in order for k in selected):
             raise ValueError('Widget order is invalid. Reload the dashboard.')
+        if len(pinned) != len(set(pinned)) or any(key not in order for key in pinned):
+            raise ValueError('Choose valid widgets to show at the top.')
         if request.form.get('mode') not in ('simple','widgets') or request.form.get('columns') not in ('1','2','3'):
             raise ValueError('Choose a valid dashboard mode and column count.')
-        return dict(widgets=[k for k in order if k in selected],mode=request.form['mode'],columns=int(request.form['columns']),
+        return dict(widgets=[k for k in order if k in selected or k in pinned], pinned=pinned,
+                    mode=request.form['mode'],columns=int(request.form['columns']),
                     compact=request.form.get('compact')=='on',quick=request.form.get('quick')=='on')
 
     @bp.before_request
@@ -95,6 +99,9 @@ def configure_dashboard(app, db):
         if visible is not None:
             quick = {key for key in quick if access['legacy'].get(key) in visible}
         selected = [catalog[k] for k in layout['widgets'] if k in catalog]
+        pinned_keys = set(layout.get('pinned', []))
+        top_widgets = [item for item in selected if item['key'] in pinned_keys]
+        lower_widgets = [item for item in selected if item['key'] not in pinned_keys]
         ordered = selected+[catalog[k] for k in KEYS if k in catalog and k not in layout['widgets']]
         scope = (getattr(g,'school_identity',None) or {}).get('scope','demo')
         scope += ':'+str(session.get('owner_id','demo'))
@@ -164,7 +171,8 @@ def configure_dashboard(app, db):
         return render_template('dashboard.html',title='Dashboard',stats=stats,dashboard_date=today,
                                month_remaining=month_remaining,session_dues=session_dues,
                                uncovered_periods=app.extensions['class_cover_helpers']['uncovered'](today, has_absence=stats['cover_absence']),
-                               layout=layout,layout_version=version,widgets=selected,catalog=ordered,scope=scope,
+                               layout=layout,layout_version=version,top_widgets=top_widgets,
+                               widgets=lower_widgets,catalog=ordered,scope=scope,
                                personal=owner_key() is not None,legacy_quick=quick,groups=list(dict.fromkeys(w[1] for w in WIDGETS)))
 
     @bp.route('/pending')
