@@ -148,9 +148,9 @@
       </label>
       <label class="check"><input type="checkbox" name="print_options_present" value="1">Override saved visibility for this print</label>
       <div class="check-grid">
-        {% for key,label in [('hide_zero','Hide zero-amount particulars'),('hide_status','Hide challan status')] %}
-        <label class="check"><input type="checkbox" name="{{key}}" checked>{{label}}</label>
-        {% endfor %}
+        <input type="hidden" name="zero_visibility" value="show">
+        <label class="check"><input type="checkbox" name="show_zero" value="1">Show zero-amount fee heads</label>
+        <label class="check"><input type="checkbox" name="hide_status" checked>Hide challan status</label>
       </div>
       <small><a href="{{url_for('challan_branding.index')}}">Challan branding and copy settings</a></small>
     </div>

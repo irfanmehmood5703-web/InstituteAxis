@@ -61,6 +61,8 @@ def configure_challan_branding(app,db,Student):
         data['layout']=request.form.get('layout','')
         if data['layout'] not in ('landscape','portrait'):raise ValueError('Choose A4 landscape or portrait.')
         data.update({key:request.form.get(key)=='1' for key in FLAGS})
+        if request.form.get('zero_visibility') == 'show':
+            data['hide_zero'] = request.form.get('show_zero') != '1'
         data['consumer_mode']=request.form.get('consumer_mode','bill')
         if data['consumer_mode'] not in ('bill','family'):raise ValueError('Choose one consumer reference per challan or family.')
         data['consumer_prefix']=request.form.get('consumer_prefix','SF').strip().upper()
@@ -168,6 +170,8 @@ def configure_challan_branding(app,db,Student):
                 if action in ('horizontal','vertical'):config['layout']='portrait' if action=='horizontal' else 'landscape'
                 if form.get('print_options_present')=='1':
                     for flag in ('hide_zero','hide_status','show_payment_qr'):config[flag]=bool(form.get(flag))
+                    if form.get('zero_visibility') == 'show':
+                        config['hide_zero'] = form.get('show_zero') != '1'
                 groups[key]=dict(config=config,school=brand['school'](campus),campus=campus,entries=[],family=d.get('family_no','') if action=='family' else '',total=0)
             photo = ''
             if photos.get(('student', s.id)):

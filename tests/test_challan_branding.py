@@ -92,6 +92,29 @@ class ChallanBrandingTests(unittest.TestCase):
         self.post(layout='portrait')
         self.assertIn(b'sf-fee-portrait',self.print().data);self.assertIn(b'sf-fee-landscape',self.print(action='vertical').data);self.assertIn(b'sf-fee-portrait',self.print(action='horizontal').data)
         self.assertEqual(self.row().data['layout'],'portrait')
+    def test_unchecked_show_zero_hides_fee_heads_and_zero_receipt_rows(self):
+        self.bill.paid = self.bill.discount = 0
+        db.session.commit()
+        self.assertEqual(self.post(zero_visibility='show').status_code, 302)
+        self.assertTrue(self.row().data['hide_zero'])
+        override = {'print_options_present':'1', 'zero_visibility':'show'}
+        for action in ('branded', 'horizontal', 'vertical', 'family'):
+            with self.subTest(action=action):
+                page = self.print(action=action, **override).data
+                self.assertNotIn(b'Zero Head', page)
+                self.assertNotIn(b'<th>Receipt discount</th>', page)
+                self.assertNotIn(b'<th>Paid</th>', page)
+                self.assertIn(b'<th>Remaining</th><td>3,500</td>', page)
+
+        self.assertEqual(self.post(zero_visibility='show', show_zero='1').status_code, 302)
+        self.assertIn(b'Zero Head', self.print().data)
+        self.assertNotIn(b'Zero Head', self.print(**override).data)
+        self.assertNotIn(b'<th>Paid</th>', self.print(show_zero='1', **override).data)
+        self.bill.paid, self.bill.discount = 10000, 5000
+        db.session.commit()
+        paid = self.print(**override).data
+        self.assertIn(b'<th>Paid</th><td>100</td>', paid)
+        self.assertIn(b'<th>Receipt discount</th><td>50</td>', paid)
     def test_family_groups_never_merge_campuses_or_blank_families(self):
         s2=self.student('B','Campus A','F-1');s3=self.student('C','Campus B','F-1');s4=self.student('D','Campus A','');s5=self.student('E','Campus A','')
         bills=[self.bill]+[self.invoice(s) for s in (s2,s3,s4,s5)];db.session.commit()
