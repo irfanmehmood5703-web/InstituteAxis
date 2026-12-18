@@ -131,6 +131,9 @@ class OperationTests(unittest.TestCase):
                 self.assertIn(f'name="{field}"', header_row)
             self.assertNotIn('More filters (active)', form)
             self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
+            self.assertEqual('class="pay-print-desktop-tools"' in html, mode == 'payments')
+            self.assertEqual('class="pay-print-tools"' in html, mode == 'payments')
+            self.assertEqual('<summary>Manage challans</summary>' in html, mode == 'challans')
 
     def test_challan_column_filters_apply_without_selecting_challans_for_payment(self):
         target = self.bill(month='2026-09')
