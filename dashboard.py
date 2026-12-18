@@ -1,7 +1,7 @@
 """Personal dashboard layouts; saved preferences belong to one institute owner."""
 from collections import Counter
 from datetime import date
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from school_clock import school_today
@@ -56,8 +56,20 @@ def configure_dashboard(app, db):
         return session.get('dashboard_default',default_layout()),0
 
     def current():
-        layout,version = saved()
-        return session.get('dashboard_layout',layout),version
+        layout, version = saved()
+        return (layout if owner_key() else session.get('dashboard_layout', layout)), version
+
+    def save_owner_layout(key, layout, expected):
+        record = db.session.get(DashboardPreference, key)
+        if expected != (record.version if record else 0):
+            raise ValueError('Dashboard settings changed on another device. Reload before editing again.')
+        if record:
+            record.layout = layout
+        else:
+            record = DashboardPreference(owner_key=key, layout=layout)
+            db.session.add(record)
+        db.session.commit()
+        return record.version
 
     def validate():
         selected = request.form.getlist('widgets')
@@ -186,39 +198,42 @@ def configure_dashboard(app, db):
 
     @bp.route('/layout',methods=['POST'])
     def update():
+        action = request.form.get('action')
+        key = owner_key()
+        autosave = action == 'autosave'
         try:
-            action = request.form.get('action')
             if action in ('simple','widgets'):
-                layout,_ = current()
-                session['dashboard_layout'] = dict(layout,mode=action)
+                layout, version = current()
+                layout = dict(layout, mode=action)
+                if key:
+                    save_owner_layout(key, layout, version)
+                else:
+                    session['dashboard_layout'] = layout
             elif action=='restore':
-                session.pop('dashboard_layout',None)
-            elif action in ('apply','default'):
+                session.pop('dashboard_layout', None)
+            elif action in ('apply','default','autosave'):
                 layout = validate()
-                if action=='default':
-                    key = owner_key()
-                    if key:
-                        record = db.session.get(DashboardPreference,key)
-                        expected = int(request.form.get('version','-1'))
-                        if expected != (record.version if record else 0):
-                            raise ValueError('Your saved default changed in another tab. Reload before saving.')
-                        if record:
-                            record.layout = layout
-                        else:
-                            db.session.add(DashboardPreference(owner_key=key,layout=layout))
-                        db.session.commit()
-                    else:
-                        # Demo visitors cannot change each other's dashboard or
-                        # add arbitrary anonymous rows to the shared database.
-                        session['dashboard_default'] = layout
-                session['dashboard_layout'] = layout
+                if key:
+                    version = save_owner_layout(key, layout, int(request.form.get('version', '-1')))
+                    if autosave:
+                        return jsonify(version=version)
+                elif action=='default':
+                    session['dashboard_default'] = layout
+                    session.pop('dashboard_layout', None)
+                elif not autosave:
+                    session['dashboard_layout'] = layout
+                else:
+                    raise ValueError('Sign in as an owner to sync your dashboard settings.')
             else:
                 raise ValueError('Choose a dashboard action.')
         except (ValueError,IntegrityError,StaleDataError) as error:
             db.session.rollback()
+            message = str(error) if isinstance(error,ValueError) else 'Dashboard settings changed on another device. Reload before editing again.'
+            if autosave:
+                return jsonify(error=message),422
             return render_template('operation_error.html',title='Check dashboard settings',
-                                   error=str(error) if isinstance(error,ValueError) else 'Your default changed. Reload and try again.'),422
-        flash('Default dashboard saved.' if action=='default' else 'Dashboard view updated.','success')
+                                   error=message),422
+        flash('Dashboard settings saved.' if key or action=='default' else 'Dashboard view updated.','success')
         return redirect(url_for('ops.dashboard'))
 
     app.extensions['dashboard_render'] = render_dashboard

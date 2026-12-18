@@ -87,6 +87,41 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(app.test_client().get('/workspace/dashboard').data.count(b'data-dashboard-widget='),len(KEYS))
         self.assertEqual(self.model.query.count(),0)
 
+    def test_owner_autosave_syncs_settings_in_both_directions(self):
+        self.owner()
+        mobile = app.test_client()
+        self.owner(client=mobile)
+        mobile.get('/workspace/dashboard')
+        with mobile.session_transaction() as sess:
+            mobile_csrf = sess['record_csrf']
+        response = self.post(action='autosave', widgets=['collected', 'due'],
+                             order=['due', 'collected'], pinned=['due'], quick='')
+        self.assertEqual(response.status_code, 200)
+        version = response.get_json()['version']
+        page = mobile.get('/workspace/dashboard').data
+        self.assertNotIn(b'id="dashboard-overview-title"', page)
+        self.assertLess(page.index(b'data-dashboard-widget="due"'),
+                        page.index(b'data-dashboard-widget="collected"'))
+        self.assertNotIn(b'Make this my default dashboard', page)
+
+        response = mobile.post('/workspace/dashboard/layout', data=self.payload(
+            _csrf=mobile_csrf, action='autosave', version=version, widgets=['active'],
+            pinned=['active'], quick='on', columns='2'))
+        self.assertEqual(response.status_code, 200)
+        page = self.c.get('/workspace/dashboard').data
+        self.assertNotIn(b'data-dashboard-widget="collected"', page)
+        self.assertLess(page.index(b'data-dashboard-widget="active"'),
+                        page.index(b'id="dashboard-overview-title"'))
+        self.assertIn(b'personal-dashboard columns-2', page)
+        self.assertEqual(self.post(action='autosave', version=version).status_code, 422)
+
+    def test_owner_dashboard_mode_is_shared_across_sessions(self):
+        self.owner()
+        self.assertEqual(self.post(action='simple').status_code, 302)
+        other = app.test_client()
+        self.owner(client=other)
+        self.assertIn(b'Your daily workspace', other.get('/workspace/dashboard').data)
+
     def test_stale_default_save_fails_without_overwriting(self):
         self.owner();self.post(action='default',widgets=['active'])
         self.assertEqual(self.post(action='default',widgets=['due'],version='1').status_code,302)
