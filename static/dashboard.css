@@ -1,97 +1,52 @@
 .school-dashboard {
-  --dashboard-ink: #162b27;
-  --dashboard-muted: #526862;
-  --dashboard-border: #dce7e1;
-  --dashboard-shadow: 0 6px 22px #172e2710;
+  --dashboard-ink: #132e28;
+  --dashboard-muted: #49635b;
+  --dashboard-border: #dae6e0;
+  --dashboard-shadow: 0 2px 4px #172e2708, 0 8px 24px #172e270c;
+  container-type: inline-size;
   color: var(--dashboard-ink);
 }
 
 .dashboard-welcome {
-  position: relative;
-  isolation: isolate;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  overflow: hidden;
-  padding: clamp(24px, 4vw, 47px);
-  min-height: 174px;
-  margin-bottom: 20px;
-  border-radius: 23px;
-  background: radial-gradient(ellipse at 85% 115%, #12836d 0, transparent 58%),
-    linear-gradient(112deg, #102f29, #195949 75%, #167365);
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 18px;
+  padding: clamp(16px, 2.4vw, 28px);
+  border: 1px solid #28554a;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #102f29, #1d5346);
   color: #fff;
-  box-shadow: 0 11px 27px #123f342b;
-}
-
-.dashboard-welcome::before,
-.dashboard-welcome::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-}
-
-.dashboard-welcome::before {
-  inset: -75% -60px auto auto;
-  width: clamp(340px, 48%, 640px);
-  aspect-ratio: 1;
-  border: 1px solid #91eac653;
-  border-radius: 50%;
-  background: repeating-radial-gradient(circle at center, transparent 0 29px, #b3f4d22e 30px 31px);
-  opacity: .7;
-  mask-image: linear-gradient(115deg, transparent, #000 46%);
-}
-
-.dashboard-welcome::after {
-  inset: 0 0 0 auto;
-  width: 42%;
-  background: linear-gradient(122deg, transparent 49.5%, #99e3bc39 50%, transparent 50.5%),
-    linear-gradient(122deg, transparent 59.5%, #99e3bc29 60%, transparent 60.5%);
-}
-
-.dashboard-welcome-eyebrow {
-  display: block;
-  margin-bottom: 7px;
-  color: #c5eddb;
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: .09em;
+  box-shadow: var(--dashboard-shadow);
 }
 
 .dashboard-welcome h1 {
   margin: 0;
   color: inherit;
-  font-size: clamp(30px, 4.25vw, 58px);
-  line-height: 1.08;
-  font-weight: 780;
-  letter-spacing: -.045em;
-}
-
-.dashboard-welcome p {
-  margin: 10px 0 0;
-  color: #e2f8ec;
-  font-size: clamp(13px, 1.55vw, 18px);
-  font-weight: 650;
-  overflow-wrap: anywhere;
+  font-size: clamp(23px, 3vw, 36px);
+  line-height: 1.15;
+  font-weight: 760;
+  letter-spacing: -.035em;
 }
 
 .dashboard-welcome time {
-  flex: 0 0 auto;
-  min-width: 144px;
-  padding: 11px 15px;
-  border: 1px solid #c2f4da4a;
-  border-radius: 13px;
-  background: #103a3294;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  padding: 7px 11px;
+  border: 1px solid #b8e4d34d;
+  border-radius: 8px;
+  background: #082c235c;
   color: #fff;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .dashboard-welcome time span {
-  display: block;
-  color: #c5eddb;
-  font-size: 11px;
+  color: #c7eddb;
   font-weight: 600;
 }
 
@@ -136,48 +91,53 @@
 
 .dashboard-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .dashboard-metric {
-  position: relative;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  overflow: hidden;
+  gap: 5px;
   min-width: 0;
-  min-height: 157px;
-  padding: 15px 16px 12px;
+  padding: 13px 14px 10px;
   border: 1px solid var(--tone-line);
-  border-radius: 15px;
-  background: linear-gradient(155deg, var(--tone-light), #fff 62%);
+  border-radius: 13px;
+  background: linear-gradient(155deg, var(--tone-light), #fff 85%);
   color: var(--dashboard-ink);
   box-shadow: var(--dashboard-shadow);
-  transition: transform .16s ease, box-shadow .16s ease;
+  transition: box-shadow .16s ease, border-color .16s ease;
 }
 
 a.dashboard-metric:hover {
-  transform: translateY(-3px);
+  border-color: var(--tone);
   text-decoration: none;
-  box-shadow: 0 9px 22px #172e2720;
+  box-shadow: 0 6px 18px #172e271c;
 }
 
 .dashboard-metric-label {
-  padding-left: 9px;
-  border-left: 3px solid var(--tone);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
   color: var(--tone-dark);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: .055em;
+  letter-spacing: .035em;
+}
+
+.dashboard-metric-label::before {
+  content: "";
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
 }
 
 .dashboard-metric strong {
-  font-size: clamp(25px, 3.3vw, 38px);
-  line-height: 1.16;
-  font-weight: 770;
-  letter-spacing: -.04em;
+  font-size: clamp(23px, 3cqi, 35px);
+  line-height: 1.12;
+  font-weight: 780;
+  letter-spacing: -.035em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -194,7 +154,7 @@ a.dashboard-metric:hover {
   justify-content: space-between;
   flex-wrap: wrap;
   column-gap: 8px;
-  margin-top: 6px;
+  margin-top: 3px;
   padding: 5px 7px;
   border-radius: 7px;
   background: var(--tone-light);
@@ -213,7 +173,7 @@ a.dashboard-metric:hover {
   justify-content: space-between;
   gap: 6px;
   margin-top: auto;
-  padding-top: 7px;
+  padding-top: 6px;
   color: var(--tone-dark);
   font-size: 11px;
   font-weight: 750;
@@ -331,7 +291,6 @@ a.dashboard-metric:hover {
 }
 
 
-
 .school-dashboard .widget {
   display: flex;
   flex-direction: column;
@@ -342,9 +301,8 @@ a.dashboard-metric:hover {
 
 .school-dashboard .widget-head {
   gap: 9px;
-  padding: 15px 16px;
-  border-color: var(--tone-line);
-  background: linear-gradient(120deg, var(--tone-light), #fff);
+  border-color: var(--dashboard-border);
+  background: #fff;
 }
 
 .school-dashboard .widget-head h3 {
@@ -359,6 +317,9 @@ a.dashboard-metric:hover {
 .school-dashboard .widget-head small {
   display: inline-block;
   margin: 0 0 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--tone-light);
   color: var(--tone-dark);
   font-size: 10px;
   font-weight: 750;
@@ -393,7 +354,7 @@ a.dashboard-metric:hover {
   margin-top: auto;
   padding: 10px 16px;
   border-color: var(--dashboard-border);
-  background: #fafcfa;
+  background: #f7faf8;
 }
 
 .school-dashboard .widget-foot a {
@@ -437,9 +398,9 @@ a.dashboard-metric:hover {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  height: 112px;
+  height: 136px;
   border-bottom: 1px solid var(--tone-line);
-  background: repeating-linear-gradient(to top, transparent 0 24%, var(--tone-light) 24% 25%);
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), var(--dashboard-border) calc(25% - 1px), var(--dashboard-border) 25%);
 }
 
 .dashboard-bar-track b {
@@ -471,34 +432,13 @@ a.dashboard-metric:hover {
   outline-offset: 2px;
 }
 
-@media (max-width: 900px) {
+@container (max-width: 730px) {
   .dashboard-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 520px) {
-  .dashboard-welcome {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
-    min-height: 0;
-    padding: 21px;
-    border-radius: 17px;
-    margin-bottom: 13px;
-  }
-
-  .dashboard-welcome time {
-    min-width: 0;
-    padding: 5px 9px;
-    font-size: 11px;
-  }
-
-  .dashboard-welcome time span {
-    display: inline;
-    margin-right: 4px;
-  }
-
+@container (max-width: 510px) {
   .dashboard-summary {
     gap: 8px;
   }
@@ -508,16 +448,17 @@ a.dashboard-metric:hover {
   }
 
   .dashboard-metric {
-    min-height: 127px;
-    padding: 11px;
+    padding: 10px;
   }
 
   .dashboard-metric-label {
-    font-size: 9px;
-  }
-
-  .dashboard-metric-detail {
     font-size: 10px;
+  }
+}
+
+@container (max-width: 310px) {
+  .dashboard-summary {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -539,16 +480,12 @@ a.dashboard-metric:hover {
   }
 
   .dashboard-welcome,
-  .dashboard-welcome p,
-  .dashboard-welcome-eyebrow,
   .dashboard-welcome time,
   .dashboard-welcome time span {
     background: #fff;
     color: #162b27;
   }
 
-  .dashboard-welcome::before,
-  .dashboard-welcome::after,
   .dashboard-metric-action,
   .dashboard-period-note a,
   .school-dashboard .dashboard-toolbar,
