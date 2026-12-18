@@ -154,6 +154,33 @@ class OperationTests(unittest.TestCase):
             unmatched = self.client.get(f'/workspace/fees/{mode}', query_string={'due_date': '2026-09-11'})
             self.assertNotIn(b'data-challan-balance=', unmatched.data)
 
+    def test_register_student_search_matches_exact_sid_and_preserves_other_filters(self):
+        other = Student(admission_no='SID-OTHER', name='Other Pupil', status='Active')
+        db.session.add(other)
+        db.session.flush()
+        other_bill = self.m['bill'](student_id=other.id, month='2026-09', due=date(2026, 9, 10),
+                                    lines=[dict(particular='Tuition Fee', amount=100000)])
+        db.session.add(other_bill)
+        target = self.bill(month='2026-09')
+        self.bill(month='2026-10')
+        self.assertNotEqual(target.id, self.s.id)
+        for mode in ('challans', 'payments'):
+            path = f'/workspace/fees/{mode}'
+            for value, expected in (
+                (str(self.s.id), [target.id]),
+                (f'SID {self.s.id}', [target.id]),
+                ('Test Pup', [target.id]),
+                ('999999', []),
+                ('', [target.id, other_bill.id]),
+            ):
+                with self.subTest(mode=mode, value=value):
+                    page = self.client.get(path, query_string={'student_name': value, 'bill_month': '2026-09'})
+                    self.assertEqual(page.status_code, 200)
+                    shown = re.findall(rb'name="ids" value="(\d+)" data-challan-balance', page.data)
+                    self.assertCountEqual([int(item) for item in shown], expected)
+                    if not expected:
+                        self.assertIn(b'No challans match the selected filters.', page.data)
+
     def test_challan_register_month_range_includes_both_boundaries(self):
         months = ('2026-12', '2027-01', '2027-02', '2027-03', '2027-04')
         bills = {month: str(self.bill(month=month).id) for month in months}

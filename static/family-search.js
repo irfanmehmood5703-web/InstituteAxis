@@ -95,7 +95,14 @@ document.querySelectorAll('select[data-family-search]').forEach(select => {
   input.addEventListener('focus', () => { input.select(); show(); });
   input.addEventListener('click', () => { if (list.hidden) show(); });
   input.addEventListener('input', show);
-  input.addEventListener('blur', close);
+  input.addEventListener('blur', () => {
+    const clear = choices.find(({option}) => option.value === '');
+    if (clear && select.form?.method === 'get' && !select.required && select.value && !input.value.trim()) {
+      pick(clear);
+    } else {
+      close();
+    }
+  });
   select.addEventListener('change', close);
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') {

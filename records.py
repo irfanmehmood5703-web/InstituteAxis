@@ -694,7 +694,8 @@ def configure_records(app, db, Student, Employee):
             return save_record(kind, obj)
         return render_form(kind, obj)
 
-    def filtered_query(kind, *, status_default="Active", status_key="status", include_search=True):
+    def filtered_query(kind, *, status_default="Active", status_key="status", include_search=True,
+                       student_name_or_sid=False):
         model = Student if kind == "student" else Employee
         detail_model = StudentDetails if kind=='student' else EmployeeDetails
         detail_key = detail_model.student_id if kind=='student' else detail_model.employee_id
@@ -730,6 +731,11 @@ def configure_records(app, db, Student, Employee):
             for key, column in filters.items():
                 value = request.args.get(key, '').strip()[:160]
                 if value:
+                    if key == 'student_name' and student_name_or_sid:
+                        match = re.fullmatch(r'(?:sid\s*#?\s*)?([0-9]{1,9})', value, re.IGNORECASE)
+                        if match:
+                            query = query.filter(model.id == int(match[1]))
+                            continue
                     pattern = "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
                     query = query.filter(column.ilike(pattern, escape="\\"))
             family_no = request.args.get('family_no', '').strip()[:160]

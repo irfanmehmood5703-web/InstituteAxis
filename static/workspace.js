@@ -160,6 +160,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ['campus', 'class_name', 'status', 'bill_status', 'state']
   ];
   const filterButtons = /^(apply|filter|search|load|fetch|show|run report|view report|refresh|find)/i;
+  const applied = new URL(location.href);
   const fieldWrapper = '.field, .admission-filter-field, label';
   const fieldsIn = (container, form) => [...container.children].flatMap(wrapper => {
     if (!wrapper.matches(fieldWrapper)) return [];
@@ -171,11 +172,29 @@ document.addEventListener('DOMContentLoaded', () => {
       ? [{wrapper, name, required: controls.some(item => item.required)}] : [];
   });
 
-  for (const form of document.querySelectorAll('.workspace-shell .page-content form[method="get" i]')) {
-    if (form.closest('details') || form.querySelector('.workspace-more-filters') || form.hasAttribute('data-plain-filters')) continue;
-    const submit = [...form.querySelectorAll('button, input[type=submit]')]
-      .find(button => button.type === 'submit' && filterButtons.test((button.textContent || button.value).trim()));
+  for (const form of document.querySelectorAll('.workspace-shell .page-content form')) {
+    if (form.method !== 'get') continue;
+    const submit = [...form.elements].find(button =>
+      button.type === 'submit' && filterButtons.test((button.textContent || button.value).trim()));
     if (!submit && !form.matches('.admission-filter-bar, .filter-grid, .report-controls, [role=search]')) continue;
+
+    const action = new URL(form.action, applied);
+    if (action.origin === applied.origin && action.pathname === applied.pathname && (!form.target || form.target === '_self')) {
+      for (const control of form.elements) {
+        if (!control.matches('select:not([multiple]), input:is([type=text], [type=search], [type=date], [type=month], [type=number], [type=tel], [type=email], :not([type]))')) continue;
+        if (control.required || control.disabled || !control.name || !control.value ||
+            !applied.searchParams.getAll(control.name).includes(control.value)) continue;
+        control.addEventListener('blur', () => {
+          if (!control.value.trim() && !control.disabled && !control.required) {
+            control.value = '';
+            form.requestSubmit();
+          }
+        });
+      }
+    }
+
+    if (!form.hasAttribute('method') || form.closest('details') || form.querySelector('.workspace-more-filters') ||
+        form.hasAttribute('data-plain-filters')) continue;
 
     const layouts = [form, ...form.querySelectorAll(':scope > :is(.fields-grid, .filter-grid)')];
     const fields = layouts.flatMap(container => fieldsIn(container, form));

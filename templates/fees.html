@@ -212,7 +212,7 @@
   <td colspan="{{1 if mode == 'challans' else 2}}"></td>
 </tr>
 {% endif %}
-{% else %}<tr><td colspan="{{12 if mode == 'challans' else 13}}" class="empty-state">No challans. Configure a fee plan and generate a test challan.</td></tr>{% endfor %}</tbody>
+{% else %}<tr><td colspan="{{12 if mode == 'challans' else 13}}" class="empty-state">{% if compact_register and return_filters.values()|select|list %}No challans match the selected filters.{% else %}No challans. Configure a fee plan and generate a test challan.{% endif %}</td></tr>{% endfor %}</tbody>
 {% if mode == 'payments' %}
 <tfoot class="fee-register-footer">
   {% if displayed_totals != school_totals %}

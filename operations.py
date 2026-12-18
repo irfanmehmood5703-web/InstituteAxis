@@ -906,7 +906,9 @@ def configure_operations(app, db, Student, Employee):
         return totals
 
     def filtered_bills(mode='payments'):
-        students=app.extensions['record_helpers']['filter_students'](include_search=False)
+        students=app.extensions['record_helpers']['filter_students'](
+            include_search=False, student_name_or_sid=mode in ('payments','challans'),
+        )
         if mode=='inactive-fees':
             students=students.filter(Student.status!='Active', Student.status.not_in(FORMER_STUDENT_STATUSES))
         elif mode in ('payments','challans'):students=students.filter(Student.status=='Active')
