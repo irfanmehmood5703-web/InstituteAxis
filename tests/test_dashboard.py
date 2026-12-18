@@ -1,12 +1,13 @@
 """Dashboard layout persistence, isolation, stale saves and live-data links."""
 import os
+import re
 import unittest
 from datetime import date,timedelta
 from unittest.mock import patch
 from werkzeug.datastructures import MultiDict
 os.environ['DATABASE_URL']='sqlite:///:memory:'
 from app import app,db,Student
-from dashboard import KEYS, WIDGETS
+from dashboard import KEYS, WIDGETS, SUMMARY_KEYS
 from school_clock import school_today
 
 
@@ -122,6 +123,59 @@ class DashboardTests(unittest.TestCase):
         self.owner(client=other)
         self.assertIn(b'Your daily workspace', other.get('/workspace/dashboard').data)
 
+    def test_summary_order_autosaves_both_directions_and_retains_widget_order(self):
+        self.owner()
+        mobile = app.test_client(); self.owner(client=mobile)
+        mobile.get('/workspace/dashboard')
+        with mobile.session_transaction() as sess: token = sess['record_csrf']
+        order = list(reversed(SUMMARY_KEYS))
+        widget_order = ['due', 'queries', 'active'] + [k for k in KEYS if k not in ('due','queries','active')]
+        response = self.post(action='autosave', summary_order=order, widgets=['active','due'],
+                             order=widget_order, pinned=['due'])
+        version = response.json['version']
+        page = mobile.get('/workspace/dashboard').get_data(as_text=True)
+        self.assertEqual(re.findall(r'data-summary-card="([^"]+)"',page), order)
+        self.assertEqual(re.findall(r'name="order" value="([^"]+)"',page), widget_order)
+        self.assertEqual(re.findall(r'name="summary_order" value="([^"]+)"',page), order)
+        self.assertLess(page.index('data-dashboard-widget="due"'), page.index('data-summary-card='))
+        new_order = order[1:] + order[:1]
+        response = mobile.post('/workspace/dashboard/layout',data=self.payload(
+            _csrf=token,action='autosave',version=version,summary_order=new_order,
+            widgets=['queries','active','due'],order=widget_order,pinned=['due']))
+        self.assertEqual(response.status_code,200)
+        page = self.c.get('/workspace/dashboard').get_data(as_text=True)
+        self.assertEqual(re.findall(r'data-summary-card="([^"]+)"',page),new_order)
+        self.assertLess(page.index('data-dashboard-widget="queries"'),page.index('data-dashboard-widget="active"'))
+        self.assertEqual(self.post(action='autosave',version=version,summary_order=order).status_code,422)
+        self.assertEqual(self.model.query.one().layout['summary_order'],new_order)
+
+    def test_existing_saved_layout_and_older_posts_are_compatible(self):
+        self.owner()
+        old = dict(widgets=['due','active'],mode='widgets',columns=2,compact=False,quick=True)
+        db.session.add(self.model(owner_key='owner:41',layout=old)); db.session.commit()
+        page = self.c.get('/workspace/dashboard').get_data(as_text=True)
+        self.assertEqual(re.findall(r'data-summary-card="([^"]+)"',page), SUMMARY_KEYS)
+        self.assertEqual(re.findall(r'data-dashboard-widget="([^"]+)"',page),['due','active'])
+        self.assertEqual(self.model.query.one().layout,old)
+        order = list(reversed(SUMMARY_KEYS))
+        self.assertEqual(self.post(action='autosave',version='1',summary_order=order).status_code,200)
+        self.assertEqual(self.post(action='autosave',version='2',quick='').status_code,200)
+        self.assertEqual(self.model.query.one().layout['summary_order'],order)
+        self.assertEqual(self.post(action='simple').status_code,302)
+        page = self.c.get('/workspace/dashboard').get_data(as_text=True)
+        self.assertEqual(re.findall(r'data-summary-card="([^"]+)"',page),order)
+
+    def test_summary_permissions_apply_to_cards_and_picker(self):
+        self.owner()
+        order = list(reversed(SUMMARY_KEYS))
+        self.assertEqual(self.post(action='autosave',summary_order=order).status_code,200)
+        with patch.dict(app.extensions['general_tools_helpers'], allowed=lambda:['active-students']):
+            page = self.c.get('/workspace/dashboard').get_data(as_text=True)
+        visible = ['waiting','inactive','active','students']
+        self.assertEqual(re.findall(r'data-summary-card="([^"]+)"',page),visible)
+        self.assertEqual(re.findall(r'name="summary_order" value="([^"]+)"',page),visible)
+        self.assertEqual(self.model.query.one().layout['summary_order'],order)
+
     def test_stale_default_save_fails_without_overwriting(self):
         self.owner();self.post(action='default',widgets=['active'])
         self.assertEqual(self.post(action='default',widgets=['due'],version='1').status_code,302)
@@ -141,7 +195,7 @@ class DashboardTests(unittest.TestCase):
     def test_csrf_and_invalid_payloads_do_not_mutate_default(self):
         self.owner()
         self.assertEqual(self.c.post('/workspace/dashboard/layout',data={'action':'restore'}).status_code,400)
-        for changes in [dict(widgets=['unknown']),dict(widgets=['active','active']),dict(order=['active']),dict(columns='4'),dict(mode='unknown'),dict(action='unknown'),dict(action='default',version='bad')]:
+        for changes in [dict(widgets=['unknown']),dict(widgets=['active','active']),dict(order=['active']),dict(columns='4'),dict(mode='unknown'),dict(action='unknown'),dict(action='default',version='bad'),dict(summary_order=['unknown']),dict(summary_order=['students','students'])]:
             self.assertEqual(self.post(**changes).status_code,422,changes)
         self.assertEqual(self.model.query.count(),0)
 

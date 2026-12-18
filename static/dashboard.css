@@ -261,6 +261,51 @@ a.dashboard-metric:hover {
   margin-bottom: 20px;
 }
 
+/* Display the same sequence in the picker, form and keyboard order. */
+.school-dashboard .dashboard-picker-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.school-dashboard .dashboard-picker-groups--split {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.school-dashboard .dashboard-picker-groups h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.school-dashboard .dashboard-picker-groups .dashboard-picker {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.school-dashboard .dashboard-picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.school-dashboard .dashboard-picker-row button {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+@media (max-width: 800px) {
+  .school-dashboard .dashboard-picker-groups--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 740px) {
+  .school-dashboard .dashboard-picker-groups--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .school-dashboard .dashboard-picker-row {
   flex-wrap: wrap;
 }
@@ -599,4 +644,16 @@ a.dashboard-metric:hover {
   @container (max-width: 310px) {
     .dashboard-summary { --summary-columns: 1; }
   }
+
+  /* Older mobile browsers without container-query support. */
+  @supports not (container-type: inline-size) {
+    @media (max-width: 800px) {
+      .dashboard-summary { --summary-columns: 2; }
+    }
+    @media (max-width: 360px) {
+      .dashboard-summary { --summary-columns: 1; }
+    }
+  }
 }
+
+.school-dashboard [data-dashboard-retry][hidden] { display: none !important; }

@@ -38,6 +38,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    failed=true;
    retry.hidden=false;
    status.textContent=error.message;
+   panel.open=true;
   } finally {
    saving=false;
    modeButtons.forEach(button=>{button.disabled=false});
@@ -59,10 +60,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   if (target.form===form) saveLayout();
  });
  panel?.addEventListener('click',event=>{
-  const button=event.target.closest('[data-move-widget]');if(!button)return;
+  const button=event.target.closest('[data-move-widget], [data-move-summary]');if(!button)return;
   const row=button.closest('[data-dashboard-item]');
-  const sibling=button.dataset.moveWidget==='up'?row.previousElementSibling:row.nextElementSibling;
-  if(sibling){if(button.dataset.moveWidget==='up')row.parentNode.insertBefore(row,sibling);else row.parentNode.insertBefore(sibling,row);button.focus();saveLayout()}
+  const direction=button.dataset.moveSummary || button.dataset.moveWidget;
+  const sibling=direction==='up'?row.previousElementSibling:row.nextElementSibling;
+  if(sibling){if(direction==='up')row.parentNode.insertBefore(row,sibling);else row.parentNode.insertBefore(sibling,row);button.focus();saveLayout()}
  });
  document.querySelectorAll('[data-dashboard-widget]').forEach(widget=>{
   const button=widget.querySelector('[data-expand-widget]');

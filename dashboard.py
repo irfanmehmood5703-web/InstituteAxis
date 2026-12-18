@@ -27,9 +27,40 @@ WIDGETS = [
 KEYS = [w[0] for w in WIDGETS]
 MONEY = {'collected','due','expenses'}
 
+# Stable identifiers are independent of widget IDs and changing period labels.
+SUMMARY_CARDS = (
+    ('students', 'Total Students', 'active', ''),
+    ('active', 'Active Students', 'active', 'Active'),
+    ('inactive', 'Inactive Students', 'active', 'Inactive'),
+    ('waiting', 'Waiting Students', 'active', 'Waiting'),
+    ('month-collected', 'This Month Collected', 'collected', None),
+    ('period-remaining', 'Session / Year Remaining', 'due', None),
+    ('total-dues', 'Total Dues', 'due', None),
+)
+SUMMARY_KEYS = [card[0] for card in SUMMARY_CARDS]
+
+
+def complete_order(order, keys):
+    """Keep valid positions and append missing/new entries without duplicates."""
+    result = []
+    if isinstance(order, (list, tuple)):
+        for key in order:
+            if key in keys and key not in result:
+                result.append(key)
+    return result + [key for key in keys if key not in result]
+
 
 def default_layout():
-    return dict(widgets=list(KEYS), mode='widgets', columns=3, compact=False, quick=True)
+    return dict(widgets=list(KEYS), pinned=[], mode='widgets', columns=3, compact=False, quick=True)
+
+
+def normalise_layout(layout):
+    # Older JSON preferences have neither summary_order nor full widget_order.
+    # Derive them on read without changing the saved record or its version.
+    layout = {**default_layout(), **layout}
+    layout['widget_order'] = complete_order(layout.get('widget_order') or layout['widgets'], KEYS)
+    layout['summary_order'] = complete_order(layout.get('summary_order'), SUMMARY_KEYS)
+    return layout
 
 
 def configure_dashboard(app, db):
@@ -44,7 +75,7 @@ def configure_dashboard(app, db):
     app.extensions['dashboard_preference_model'] = DashboardPreference
 
     def owner_key():
-        if session.get('owner_id') and not session.get('demo'):
+        if session.get('owner_id') and not session.get('demo') and not session.get('staff_id') and not getattr(g, 'staff_principal', None):
             return 'owner:'+str(session['owner_id'])
         return None
 
@@ -57,7 +88,7 @@ def configure_dashboard(app, db):
 
     def current():
         layout, version = saved()
-        return (layout if owner_key() else session.get('dashboard_layout', layout)), version
+        return normalise_layout(layout if owner_key() else session.get('dashboard_layout', layout)), version
 
     def save_owner_layout(key, layout, expected):
         record = db.session.get(DashboardPreference, key)
@@ -75,15 +106,23 @@ def configure_dashboard(app, db):
         selected = request.form.getlist('widgets')
         order = request.form.getlist('order')
         pinned = request.form.getlist('pinned')
+        summary_order = request.form.getlist('summary_order')
         if len(selected)!=len(set(selected)) or any(k not in KEYS for k in selected):
             raise ValueError('Choose valid dashboard widgets.')
         if len(order)!=len(set(order)) or any(k not in KEYS for k in order) or any(k not in order for k in selected):
             raise ValueError('Widget order is invalid. Reload the dashboard.')
         if len(pinned) != len(set(pinned)) or any(key not in order for key in pinned):
             raise ValueError('Choose valid widgets to show at the top.')
+        if len(summary_order) != len(set(summary_order)) or any(k not in SUMMARY_KEYS for k in summary_order):
+            raise ValueError('Summary card order is invalid. Reload the dashboard.')
         if request.form.get('mode') not in ('simple','widgets') or request.form.get('columns') not in ('1','2','3'):
             raise ValueError('Choose a valid dashboard mode and column count.')
+        previous, _ = current()
+        # Old forms may omit summary_order; keep saved positions. Preserve the
+        # order of unchecked widgets so they return to their intended place.
         return dict(widgets=[k for k in order if k in selected or k in pinned], pinned=pinned,
+                    widget_order=complete_order(order, previous['widget_order']),
+                    summary_order=complete_order(summary_order, previous['summary_order']),
                     mode=request.form['mode'],columns=int(request.form['columns']),
                     compact=request.form.get('compact')=='on',quick=request.form.get('quick')=='on')
 
@@ -114,7 +153,10 @@ def configure_dashboard(app, db):
         pinned_keys = set(layout.get('pinned', []))
         top_widgets = [item for item in selected if item['key'] in pinned_keys]
         lower_widgets = [item for item in selected if item['key'] not in pinned_keys]
-        ordered = selected+[catalog[k] for k in KEYS if k in catalog and k not in layout['widgets']]
+        ordered = [catalog[k] for k in layout['widget_order'] if k in catalog]
+        summary_catalog = {key: dict(key=key, label=label, status=status)
+                           for key, label, permission, status in SUMMARY_CARDS if permission in quick}
+        summary_cards = [summary_catalog[k] for k in layout['summary_order'] if k in summary_catalog]
         scope = (getattr(g,'school_identity',None) or {}).get('scope','demo')
         scope += ':'+str(session.get('owner_id','demo'))
         selected_keys={item['key'] for item in selected}
@@ -185,7 +227,8 @@ def configure_dashboard(app, db):
                                uncovered_periods=app.extensions['class_cover_helpers']['uncovered'](today, has_absence=stats['cover_absence']),
                                layout=layout,layout_version=version,top_widgets=top_widgets,
                                widgets=lower_widgets,catalog=ordered,scope=scope,
-                               personal=owner_key() is not None,legacy_quick=quick,groups=list(dict.fromkeys(w[1] for w in WIDGETS)))
+                               personal=owner_key() is not None,legacy_quick=quick,summary_cards=summary_cards,
+                               groups=list(dict.fromkeys(w[1] for w in WIDGETS)))
 
     @bp.route('/pending')
     def pending():

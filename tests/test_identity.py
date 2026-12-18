@@ -85,6 +85,53 @@ class IdentityTests(unittest.TestCase):
         self.assertIn(b'Not assigned yet',page)
         self.assertNotIn(b'value="1234.0"',page)
 
+    def test_dashboard_orders_sync_only_within_authenticated_school_and_owner(self):
+        import re
+        from dashboard import KEYS, SUMMARY_KEYS
+        school_b = app.test_client()
+        mobile_a = app.test_client()
+        self.assertEqual(self.login().status_code,302)
+        self.assertEqual(self.login(client=mobile_a).status_code,302)
+        self.assertEqual(self.login('TEST-B',client=school_b).status_code,302)
+
+        def page_order(client):
+            page = client.get('/workspace/dashboard')
+            self.assertEqual(page.status_code,200)
+            return (re.findall(r'data-summary-card="([^"]+)"',page.get_data(as_text=True)),
+                    re.findall(r'data-dashboard-widget="([^"]+)"',page.get_data(as_text=True)))
+
+        def save(client, summary, widgets, version=0, **extra):
+            with client.session_transaction() as sess: token = sess['record_csrf']
+            return client.post('/workspace/dashboard/layout',data=dict(
+                _csrf=token,action='autosave',version=str(version),summary_order=summary,
+                order=widgets,widgets=widgets,mode='widgets',columns='3',quick='on',**extra))
+
+        self.assertEqual(page_order(self.client),(SUMMARY_KEYS,KEYS))
+        a_order = list(reversed(SUMMARY_KEYS)); a_widgets = ['due','active']
+        result = save(self.client,a_order,a_widgets,owner_id='999',institute_id=str(self.b))
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(page_order(mobile_a),(a_order,a_widgets))
+        self.assertEqual(page_order(school_b),(SUMMARY_KEYS,KEYS))
+        b_order = SUMMARY_KEYS[1:] + SUMMARY_KEYS[:1]; b_widgets = ['queries']
+        self.assertEqual(save(school_b,b_order,b_widgets).status_code,200)
+        self.assertEqual(page_order(self.client),(a_order,a_widgets))
+        # Verify persisted records in the actual separate local tenant DBs.
+        model = app.extensions['dashboard_preference_model']
+        for school, summary, widgets in [(self.a,a_order,a_widgets),(self.b,b_order,b_widgets)]:
+            with app.test_request_context('/'):
+                g.institute_engine = app.extensions['identity_helpers']['engine'](school)
+                db.session.remove()
+                record = model.query.one()
+                self.assertEqual(record.layout['summary_order'],summary)
+                self.assertEqual(record.layout['widgets'],widgets)
+                db.session.remove()
+        self.assertEqual(model.query.count(),0)
+        # Same browser switching schools must also read the new school's order.
+        self.assertEqual(self.login('TEST-B').status_code,302)
+        self.assertEqual(page_order(self.client),(b_order,b_widgets))
+        self.assertEqual(self.login('TEST-A').status_code,302)
+        self.assertEqual(page_order(self.client),(a_order,a_widgets))
+
     def test_inline_admission_options_are_isolated_between_schools(self):
         self.assertEqual(self.login().status_code,302)
         token=self.csrf()
