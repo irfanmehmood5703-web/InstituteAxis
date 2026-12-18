@@ -51,8 +51,16 @@
 
 /* Use the selected paper size with a landscape layout for all 15 columns. */
 @page sf-detail-fee-report { size: landscape; margin: 10mm }
+.detail-fee-monthly td { text-align: right; font-variant-numeric: tabular-nums; }
 @media print {
   body:has(.detail-fee-print) { page: sf-detail-fee-report; }
+  .detail-fee-monthly { margin: 8px 0 !important; padding: 0 !important; border: 0 !important; break-inside: auto !important; }
+  .detail-fee-monthly :is(h2, p) { margin: 3px 0 !important; break-after: avoid; }
+  .detail-fee-monthly .table { overflow: visible !important; }
+  .detail-fee-monthly table { width: 100%; min-width: 0 !important; font-size: 9px !important; }
+  .detail-fee-monthly table :is(th, td) { padding: 3px 5px !important; }
+  .detail-fee-monthly thead { display: table-header-group; }
+  .detail-fee-monthly tr { break-inside: avoid; }
   .detail-fee-print .report-table-output table {
     font-size: 10.5px !important;
     line-height: 1.35 !important;

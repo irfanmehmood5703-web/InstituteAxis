@@ -60,6 +60,28 @@ def configure_reports(app,db,Student,Employee):
         return render_template('reports.html',title='Staff Attendance Sheet' if view=='staff-attendance-sheet' else TITLES.get(view,view),view=view,headers=headers,rows=rows,totals=totals or {},report_branding=getattr(request,'report_branding_context',{}),options=options,today=school_today().isoformat(),period_type='month' if view in FEE_REPORTS and view!='daily-fees' else 'date',**kw)
     def cash(value):return f'{value/100:,.2f}'.rstrip('0').rstrip('.')
 
+    def monthly_fee_summary(start, end, billing, included_students):
+        first = start.year * 12 + start.month - 1
+        last = end.year * 12 + end.month - 1
+        months = {f'{index // 12:04d}-{index % 12 + 1:02d}': Counter()
+                  for index in range(first, last + 1)}
+        columns = ('payable', 'discount', 'paid', 'remaining', 'received')
+        for bill in billing:
+            if bill.student_id in included_students:
+                months[bill.month].update(payable=bill.total, discount=bill.discount,
+                                         paid=bill.paid, remaining=bill.remaining)
+        receipts = db.session.query(Receipt.day, db.func.sum(Receipt.amount)).filter(
+            Receipt.student_id.in_(included_students), Receipt.voided.is_(False),
+            Receipt.day.between(start, end)).group_by(Receipt.day)
+        for day, amount in receipts:
+            months[day.strftime('%Y-%m')].update(received=amount)
+        return {
+            'rows': [(month, date.fromisoformat(month + '-01').strftime('%B %Y'),
+                      [cash(amounts[column]) for column in columns])
+                     for month, amounts in months.items()],
+            'totals': [cash(sum(amounts[column] for amounts in months.values())) for column in columns],
+        }
+
     def daily_fee_collection(start,end):
         grouping = request.args.get('group_by', 'student')
         if grouping not in ('student', 'account'):
@@ -126,7 +148,6 @@ def configure_reports(app,db,Student,Employee):
                     if (historical_metric or student.status not in FORMER_STUDENT_STATUSES) and match(student)}
         all_bills=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
         billing=[b for b in all_bills if start.strftime('%Y-%m')<=b.month<=end.strftime('%Y-%m')]
-        receipts=Receipt.query.filter(Receipt.student_id.in_(students),Receipt.voided==False).all()
         if view=='fee-sheet':
             distance=(end.year-start.year)*12+end.month-start.month
             if distance>11:fail('Student Fee Sheet supports up to twelve months per sheet.')
@@ -238,7 +259,9 @@ def configure_reports(app,db,Student,Employee):
             if view=='student-fees':row+=[g['states']['Fully Paid'],g['states']['Partially Paid'],g['states']['Unpaid'],int(not g['bills'])]
             rows.append(row)
         sort=request.args.get('sort','sid');index={'sid':0,'roll':1,'class':5}.get(sort,0);rows.sort(key=lambda row:str(row[index]).casefold() if index else row[0])
-        return response(view,headers,rows,totals,note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
+        monthly_summary = monthly_fee_summary(start, end, billing, list(summary)) if view == 'fee-report' else None
+        return response(view,headers,rows,totals,monthly_summary=monthly_summary,
+                        note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
 
     @bp.route('/attendance/<view>')
     def attendance(view):

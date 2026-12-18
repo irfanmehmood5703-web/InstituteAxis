@@ -1,0 +1,28 @@
+<section class="form-card detail-fee-monthly" aria-labelledby="detail-fee-monthly-title">
+  <h2 id="detail-fee-monthly-title">Month-wise Fee Summary</h2>
+  <p>Payable, discount, paid and remaining follow the challan month. Amount received follows the payment date and includes receipts for older challans.</p>
+  <div class="table">
+    <table>
+      <thead><tr>
+        <th scope="col">Month</th>
+        <th scope="col">Payable</th>
+        <th scope="col">Discount</th>
+        <th scope="col">Paid against challans</th>
+        <th scope="col">Remaining</th>
+        <th scope="col">Received by payment date</th>
+      </tr></thead>
+      <tbody>
+        {% for month, label, amounts in monthly_summary.rows %}
+        <tr data-report-month="{{month}}">
+          <th scope="row">{{label}}</th>
+          {% for amount in amounts %}<td>{{amount}}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <th scope="row">Total</th>
+        {% for amount in monthly_summary.totals %}<td>{{amount}}</td>{% endfor %}
+      </tr></tfoot>
+    </table>
+  </div>
+</section>

@@ -23,6 +23,28 @@ class ReportTests(unittest.TestCase):
         self.assertIn('2026-10-02,Cash,1,250,50',oct)
         self.assertNotIn('2026-10-02,Cash,1,250,50',self.get(path+'&from=2026-10&to=2026-10&account=Bank').data.decode())
 
+    def test_detail_fee_report_includes_empty_months_and_separates_receipt_dates(self):
+        from re import search
+
+        db.session.add(self.m['receipt'](student_id=self.s.id, bill_id=self.bill.id,
+                       amount=70000, day=date(2026, 8, 1), account='Cash', token='voided',
+                       voided=True))
+        db.session.commit()
+        page = self.get('fees/fee-report?from=2026-08&to=2026-12')
+        self.assertEqual(page.status_code, 200)
+        expected = {
+            '2026-08': ('0', '0', '0', '0', '0'),
+            '2026-09': ('1,000', '50', '250', '700', '0'),
+            '2026-10': ('0', '0', '0', '0', '250'),
+            '2026-11': ('0', '0', '0', '0', '0'),
+            '2026-12': ('0', '0', '0', '0', '0'),
+        }
+        for month, amounts in expected.items():
+            row = search(fr'<tr data-report-month="{month}">\s*<th[^>]*>[^<]+</th>\s*((?:<td>[^<]+</td>)+)',
+                         page.data.decode())
+            self.assertIsNotNone(row, month)
+            self.assertEqual(row[1], ''.join(f'<td>{value}</td>' for value in amounts))
+
     def test_daily_collection_shows_student_totals_and_receiving_details(self):
         import csv
         from io import BytesIO, StringIO
