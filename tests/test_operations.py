@@ -131,6 +131,25 @@ class OperationTests(unittest.TestCase):
             self.assertNotIn('More filters (active)', form)
             self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
 
+    def test_challan_column_filters_apply_without_selecting_challans_for_payment(self):
+        target = self.bill(month='2026-09')
+        self.bill(month='2026-10')
+        for mode in ('challans', 'payments'):
+            page = self.client.get(f'/workspace/fees/{mode}', query_string={
+                'challan_no': f'#{target.id}', 'due_date': '2026-09-10',
+                'student_name': 'Test Pupil', 'bill_status': 'Unpaid',
+                'bill_month_from': '2026-08',
+            })
+            self.assertEqual(page.status_code, 200)
+            html = page.get_data(as_text=True)
+            header_row = re.search(r'<tr id="challan-filter-row".*?</tr>', html, re.S)[0]
+            for name in ('challan_no', 'student_name', 'family_no', 'class_name', 'bill_month', 'due_date', 'bill_status'):
+                self.assertRegex(header_row, rf'form="challan-column-filters" name="{name}"')
+            self.assertIn('name="bill_month_from" value="2026-08"', html)
+            self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
+            unmatched = self.client.get(f'/workspace/fees/{mode}', query_string={'due_date': '2026-09-11'})
+            self.assertNotIn(b'data-challan-balance=', unmatched.data)
+
     def test_challan_register_month_range_includes_both_boundaries(self):
         months = ('2026-12', '2027-01', '2027-02', '2027-03', '2027-04')
         bills = {month: str(self.bill(month=month).id) for month in months}

@@ -53,6 +53,18 @@ for (const form of document.querySelectorAll('.pay-print-filters')) {
 
 const feeForm = document.querySelector('[data-challan-workspace]');
 if (feeForm) {
+  const columnToggle = feeForm.querySelector('.challan-column-toggle');
+  if (columnToggle) {
+    const columnRow = feeForm.querySelector('#challan-filter-row');
+    const columnApply = feeForm.querySelector('.challan-column-apply');
+    const showColumns = visible => {
+      columnRow.hidden = !visible;
+      columnApply.hidden = !visible;
+      columnToggle.setAttribute('aria-expanded', String(visible));
+    };
+    showColumns(!matchMedia('(max-width: 700px)').matches);
+    columnToggle.addEventListener('click', () => showColumns(columnRow.hidden));
+  }
   const checks = [...feeForm.querySelectorAll('[data-challan-balance]')];
   const review = feeForm.querySelector('[data-selected-review]');
   const count = feeForm.querySelector('[data-selected-count]');

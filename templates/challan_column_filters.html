@@ -1,0 +1,23 @@
+{% macro input(name, label, placeholder='', type='search') %}
+<input form="challan-column-filters" name="{{name}}" type="{{type}}" aria-label="{{label}}"
+       placeholder="{{placeholder}}" value="{{request.args.get(name, '')}}" maxlength="160">
+{% endmacro %}
+{% macro select(name, label, options) %}
+<select form="challan-column-filters" name="{{name}}" aria-label="{{label}}">
+  {% for option in options|unique(attribute=0) %}
+  <option value="{{option[0]}}" {{'selected' if request.args.get(name, '') == option[0] else ''}}>{{option[1]}}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+<tr id="challan-filter-row" class="challan-filter-row" aria-label="Column filters">
+  <td></td>
+  <td>{{input('challan_no', 'Filter by challan number', '#')}}</td>
+  <td>{{input('student_name', 'Filter by student name', 'Student name')}}</td>
+  <td>{{input('family_no', 'Filter by exact family number', 'Family no.')}}</td>
+  <td>{{select('class_name', 'Filter by class', [('', 'All classes')] + filter_choices.get('class_name', []))}}</td>
+  <td>{{input('bill_month', 'Filter by challan month', type='month')}}</td>
+  <td>{{input('due_date', 'Filter by due date', type='date')}}</td>
+  <td colspan="4"></td>
+  <td>{{select('bill_status', 'Filter by challan status', [('', 'Any status'), ('Unpaid', 'Unpaid'), ('Partially Paid', 'Partially paid'), ('Fully Paid', 'Fully paid')])}}</td>
+  {% if mode == 'payments' %}<td></td>{% endif %}
+</tr>

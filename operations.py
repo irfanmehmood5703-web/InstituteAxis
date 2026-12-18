@@ -918,6 +918,11 @@ def configure_operations(app, db, Student, Employee):
             query=query.filter(Bill.month>=start)
         if end:
             query=query.filter(Bill.month<=end)
+        if mode in ('payments','challans'):
+            if challan_no := request.args.get('challan_no', '').strip().removeprefix('#'):
+                query = query.filter(Bill.id == int(challan_no)) if re.fullmatch(r'[0-9]{1,10}', challan_no) else query.filter(False)
+            if due_date := request.args.get('due_date'):
+                query = query.filter(Bill.due == day(due_date))
         rows=query.order_by(Bill.id.desc()).all()
         if state:=request.args.get('bill_status',''):
             rows=[b for b in rows if b.state==state]
@@ -940,7 +945,7 @@ def configure_operations(app, db, Student, Employee):
         keys = ('q', 'bill_month', 'bill_month_from', 'bill_month_to', 'bill_status',
                 'sid', 'admission_no', 'roll_no', 'student_name', 'father', 'mobile',
                 'family_no', 'campus', 'class_name', 'section', 'group_name',
-                'academic_session', 'gender')
+                'academic_session', 'gender', 'challan_no', 'due_date')
         return {key: request.args[key] for key in keys if key in request.args}
 
     @bp.route('/fees/<mode>')
