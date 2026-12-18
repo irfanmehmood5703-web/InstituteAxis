@@ -14,6 +14,7 @@ CATEGORIES=('Technical','Account & Access','Fees & Reports','Feature Request','O
 def configure_support(app,db):
     bp=Blueprint('support',__name__,url_prefix='/workspace/support')
     vendor=Blueprint('vendor_support',__name__,url_prefix='/vendor/support')
+    School=app.extensions['identity_models']['institute']
     bind=app.extensions.get('identity_bind_key');control={'info':{'identity_control':True}}
     class Ticket(db.Model):
         __bind_key__=bind;__tablename__='support_ticket';__table_args__=control

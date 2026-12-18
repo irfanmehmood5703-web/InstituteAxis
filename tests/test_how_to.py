@@ -37,6 +37,19 @@ class HowToTests(unittest.TestCase):
                 self.assertNotEqual(rule, 'ops.entry', article['slug'])
                 self.assertTrue(article['steps'], article['slug'])
 
+    def test_admission_letter_search_and_old_link_use_consolidated_guide(self):
+        route = '/workspace/how-to/certificates'
+        results = self.client.get('/workspace/how-to', query_string={
+            'q': 'Admission Letter', 'category': 'Admissions', 'fragment': 'results',
+        })
+        self.assertEqual(results.status_code, 200)
+        self.assertIn(route.encode(), results.data)
+        old = self.client.get('/workspace/how-to/admission-letter')
+        self.assertEqual(old.location, route)
+        guide = self.client.get(route)
+        self.assertIn(b'For an Admission Letter, open its tab', guide.data)
+        self.assertIn(b'/workspace/certificates', guide.data)
+
     def test_category_filter_search_empty_state_and_escaped_input(self):
         page = self.client.get('/workspace/how-to?category=Finance')
         self.assertEqual(page.status_code, 200)

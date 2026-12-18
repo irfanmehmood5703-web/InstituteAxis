@@ -2,7 +2,7 @@
 import re
 from unicodedata import normalize
 
-from flask import Blueprint, abort, g, jsonify, render_template, request, session, url_for
+from flask import Blueprint, abort, g, jsonify, redirect, render_template, request, session, url_for
 from guided_videos import FEATURED, PLAYLISTS, rank_videos, written_fallback
 from module_catalog import MENUS, SIDEBAR_TOOLS, SCHEMAS
 from how_to_content import GUIDES, SETTINGS, UTILITY_GUIDES, TOOLS_GUIDES
@@ -125,6 +125,8 @@ def configure_how_to(app):
 
     @bp.get('/<slug>')
     def article(slug):
+        if slug == 'admission-letter':
+            return redirect(url_for('how_to.article', slug='certificates'))
         articles = catalogue()
         found = next((a for a in articles if a['slug'] == slug), None)
         if found is None:
