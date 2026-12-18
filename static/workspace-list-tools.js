@@ -62,7 +62,6 @@ if (feeForm) {
       columnApply.hidden = !visible;
       columnToggle.setAttribute('aria-expanded', String(visible));
     };
-    showColumns(!matchMedia('(max-width: 700px)').matches);
     columnToggle.addEventListener('click', () => showColumns(columnRow.hidden));
   }
   const checks = [...feeForm.querySelectorAll('[data-challan-balance]')];

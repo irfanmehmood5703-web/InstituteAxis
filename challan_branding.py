@@ -19,7 +19,24 @@ FLAGS=('show_challan_qr','show_logo','show_address','show_contact','show_father'
 TEXT_LIMITS=dict(copy_1=60,copy_2=60,copy_3=60,address=500,contact=200,bank_name=160,account_title=160,account_no=100,iban=100,note=1500,footer=500)
 
 
+def color_luminance(color):
+    rgb = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+              for channel in rgb]
+    return sum(channel * weight for channel, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+
+def readable_challan_ink(ink, background):
+    foreground, surface = color_luminance(ink), color_luminance(background)
+    if (max(foreground, surface) + 0.05) / (min(foreground, surface) + 0.05) >= 4.5:
+        return ink
+    dark_contrast = (surface + 0.05) / 0.05
+    light_contrast = 1.05 / (surface + 0.05)
+    return '#000000' if dark_contrast >= light_contrast else '#ffffff'
+
+
 def configure_challan_branding(app,db,Student):
+    app.jinja_env.filters['readable_challan_ink'] = readable_challan_ink
     bp=Blueprint('challan_branding',__name__,url_prefix='/workspace/core/fees/challan-branding')
     Item=app.extensions['school_settings_models']['item'];rm=app.extensions['record_models'];ops=app.extensions['ops_models']
     def campuses():return sorted({r.value for r in rm['settings'].query.filter_by(category='campus').all()})

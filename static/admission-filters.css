@@ -376,9 +376,9 @@
 }
 
 .pay-print-filters {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) repeat(3, auto);
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px 12px;
   margin-bottom: 10px;
 }
@@ -670,12 +670,6 @@
 
   .pay-print-register .challan-row .challan-pay {
     font-size: 12px;
-  }
-}
-
-@media (max-width: 1050px) {
-  .pay-print-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

@@ -75,17 +75,15 @@
 })();
 </script>{% endif %}
 {% set extra_filters %}
+{% if not compact_register %}
 {{field('bill_status','Challan Status',[('','Any status'),('Unpaid','Unpaid'),('Partially Paid','Partially Paid'),('Fully Paid','Fully Paid')])}}
-{{fee_students(filter_choices, include_family=not family_context, include_class=not compact_register)}}
+{% endif %}
+{{fee_students(filter_choices, include_family=not family_context, include_class=not compact_register, include_student_name=not compact_register)}}
 {% endset %}
 {% if compact_register %}
-{% set column_filter_names = ('challan_no','student_name','family_no','class_name','bill_month','due_date','bill_status') %}
-<form class="pay-print-filters" method="get" aria-label="Filter fee challans">
-  {{field('q','Search student or challan')}}
-  {% with family_field='family_no', family_label='Family No.' %}{% include 'family_picker.html' %}{% endwith %}
-  {{field('class_name','Class',[('','All Classes')]+filter_choices.get('class_name',[]))}}
-  {{field('bill_month','Challan Month',type='month')}}
-  <button type="submit">Search</button>
+<form id="challan-column-filters" class="pay-print-filters" method="get" aria-label="Filter fee challans">
+  {% if request.args.get('q') %}<input type="hidden" name="q" value="{{request.args['q']}}">{% endif %}
+  <a class="button secondary" href="{{url_for('ops.fees',mode=mode)}}">Clear filters</a>
   {% set using_range = not request.args.get('bill_month') and (request.args.get('bill_month_from') or request.args.get('bill_month_to')) %}
   <details class="pay-print-more workspace-more-filters" {% if using_range %}open{% endif %}>
     <summary>Month range{% if using_range %} (active){% endif %}</summary>
@@ -96,20 +94,13 @@
     </div>
   </details>
   <details class="pay-print-more workspace-more-filters">
-    {% set active_filters = request.args.items()|rejectattr(0, 'in', ('q','family_no','class_name','bill_month','bill_month_from','bill_month_to'))|selectattr(1)|list %}
+    {% set active_filters = request.args.items()|rejectattr(0, 'in', ('q','challan_no','student_name','family_no','class_name','bill_month','due_date','bill_status','bill_month_from','bill_month_to'))|selectattr(1)|list %}
     <summary>More filters{% if active_filters %} (active){% endif %}</summary>
     <div class="admission-filter-bar" data-plain-filters>
       {{extra_filters}}
-      {{field('challan_no','Challan No.')}}
-      {{field('due_date','Due Date',type='date')}}
-      <div class="admission-filter-actions"><button type="submit">Apply filters</button><a href="{{url_for('ops.fees',mode=mode)}}">Clear filters</a></div>
+      <div class="admission-filter-actions"><button type="submit">Apply filters</button></div>
     </div>
   </details>
-</form>
-<form id="challan-column-filters" method="get" aria-label="Filter by challan column">
-  {% for key,value in return_filters.items() if key not in column_filter_names %}
-  <input type="hidden" name="{{key}}" value="{{value}}">
-  {% endfor %}
 </form>
 {% else %}
 <form class="admission-filter-bar" method="get" aria-label="Filter fee challans">
@@ -174,7 +165,7 @@
     <h2>Challans <span class="schoolflow-result-count">{{rows|length}}</span></h2>
     <div class="pay-print-table-tools">
       <button type="button" class="secondary challan-column-toggle" aria-controls="challan-filter-row" aria-expanded="true">Column filters</button>
-      <button type="submit" form="challan-column-filters" class="secondary challan-column-apply">Apply column filters</button>
+      <button type="submit" form="challan-column-filters" class="secondary challan-column-apply">Search</button>
       {{print_settings}}
       {% if mode == 'challans' %}
       <details class="pay-print-disclosure">

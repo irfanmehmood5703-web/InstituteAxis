@@ -100,7 +100,7 @@ class OperationTests(unittest.TestCase):
             self.assertIn(b'Test Pupil',response.data,path)
             self.assertNotIn(b'Another Pupil',response.data,path)
 
-    def test_challan_registers_show_the_four_primary_filters_and_combine_them(self):
+    def test_challan_registers_keep_one_visible_search_per_column(self):
         target = self.bill(month='2026-09')
         self.bill(month='2026-10')
         db.session.add(self.rm['student'](student_id=self.s.id, data={'family_no': 'F-QUICK'}))
@@ -123,11 +123,12 @@ class OperationTests(unittest.TestCase):
             })
             self.assertEqual(page.status_code, 200)
             html = page.get_data(as_text=True)
-            form = re.search(r'<form class="pay-print-filters".*?</form>', html, re.S)[0]
-            primary = form.split('<details', 1)[0]
-            for field in ('q', 'family_no', 'class_name', 'bill_month'):
-                self.assertIn(f'name="{field}"', primary)
-                self.assertEqual(form.count(f'name="{field}"'), 1)
+            form = re.search(r'<form id="challan-column-filters".*?</form>', html, re.S)[0]
+            self.assertIn('type="hidden" name="q"', form)
+            header_row = re.search(r'<tr id="challan-filter-row".*?</tr>', html, re.S)[0]
+            for field in ('challan_no', 'student_name', 'family_no', 'class_name', 'bill_month', 'due_date', 'bill_status'):
+                self.assertNotIn(f'name="{field}"', form)
+                self.assertIn(f'name="{field}"', header_row)
             self.assertNotIn('More filters (active)', form)
             self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
 
@@ -145,7 +146,7 @@ class OperationTests(unittest.TestCase):
             header_row = re.search(r'<tr id="challan-filter-row".*?</tr>', html, re.S)[0]
             for name in ('challan_no', 'student_name', 'family_no', 'class_name', 'bill_month', 'due_date', 'bill_status'):
                 self.assertRegex(header_row, rf'form="challan-column-filters" name="{name}"')
-            self.assertIn('name="bill_month_from" value="2026-08"', html)
+            self.assertRegex(html, r'name="bill_month_from"[^>]*value="2026-08"')
             self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
             unmatched = self.client.get(f'/workspace/fees/{mode}', query_string={'due_date': '2026-09-11'})
             self.assertNotIn(b'data-challan-balance=', unmatched.data)

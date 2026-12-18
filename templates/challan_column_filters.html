@@ -13,7 +13,13 @@
   <td></td>
   <td>{{input('challan_no', 'Filter by challan number', '#')}}</td>
   <td>{{input('student_name', 'Filter by student name', 'Student name')}}</td>
-  <td>{{input('family_no', 'Filter by exact family number', 'Family no.')}}</td>
+  <td>
+    <input form="challan-column-filters" name="family_no" type="search" list="challan-family-numbers"
+           aria-label="Filter by family number" placeholder="Family no." value="{{selected_family}}" maxlength="160">
+    <datalist id="challan-family-numbers">
+      {% for number, guardian in family_options %}<option value="{{number}}" label="{{guardian}}">{% endfor %}
+    </datalist>
+  </td>
   <td>{{select('class_name', 'Filter by class', [('', 'All classes')] + filter_choices.get('class_name', []))}}</td>
   <td>{{input('bill_month', 'Filter by challan month', type='month')}}</td>
   <td>{{input('due_date', 'Filter by due date', type='date')}}</td>

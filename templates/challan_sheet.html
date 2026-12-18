@@ -25,7 +25,7 @@
 {% macro student_media(entry, c) %}
 {% set reference_qr = c.show_challan_qr and entry.reference_qr %}
 {% if c.show_photo or reference_qr or entry.payment_qr %}
-<table class="sf-fee-media" aria-label="Student photo and challan QR codes">
+<table class="sf-fee-media" aria-label="Student photo and challan QR codes" style="--fee-media-cells:{{[c.show_photo, reference_qr, entry.payment_qr]|select|list|length}}">
   <tbody><tr>
     {% if c.show_photo %}
     <td>
@@ -47,7 +47,7 @@
 {% endmacro %}
 
 {% macro sheet(page) %}{% set c=page.config %}{% set labels=[c.copy_1,c.copy_2,c.copy_3]|reject('equalto','')|list %}
-<article class="sf-fee-sheet sf-fee-{{c.layout}}" style="--fee-primary:{{c.primary}};--fee-secondary:{{c.secondary}};--fee-paper:{{c.paper}};--fee-ink:{{c.ink}};--fee-copies:{{labels|length}}">
+<article class="sf-fee-sheet sf-fee-{{c.layout}}" style="--fee-primary:{{c.primary}};--fee-secondary:{{c.secondary}};--fee-paper:{{c.paper}};--fee-ink:{{c.ink|readable_challan_ink(c.paper)}};--fee-accent-ink:{{c.primary|readable_challan_ink(c.paper)}};--fee-primary-ink:{{c.paper|readable_challan_ink(c.primary)}};--fee-secondary-ink:{{c.ink|readable_challan_ink(c.secondary)}};--fee-copies:{{labels|length}}">
 {% for label in labels %}<section class="sf-fee-copy">{{school_heading(page, c)}}{% if c.bank_name or c.account_title or c.account_no or c.iban %}<div class="sf-fee-bank"><table class="sf-fee-data" aria-label="Bank payment details"><thead><tr><th colspan="2">Bank payment details</th></tr></thead><tbody>{% for k,label in [('bank_name','Bank name'),('account_title','Account title'),('account_no','Account number'),('iban','IBAN')] %}{% if c[k] %}<tr><th scope="row">{{label}}</th><td>{{c[k]}}</td></tr>{% endif %}{% endfor %}</tbody></table></div>{% endif %}<h3>{{label}}</h3>
 {% if page.family %}<p><strong>Family {{page.family}}</strong> · Selected challans only</p>{% endif %}
 {% for entry in page.entries %}{% set b=entry.bill %}{% set s=entry.student %}<div class="sf-fee-student">

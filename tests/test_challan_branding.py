@@ -203,11 +203,24 @@ class ChallanBrandingTests(unittest.TestCase):
         self.assertLess(page.data.index(b'Bank payment details'),page.data.index(b'class="sf-fee-student"'))
         self.assertEqual(page.data.count(b'DEMO-ACCOUNT'),3);self.assertEqual(page.data.count(b'alt="Challan reference QR"'),3)
         self.assertIn(b'No student',page.data)
-        payload=json.loads(make.call_args[0][0]);self.assertEqual(payload['challan'],str(self.bill.id));self.assertIn('reference',payload);self.assertNotIn(self.s.name,make.call_args[0][0]);self.assertNotIn('2000',make.call_args[0][0])
+        payload = json.loads(make.call_args[0][0])
+        self.assertEqual(payload, {
+            'challan': str(self.bill.id),
+            'reference': app.extensions['challan_consumer_helpers']['many']([self.bill])[self.bill.id],
+            'type': 'InstituteAxis fee challan',
+        })
         raw=base64.b64decode(re.search(rb'src="data:image/png;base64,([^"]+)"',page.data)[1]);self.assertEqual(Image.open(io.BytesIO(raw)).format,'PNG')
         self.assertEqual(original,(self.bill.total,self.bill.paid,self.bill.discount,self.bill.version))
         self.post(show_challan_qr='',show_photo='');page=self.print();self.assertNotIn(b'alt="Challan reference QR"',page.data);self.assertNotIn(b'No student',page.data)
         self.assertEqual(self.c.get('/workspace/core/fees/challan-branding/student-photo/'+str(self.bill.id)).status_code,404)
+
+    def test_text_colours_keep_the_requested_challan_backgrounds(self):
+        colours = dict(primary='#ffe600', secondary='#173ea9', paper='#ffffff', ink='#e5e5e5')
+        self.assertEqual(self.post(**colours).status_code, 302)
+        html = self.print().get_data(as_text=True)
+        self.assertIn('--fee-primary:#ffe600;--fee-secondary:#173ea9;--fee-paper:#ffffff', html)
+        self.assertIn('--fee-ink:#000000;--fee-accent-ink:#000000;--fee-primary-ink:#000000', html)
+        self.assertEqual(self.row().data['ink'], colours['ink'])
 
     def test_preview_qr_and_settings_need_no_bank_link_or_student_photo(self):
         response=self.post(action='preview',show_photo='1',show_challan_qr='1',bank_name='Example Bank',account_no='DEMO-ACCOUNT')
