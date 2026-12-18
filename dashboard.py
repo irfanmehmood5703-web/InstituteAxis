@@ -194,7 +194,9 @@ def configure_dashboard(app, db):
         rows=model.query.filter_by(status='Pending').order_by(model.id).all()
         links={kind:url_for('ops.register',kind=kind) for kind in SCHEMAS}
         links['salary-plans']=url_for('ops.plans')
-        return render_template('dashboard_pending.html',title='Pending Approvals',rows=rows,titles=TITLES,links=links)
+        links['staff-payment-approval'] = url_for('staff_access.payment_requests')
+        titles = {**TITLES, 'staff-payment-approval': 'Challan Payment Approval'}
+        return render_template('dashboard_pending.html',title='Pending Approvals',rows=rows,titles=titles,links=links)
 
     @bp.route('/layout',methods=['POST'])
     def update():

@@ -298,20 +298,26 @@ def configure_staff_access(app,db,Student,Employee):
         except ValueError:raise ValueError('Choose the payment date explicitly.')
         today=datetime.now(ZoneInfo('Asia/Karachi')).date();mode=p.data.get('payment_mode','none')
         if paid>today or (mode=='day' and paid!=today) or (mode=='month' and paid.strftime('%Y-%m')!=today.strftime('%Y-%m')) or (mode=='custom' and (today-paid).days>p.data.get('payment_days',0)):abort(403,'This payment date is outside the staff account limit.')
-    def payment_snapshot(form, endpoint):
+    def requested_payment_amounts(form):
         from operations import money
-        Bill=ops['bill'];selected=[];scope=set()
-        requested={}
-        for key,value in form.items():
-            match=re.fullmatch(r'(amount|discount)_(\d+)',key)
-            line=re.fullmatch(r'line_(amount|discount)_(\d+)_(\d+)',key)
-            if not (match or line) or not money(value):
+        amounts = {}
+        for key, value in form.items():
+            match = re.fullmatch(r'(amount|discount)_(\d+)', key)
+            line = re.fullmatch(r'line_(amount|discount)_(\d+)_(\d+)', key)
+            if not (match or line) or not (amount := money(value)):
                 continue
-            kind,raw=(match or line).groups()[:2]
-            if len(raw)>10 or line and len(line[3])>6:raise ValueError('Reload the payment form.')
-            if endpoint=='ops.batch_payment' and (line or kind=='discount'):
+            kind, raw = (match or line).groups()[:2]
+            if len(raw)>10 or line and len(line[3])>6:
+                raise ValueError('Reload the payment form.')
+            amounts.setdefault(int(raw), []).append((kind, int(line[3]) if line else None, amount))
+        return amounts
+
+    def payment_snapshot(form, endpoint):
+        Bill=ops['bill'];selected=[];scope=set()
+        requested = requested_payment_amounts(form)
+        for items in requested.values():
+            if endpoint=='ops.batch_payment' and any(index is not None or kind=='discount' for kind,index,_ in items):
                 raise ValueError('Use the individual challan form for fee particulars or discounts.')
-            requested.setdefault(int(raw),[]).append((kind,int(line[3]) if line else None,money(value)))
         special=None
         if raw_special:=form.get('special_fee'):
             if not re.fullmatch(r'[1-9][0-9]{0,9}',raw_special):raise ValueError('Choose the special fee again.')
@@ -407,7 +413,8 @@ def configure_staff_access(app,db,Student,Employee):
             return redirect(url_for('staff_access.payment_requests'))
         rows=Workflow.query.filter_by(kind='staff-payment-approval').order_by(Workflow.id.desc()).all()
         if principal:rows=[r for r in rows if r.data.get('requester')==principal.id or set(r.data.get('campuses',[]))<=grant(principal,'fees.approve')]
-        return render_template('staff_payment_requests.html',title='Challan Payment Approvals',rows=rows,principal=principal)
+        amounts = {row.id: requested_payment_amounts(row.data['form']) for row in rows}
+        return render_template('staff_payment_requests.html',title='Challan Payment Approvals',rows=rows,principal=principal,amounts=amounts)
     app.extensions['staff_access_helpers']=dict(resolve=resolve,authenticate=authenticate,grant=grant,teacher_app_grant=teacher_app_grant,campuses=campuses,permissions=PERMISSIONS,grid_preferences=grid_preferences)
     app.register_blueprint(bp)
 
