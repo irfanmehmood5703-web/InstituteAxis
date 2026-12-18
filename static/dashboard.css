@@ -128,9 +128,10 @@
 }
 
 .dashboard-summary {
+  --summary-gap: 12px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--summary-gap);
 }
 
 .dashboard-metric {
@@ -489,7 +490,7 @@ a.dashboard-metric:hover {
 
 @container (max-width: 510px) {
   .dashboard-summary {
-    gap: 8px;
+    --summary-gap: 8px;
   }
 
   .dashboard-overview {
@@ -547,8 +548,55 @@ a.dashboard-metric:hover {
 }
 
 @media screen {
-  .school-dashboard .personal-dashboard { grid-auto-rows:auto; align-items:stretch; align-content:start; }
-  .school-dashboard .personal-dashboard > .widget { grid-row-end:auto; align-self:stretch; height:auto; min-height:0; }
+  .dashboard-summary {
+    --summary-columns: 4;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-summary > .dashboard-metric {
+    flex: 1 1 calc((100% - (var(--summary-columns) - 1) * var(--summary-gap)) / var(--summary-columns));
+  }
+
+  .school-dashboard .dashboard-grid.personal-dashboard {
+    --widget-columns: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    align-content: start;
+    gap: var(--widget-gap);
+  }
+
+  .school-dashboard .personal-dashboard.columns-2 { --widget-columns: 2; }
+  .school-dashboard .personal-dashboard.columns-3 { --widget-columns: 3; }
+
+  .school-dashboard .personal-dashboard > .widget {
+    flex: 1 1 calc((100% - (var(--widget-columns) - 1) * var(--widget-gap)) / var(--widget-columns));
+    height: auto;
+    min-height: 0;
+  }
+
+  .school-dashboard .personal-dashboard > :is(.is-expanded, [data-dashboard-widget="months"], .form-card) {
+    flex-basis: 100%;
+  }
+
+  .school-dashboard [data-dashboard-widget="months"].is-expanded { --monthly-chart-height: 245px; }
   .school-dashboard .widget-head { min-height:56px; padding:10px 14px; }
   .school-dashboard .widget-body { flex:1 0 auto; padding:12px 14px; }
+
+  @media (max-width: 1000px) {
+    .school-dashboard .personal-dashboard.columns-3 { --widget-columns: 2; }
+  }
+
+  @media (max-width: 650px) {
+    .school-dashboard .personal-dashboard:is(.columns-2, .columns-3) { --widget-columns: 1; }
+  }
+
+  @container (max-width: 730px) {
+    .dashboard-summary { --summary-columns: 2; }
+  }
+
+  @container (max-width: 310px) {
+    .dashboard-summary { --summary-columns: 1; }
+  }
 }
