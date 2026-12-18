@@ -18,9 +18,9 @@
 </label>
 {% endmacro %}
 
-{% macro fee_students(choices, campus_values=none, class_values=none, student_status=false, include_family=true, include_class=true, include_student_name=true) %}
+{% macro fee_students(choices, campus_values=none, class_values=none, student_status=false, include_family=true, include_class=true, include_student_name=true, exclude=()) %}
   {% for key,label in [('sid','SID'),('admission_no','Admission No.'),('roll_no','Roll No.'),('student_name','Student Name'),('father','Father / Guardian'),('mobile','Mobile'),('family_no','Family No.')] %}
-    {% if (key != 'family_no' or include_family) and (key != 'student_name' or include_student_name) %}{{field(key,label)}}{% endif %}
+    {% if key not in exclude and (key != 'family_no' or include_family) and (key != 'student_name' or include_student_name) %}{{field(key,label)}}{% endif %}
   {% endfor %}
   {% for key,label in [('campus','Campus'),('class_name','Class'),('section','Section'),('group_name','Group'),('academic_session','Session'),('gender','Gender')] %}
     {% set values = choices.get(key,[]) %}
@@ -30,7 +30,7 @@
       {% for option in extra %}{% set combined.values = combined.values+[(option,option)] %}{% endfor %}
       {% set values = combined.values %}
     {% endif %}
-    {% if key != 'class_name' or include_class %}{{field(key,label,[('', scope_default(key,label))]+values)}}{% endif %}
+    {% if key not in exclude and (key != 'class_name' or include_class) %}{{field(key,label,[('', scope_default(key,label))]+values)}}{% endif %}
   {% endfor %}
   {% if student_status %}
     {{field('student_status','Student Status',[('','All Students'),('Active','Enrolled'),('left-students','Left Students'),('non-active','Non-active')])}}

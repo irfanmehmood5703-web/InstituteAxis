@@ -952,6 +952,7 @@ def configure_operations(app, db, Student, Employee):
 
     @bp.route('/fees/<mode>')
     def fees(mode):
+        from workspace_actor import scopes
         if mode == 'payments' and request.args.get('payment_popup') == '1':
             # The parent page refreshes with its existing filters and renders the confirmation.
             return '', 200
@@ -969,13 +970,39 @@ def configure_operations(app, db, Student, Employee):
                 from sqlalchemy import or_
                 query = query.filter(or_(Student.name.ilike(pattern, escape='\\'), Student.admission_no.ilike(pattern, escape='\\'), Student.phone.ilike(pattern, escape='\\')))
             status_students = query.order_by(Student.id.desc()).limit(100).all()
+        helpers = app.extensions['record_helpers']
+        filter_choices = helpers['choices']()
         family_groups=[]
         family_by_student={}
+        register_profiles = {}
+        register_students = {}
         selected_family=request.args.get('family_no','').strip()[:160]
         family_context=mode in ('payments','challans')
         summary=family_summary(selected_family,*challan_period()) if family_context and selected_family else None
         if family_context:
-            family_by_student=app.extensions['record_helpers']['family_numbers'](b.student_id for b in rows)
+            register_students = {pupil.id: pupil for pupil in Student.query.filter(
+                Student.id.in_({bill.student_id for bill in rows})
+            )}
+            register_profiles = helpers['raw_many']('student', list(register_students.values()))
+            family_by_student = {sid: data.get('family_no', '') for sid, data in register_profiles.items()}
+            detail = rm['student']
+            choice_fields = ('campus', 'class_name', 'section', 'academic_session')
+            existing = Student.query.filter_by(status='Active').outerjoin(detail, detail.student_id == Student.id).with_entities(
+                detail.data['campus'].as_string(), Student.class_name, detail.data['section'].as_string(),
+                detail.data['academic_session'].as_string(),
+            ).distinct()
+            allowed_campuses = scopes(app, 'fees.view')
+            if allowed_campuses is not None:
+                existing = existing.filter(detail.data['campus'].as_string().in_(allowed_campuses))
+            options = {key: {item[0] for item in filter_choices.get(key, [])} for key in choice_fields}
+            for values in existing:
+                for key, value in zip(choice_fields, values):
+                    if value:
+                        options[key].add(value)
+            filter_choices = {**filter_choices, **{
+                key: [(value, value) for value in sorted(values, key=str.casefold)]
+                for key, values in options.items()
+            }}
             groups={}
             for bill in rows:
                 family_no=family_by_student.get(bill.student_id)
@@ -992,7 +1019,7 @@ def configure_operations(app, db, Student, Employee):
             school_totals = fee_register_totals(
                 bill for bill in dashboard_bill_rows() if counts_toward_dashboard_dues(bill.student_status)
             )
-        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if family_context else {},title=titles.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:db.session.get(Student,id),details=details,status_students=status_students,filter_choices=app.extensions['record_helpers']['choices'](),displayed_totals=displayed_totals,school_totals=school_totals)
+        return render('fees.html',is_special_only=is_special_only,return_filters=payment_register_filters() if family_context else {},title=titles.get(mode,'Pay or Print Fee Challans'),rows=rows,mode=mode,receipts=receipts,family_groups=family_groups,family_by_student=family_by_student,family_context=family_context,family_summary=summary,family_options=family_options() if family_context else [],selected_family=selected_family,student=lambda id:register_students.get(id) or db.session.get(Student,id),details=details,status_students=status_students,filter_choices=filter_choices,register_profiles=register_profiles,adjust_scopes=scopes(app,'fees.adjust') if family_context else (),displayed_totals=displayed_totals,school_totals=school_totals)
 
     @bp.route('/generate-challans',methods=['GET','POST'])
     def generate_challans():

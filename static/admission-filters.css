@@ -602,6 +602,10 @@
     font: inherit;
   }
 
+  .pay-print-register :is(.challan-col-campus, .challan-col-class_name, .challan-col-section, .challan-col-academic_session) {
+    min-width: 115px;
+  }
+
   .pay-print-register .challan-row > :nth-child(-n+3) {
     background: var(--sf-row, #f3faf6);
   }

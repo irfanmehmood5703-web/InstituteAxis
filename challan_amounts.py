@@ -15,6 +15,7 @@ from workspace_actor import actor,csrf,scopes,stamp
 
 LIMIT=99999999900
 PROTECTED={'late_fee','late_fee_forward','attendance_fine','special_fee'}
+MANUAL_FINE = {'key':'Manual Fine', 'label':'Manual Fine', 'version':1, 'timing':'manual_fine'}
 
 def adjusted_lines(lines,head,direction,change_by,value,request_id):
     """Pure calculation, integer paisa and half-up percentage rounding."""
@@ -81,7 +82,9 @@ def configure_challan_amounts(app,db,Student):
         rows=R['settings'].query.filter_by(category=key).order_by(R['settings'].value).all()
         allowed=scopes(app,'fees.view') if key=='campus' else None
         return [r.value for r in rows if allowed is None or r.value in allowed]
-    def heads():return {h['key']:h for h in app.extensions['fee_setup_helpers']['heads']() if h['timing']!='fine'}
+    def heads():
+        return {**{h['key']:h for h in app.extensions['fee_setup_helpers']['heads']() if h['timing']!='fine'},
+                MANUAL_FINE['key']: MANUAL_FINE}
     def selected():
         raw=request.form.getlist('ids')
         if not raw or len(raw)>100 or any(not re.fullmatch(r'[1-9][0-9]{0,11}',v) for v in raw):raise ValueError('Select 1–100 challans on this page.')
@@ -121,6 +124,8 @@ def configure_challan_amounts(app,db,Student):
     def calculate(bills,people,operation,nonce):
         head=heads().get(operation['head'])
         if not head:raise ValueError('Choose a configured fee head. Fine-policy heads use their own workflow.')
+        if head == MANUAL_FINE and (len(bills) != 1 or operation['direction'] != 'increase' or operation['change_by'] != 'absolute'):
+            raise ValueError('A manual fine must be a fixed amount added to one challan.')
         rows=[]
         for b in bills:
             if people[b.id]['status'] in FORMER_STUDENT_STATUSES:
@@ -162,6 +167,9 @@ def configure_challan_amounts(app,db,Student):
         if distance<0 or distance>11:raise ValueError('Choose a range of up to 12 months, with To on or after From.')
         Family=R['family']
         q=Bill.query.join(Student,Student.id==Bill.student_id).outerjoin(Detail,Detail.student_id==Student.id).outerjoin(Family,Family.id==Detail.family_id).filter(Bill.month>=start,Bill.month<=end)
+        fine_bill = request.args.get('fine_bill', type=int)
+        if fine_bill:
+            q = q.filter(Bill.id == fine_bill)
         students=app.extensions['record_helpers']['filter_students'](include_search=False).with_entities(Student.id)
         q=q.filter(Bill.student_id.in_(students),
                    (Student.status.is_(None)) | Student.status.not_in(FORMER_STUDENT_STATUSES))
@@ -190,7 +198,10 @@ def configure_challan_amounts(app,db,Student):
         for bid,day in db.session.query(Receipt.bill_id,db.func.max(Receipt.day)).filter(Receipt.voided==False,Receipt.bill_id.in_([b.id for b in bills])).group_by(Receipt.bill_id).all():latest[bid]=day
         def link(**kw):
             args=request.args.to_dict();args.update(kw);return url_for('challan_amounts.index',**args)
-        return render_template('challan_amounts.html',title='Add Amount in Generated Challans',bills=bills,people=people,latest=latest,heads=list(heads().values()),start=start,end=end,total=total,page=page,pages=pages,size=size,options=options,filter_choices=app.extensions['record_helpers']['choices'](),link=link,adjust_scopes=scopes(app,'fees.adjust'),pending_key='sf-challan-adjust-'+hashlib.sha256(json.dumps(binding()).encode()).hexdigest()[:24])
+        register = 'payments' if request.args.get('register') == 'payments' else 'challans'
+        pending_scope = [binding(), fine_bill] if fine_bill else binding()
+        pending_key = 'sf-challan-adjust-' + hashlib.sha256(json.dumps(pending_scope).encode()).hexdigest()[:24]
+        return render_template('challan_amounts.html',title='Add Fine to Challan' if fine_bill else 'Add Amount in Generated Challans',bills=bills,people=people,latest=latest,heads=list(heads().values()),start=start,end=end,total=total,page=page,pages=pages,size=size,options=options,filter_choices=app.extensions['record_helpers']['choices'](),link=link,adjust_scopes=scopes(app,'fees.adjust'),pending_key=pending_key,fine_bill=fine_bill,fine_head=MANUAL_FINE['key'],register=register)
     @bp.post('/preview')
     def preview():
         operation=parse();ids=selected();bills,people=load(ids);nonce=secrets.token_hex(16);who=actor(app)

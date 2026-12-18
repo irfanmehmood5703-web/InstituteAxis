@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const dialog=document.querySelector('#challan-change-dialog');if(!dialog)return;
  const form=dialog.querySelector('form'),open=document.querySelector('[data-change-open]'),counter=document.querySelector('[data-amount-selected]'),all=document.querySelector('[data-amount-all]');
  const choices=[...document.querySelectorAll('[data-amount-id]:not(:disabled)')],preview=dialog.querySelector('[data-change-preview]'),error=dialog.querySelector('[data-change-error]'),token=form.elements.review_token,apply=form.querySelector('[value=apply]'),previewButton=form.querySelector('[value=preview]');
- const key=form.dataset.pendingKey,csrf=form.elements._csrf.value;let busy=false,serial=0,pending=null;
+ const key=form.dataset.pendingKey,csrf=form.elements._csrf.value,fineHead=form.dataset.fineHead;let busy=false,serial=0,pending=null;
  const quick=dialog.querySelector('[data-quick-head]'),quickInput=dialog.querySelector('#amount-new-head'),quickButton=dialog.querySelector('[data-create-head]'),quickMessage=dialog.querySelector('[data-create-head-message]');
  quickButton.addEventListener('click',async()=>{
   if(busy||pending)return;
@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const remember=fields=>{pending=fields;try{sessionStorage.setItem(key,JSON.stringify(fields));}catch{}};
  const forget=()=>{pending=null;try{sessionStorage.removeItem(key);}catch{}};
  const selected=()=>choices.filter(box=>box.checked);
- const sync=()=>{const n=selected().length;counter.textContent=n+' selected';open.disabled=!n&&!pending;open.textContent=pending?'Resume reviewed change':'Change amount…';all.checked=n>0&&n===choices.length;all.indeterminate=n>0&&n<choices.length;};
+ const sync=()=>{const n=selected().length;counter.textContent=n+' selected';open.disabled=!n&&!pending;open.textContent=pending?'Resume reviewed change':fineHead?'Add fine…':'Change amount…';all.checked=n>0&&n===choices.length;all.indeterminate=n>0&&n<choices.length;};
  const lockControls=disabled=>form.querySelectorAll('input:not([type=hidden]),select,textarea').forEach(el=>{el.disabled=disabled;});
  const invalidate=()=>{if(pending)return;serial++;token.value='';apply.disabled=true;apply.textContent='Apply reviewed change';error.hidden=true;preview.textContent='Details changed. Preview again before applying.';};
  const controls=()=>{const percent=form.elements.change_by.value==='percentage';dialog.querySelector('[data-value-label]').textContent=percent?'Percentage (%)':'Amount (Rs.)';form.elements.amount.max=percent?(form.elements.direction.value==='decrease'?'100':'10000'):'999999999';};
@@ -54,6 +54,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(pending){showPending();return;}
   const boxes=selected();if(!boxes.length||boxes.length>100)return;
   form.reset();lockControls(false);dialog.querySelector('[data-dialog-count]').textContent=boxes.length;
+  if(fineHead)form.elements.head.value=fineHead;
   const holder=form.querySelector('[data-change-ids]');holder.replaceChildren();
   boxes.forEach(box=>{const input=document.createElement('input');input.type='hidden';input.name='ids';input.value=box.value;holder.append(input);});
   invalidate();preview.textContent='Choose a fee head and an amount to review what each challan becomes.';controls();previewButton.disabled=false;dialog.showModal();
@@ -72,7 +73,12 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(response.redirected)throw Error('Your sign-in changed. Reload the page and sign in again.');
    let result;try{result=await response.json();}catch{const e=Error('The server reply could not be confirmed. Retry this same reviewed change or check History.');e.keepReview=action==='apply';throw e;}
    if(!response.ok){const e=Error(result.error||'The change could not be reviewed.');e.keepReview=action==='apply'&&response.status>=500;throw e;}
-   if(action==='apply'){forget();window.location.reload();return;}
+   if(action==='apply'){
+    forget();
+    if(form.dataset.fineReturnUrl)window.location.assign(form.dataset.fineReturnUrl);
+    else window.location.reload();
+    return;
+   }
    if(requestSerial!==serial||!dialog.open)return;
    preview.innerHTML=result.html;token.value=result.review_token;
   }catch(e){
@@ -83,5 +89,5 @@ document.addEventListener('DOMContentLoaded',()=>{
    busy=false;lockControls(!!pending);form.querySelectorAll('button').forEach(button=>{button.disabled=false;});apply.disabled=!token.value;previewButton.disabled=!!pending;apply.textContent=pending?'Retry reviewed change':'Apply reviewed change';sync();
   }
  });
- if(pending)showPending();
+ if(pending)showPending();else if(fineHead&&selected().length===1)open.click();
 });

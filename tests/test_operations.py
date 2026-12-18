@@ -181,6 +181,36 @@ class OperationTests(unittest.TestCase):
                     if not expected:
                         self.assertIn(b'No challans match the selected filters.', page.data)
 
+    def test_challan_register_student_columns_show_and_filter_the_saved_profile(self):
+        target = self.bill()
+        other = Student(admission_no='ALT-FEE-21', name='Other pupil', class_name='Class One', status='Active')
+        self.s.class_name = 'Imported Class'
+        db.session.add(other)
+        db.session.flush()
+        db.session.add_all([
+            self.rm['student'](student_id=self.s.id, data={'roll_no': '27', 'campus': 'RazaAbad', 'section': 'B',
+                                                          'academic_session': '2026-27'}),
+            self.rm['student'](student_id=other.id, data={'roll_no': '28', 'campus': 'West Campus', 'section': 'A',
+                                                         'academic_session': '2027-28'}),
+            self.m['bill'](student_id=other.id, month='2026-09', due=date(2026, 9, 10),
+                           lines=[dict(particular='Tuition Fee', amount=100000)]),
+        ])
+        db.session.commit()
+        filters = {'sid': self.s.id, 'admission_no': self.s.admission_no, 'roll_no': '27',
+                   'father': 'Test Guardian', 'campus': 'RazaAbad', 'class_name': 'Imported Class',
+                   'section': 'B', 'academic_session': '2026-27'}
+        for mode in ('challans', 'payments'):
+            page = self.client.get(f'/workspace/fees/{mode}', query_string=filters)
+            self.assertEqual(page.status_code, 200)
+            html = page.get_data(as_text=True)
+            self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
+            for key, value in filters.items():
+                self.assertIn(f'class="challan-col-{key}">{value}</td>', html)
+                self.assertEqual(html.count(f'name="{key}"'), 1)
+            self.assertIn('<option value="Imported Class" selected>', html)
+            self.assertIn('<option value="Class One" ', html)
+            self.assertIn('>Add Fine</a>', html)
+
     def test_challan_register_month_range_includes_both_boundaries(self):
         months = ('2026-12', '2027-01', '2027-02', '2027-03', '2027-04')
         bills = {month: str(self.bill(month=month).id) for month in months}
@@ -345,7 +375,7 @@ class OperationTests(unittest.TestCase):
             self.assertIsNotNone(footer)
             row = re.search(rf'data-fee-totals="{scope}">(.*?)</tr>', footer[1], re.S)
             self.assertIsNotNone(row)
-            heading = re.search(r'<th scope="row" colspan="7">(.*?)</th>', row[1])
+            heading = re.search(r'<th scope="row" colspan="14">(.*?)</th>', row[1])
             self.assertIsNotNone(heading)
             return heading[1], re.findall(r'<td>(.*?)</td>', row[1])
 

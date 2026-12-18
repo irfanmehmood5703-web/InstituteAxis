@@ -20,10 +20,19 @@
       {% for number, guardian in family_options %}<option value="{{number}}" label="{{guardian}}">{% endfor %}
     </datalist>
   </td>
-  <td>{{select('class_name', 'Filter by class', [('', 'All classes')] + filter_choices.get('class_name', []))}}</td>
+  {% set select_columns = {'campus':'All campuses','class_name':'All classes','section':'All sections','academic_session':'All sessions'} %}
+  {% for key,label in profile_columns %}
+  <td class="challan-col-{{key}}">
+    {% if key in select_columns %}
+    {{select(key, 'Filter by ' ~ label, [('', select_columns[key])] + filter_choices.get(key, []))}}
+    {% else %}
+    {{input(key, 'Filter by ' ~ label, label)}}
+    {% endif %}
+  </td>
+  {% endfor %}
   <td>{{input('bill_month', 'Filter by challan month', type='month')}}</td>
   <td>{{input('due_date', 'Filter by due date', type='date')}}</td>
   <td colspan="4"></td>
   <td>{{select('bill_status', 'Filter by challan status', [('', 'Any status'), ('Unpaid', 'Unpaid'), ('Partially Paid', 'Partially paid'), ('Fully Paid', 'Fully paid')])}}</td>
-  {% if mode == 'payments' %}<td></td>{% endif %}
+  <td></td>
 </tr>

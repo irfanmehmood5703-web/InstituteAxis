@@ -39,6 +39,37 @@ class ChallanAmountTests(unittest.TestCase):
         self.assertEqual(self.tenant(lambda:app.extensions['challan_amount_models']['line'].query.count()),1)
         page=self.c.get(self.path+'/'+str(bid)+'/history');self.assertEqual(page.status_code,200);self.assertIn(b'Fictional notebook charge',page.data)
         self.assertEqual(self.tenant(lambda:self.ops['audit'].query.filter_by(action='Change generated challan amount').count()),1)
+    def test_manual_fine_is_posted_to_only_the_selected_challan_and_appears_in_print(self):
+        bid = self.bill(paid=100000)
+        other = self.bill()
+        path = self.path + f'?fine_bill={bid}&from=2027-03&to=2027-03'
+        page = self.c.get(path)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'data-fine-head="Manual Fine"', page.data)
+        self.assertIn(f'data-amount-id value="{bid}"'.encode(), page.data)
+        self.assertNotIn(f'data-amount-id value="{other}"'.encode(), page.data)
+        data = self.data(bid, head='Manual Fine', amount='250')
+        token = self.preview(data)
+        self.assertEqual(self.apply(data, token).status_code, 200)
+        self.assertTrue(self.apply(data, token).json['already_saved'])
+        saved = self.saved(bid)
+        self.assertEqual((saved['paid'], saved['total'], saved['remaining']), (100000, 375000, 275000))
+        self.assertEqual(self.saved(other)['total'], 350000)
+        self.assertEqual(saved['lines'][-1]['display_name'], 'Manual Fine')
+        for mode in ('challans', 'payments'):
+            register = self.c.get(f'/workspace/fees/{mode}?challan_no={bid}')
+            self.assertEqual(register.status_code, 200)
+            self.assertIn(b'data-challan-balance="275000"', register.data)
+        payment = self.c.get(f'/workspace/pay?student_id=1&bill_id={bid}')
+        self.assertEqual(payment.status_code, 200)
+        self.assertIn(b'Manual Fine', payment.data)
+        printed = self.post('/workspace/fee-action', data={'action':'branded', 'ids':str(bid)})
+        self.assertEqual(printed.status_code, 200)
+        self.assertIn(b'Manual Fine', printed.data)
+        self.assertIn(b'2,750', printed.data)
+        bulk = self.post(self.path+'/preview', self.data([bid,other], head='Manual Fine', amount='250'))
+        self.assertEqual(bulk.status_code, 422)
+
     def test_paid_partial_and_discount_balances_and_receipts_retained(self):
         for paid,discount in [(100000,20000),(350000,0)]:
             bid=self.bill(paid=paid,discount=discount)

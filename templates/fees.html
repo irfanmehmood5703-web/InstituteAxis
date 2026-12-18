@@ -2,7 +2,7 @@
 {% macro pay_button(b,s) %}<button type="button" id="pay-challan-{{b.id}}" class="challan-action challan-pay" aria-label="Pay challan {{b.id}} for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,bill_id=b.id,mode='current' if is_special_only(b) else 'through')}}" data-payment-title="Pay · {{s.name}}">Pay</button>{% endmacro %}
 {% macro register_totals(totals, heading, scope) %}
 <tr class="fee-register-total" data-fee-totals="{{scope}}">
-  <th scope="row" colspan="7">{{heading}}</th>
+  <th scope="row" colspan="{{money_start}}">{{heading}}</th>
   <td>Rs. {{totals.payable|cash}}</td>
   <td>Rs. {{totals.discount|cash}}</td>
   <td>Rs. {{totals.paid|cash}}</td>
@@ -13,6 +13,8 @@
 {% endmacro %}
 {% block page_styles %}<link rel="stylesheet" href="{{asset_url('admission-filters.css')}}"><script src="{{asset_url('workspace-list-tools.js')}}" defer></script>{% if mode in ('challans','payments') %}<link rel="stylesheet" href="{{asset_url('family-search.css')}}"><script src="{{asset_url('family-search.js')}}" defer></script>{% endif %}{% endblock %}
 {% set compact_register = mode in ('payments', 'challans') %}
+{% set profile_columns = [('sid','SID'),('admission_no','Admission No.'),('roll_no','Roll No.'),('father','Father / Guardian'),('campus','Campus'),('class_name','Class'),('section','Section'),('academic_session','Session')] if compact_register else [('class_name','Class')] %}
+{% set money_start = 6 + profile_columns|length %}
 {% block page_help_control %}{% if not compact_register %}{{super()}}{% endif %}{% endblock %}
 {% block content %}<style>.challan-hint{position:relative}.challan-hint::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#183b31;color:#fff;font:500 12px/1.35 system-ui,sans-serif;padding:7px 10px;border-radius:6px;min-width:140px;max-width:220px;width:max-content;white-space:normal;box-shadow:0 3px 12px #0003;opacity:0;visibility:hidden;pointer-events:none;z-index:1000}.challan-hint:hover::after,.challan-hint:focus-visible::after,.challan-hint:focus-within::after{opacity:1;visibility:visible}@media(hover:none){.challan-hint:focus-within::after{opacity:1;visibility:visible}}</style>{% if compact_register %}
 <header class="pay-print-heading">
@@ -80,7 +82,7 @@
 {% if not compact_register %}
 {{field('bill_status','Challan Status',[('','Any status'),('Unpaid','Unpaid'),('Partially Paid','Partially Paid'),('Fully Paid','Fully Paid')])}}
 {% endif %}
-{{fee_students(filter_choices, include_family=not family_context, include_class=not compact_register, include_student_name=not compact_register)}}
+{{fee_students(filter_choices, include_family=not family_context, include_class=not compact_register, include_student_name=not compact_register, exclude=profile_columns|map(attribute=0)|list if compact_register else ())}}
 {% endset %}
 {% if compact_register %}
 <form id="challan-column-filters" class="pay-print-filters" method="get" aria-label="Filter fee challans">
@@ -96,7 +98,7 @@
     </div>
   </details>
   <details class="pay-print-more workspace-more-filters">
-    {% set active_filters = request.args.items()|rejectattr(0, 'in', ('q','challan_no','student_name','family_no','class_name','bill_month','due_date','bill_status','bill_month_from','bill_month_to'))|selectattr(1)|list %}
+    {% set active_filters = request.args.items()|rejectattr(0, 'in', ['q','challan_no','student_name','family_no','bill_month','due_date','bill_status','bill_month_from','bill_month_to'] + (profile_columns|map(attribute=0)|list))|selectattr(1)|list %}
     <summary>More filters{% if active_filters %} (active){% endif %}</summary>
     <div class="admission-filter-bar" data-plain-filters>
       {{extra_filters}}
@@ -192,27 +194,36 @@
     </div>
   </div>
   {% if not compact_register %}{{print_settings}}{{management_actions}}{% endif %}
-<div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>Student / SID</th><th>Family No.</th><th>Class</th><th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th>{% if mode != 'challans' %}<th>Actions</th>{% endif %}</tr>
+<div class="table admission-results"><table><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all displayed challans"></th><th>Challan</th><th>{{'Student Name' if compact_register else 'Student / SID'}}</th><th>Family No.</th>{% for key,label in profile_columns %}<th class="challan-col-{{key}}">{{label}}</th>{% endfor %}<th>Month</th><th>Due</th><th>Payable</th><th>Discount</th><th>Paid</th><th>Remaining</th><th>Status</th><th>Actions</th></tr>
 {% if compact_register %}{% include 'challan_column_filters.html' %}{% endif %}
 </thead><tbody>{% set fn=family_by_student if family_context else family_numbers(rows|map(attribute='student_id')|list) %}
 {% for group in (family_groups if family_context else ([{'bills': rows}] if rows else [])) %}
-{% for b in group.bills %}{% set s=student(b.student_id) %}<tr class="challan-row"><td><input type="checkbox" name="ids" value="{{b.id}}" data-challan-balance="{{b.remaining}}" aria-label="Select challan {{b.id}} for {{s.name}}"></td><td>#{{b.id}} {{'🔒' if b.frozen else ''}}</td><td class="result-person">{% if mode == 'payments' %}<div class="pay-print-student"><span>{{s.name}}<small>SID {{s.id}}</small></span>{{pay_button(b,s)}}</div>{% else %}{{s.name}}<small>SID {{s.id}}</small>{% endif %}</td><td>{{fn.get(s.id) or '—'}}</td><td>{{s.class_name}}</td><td class="challan-date">{{b.month}}</td><td class="challan-date">{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td>{% if mode != 'challans' %}<td><div class="row-actions challan-row-actions">
+{% for b in group.bills %}{% set s=student(b.student_id) %}{% set profile=register_profiles.get(s.id,{}) %}
+<tr class="challan-row"><td><input type="checkbox" name="ids" value="{{b.id}}" data-challan-balance="{{b.remaining}}" aria-label="Select challan {{b.id}} for {{s.name}}"></td><td>#{{b.id}} {{'🔒' if b.frozen else ''}}</td><td class="result-person">{% if mode == 'payments' %}<div class="pay-print-student"><span>{{s.name}}</span>{{pay_button(b,s)}}</div>{% else %}{{s.name}}{% if not compact_register %}<small>SID {{s.id}}</small>{% endif %}{% endif %}</td><td>{{fn.get(s.id) or '—'}}</td>
+{% for key,label in profile_columns %}
+<td class="challan-col-{{key}}">{{(s.id if key == 'sid' else s[key] if key in ('admission_no','father','class_name') else profile.get(key)) or '—'}}</td>
+{% endfor %}
+<td class="challan-date">{{b.month}}</td><td class="challan-date">{{b.due}}</td><td>{{b.total|cash}}</td><td>{{b.discount|cash}}</td><td>{{b.paid|cash}}</td><td><strong>{{b.remaining|cash}}</strong></td><td>{{b.state}}</td><td><div class="row-actions challan-row-actions">
+{% if compact_register and not b.frozen and (adjust_scopes is none or profile.get('campus','') in adjust_scopes) %}
+<a class="button secondary challan-add-fine" href="{{url_for('challan_amounts.index',fine_bill=b.id,from=b.month,to=b.month,register=mode)}}">Add Fine</a>
+{% endif %}
+{% if mode != 'challans' %}
 {% if mode != 'payments' %}{{pay_button(b,s)}}{% endif %}
 <button type="button" class="challan-hint challan-action challan-wallet" data-hint="Pay all dues" title="Pay all dues" aria-label="Pay all dues for {{s.name}}" data-payment-url="{{url_for('ops.pay',student_id=s.id,mode='all')}}" data-payment-title="Pay all dues · {{s.name}}">▣</button>
 <button type="button" class="challan-hint challan-action challan-installment" data-hint="Create installment" title="Create installment" aria-label="Create installment for challan #{{b.id}}" data-payment-url="{{url_for('ops.installment',bill_id=b.id)}}" data-payment-title="Installment · {{s.name}}">▤</button>
-</div></td>{% endif %}</tr>
+{% endif %}</div></td></tr>
 {% endfor %}
 {% if group.family_no %}
 <tr class="challan-family-total">
-  <th scope="row" colspan="7">Family total · {{group.family_no}}</th>
+  <th scope="row" colspan="{{money_start}}">Family total · {{group.family_no}}</th>
   <td><span class="family-amount-box"><span>Total Fee</span><strong>Rs. {{group.bills|sum(attribute='total')|cash}}</strong></span></td>
   <td>{{group.bills|sum(attribute='discount')|cash}}</td>
   <td>{{group.bills|sum(attribute='paid')|cash}}</td>
   <td><span class="family-amount-box family-remaining-box"><span>Remaining Balance</span><strong>Rs. {{group.bills|sum(attribute='remaining')|cash}}</strong></span></td>
-  <td colspan="{{1 if mode == 'challans' else 2}}"></td>
+  <td colspan="2"></td>
 </tr>
 {% endif %}
-{% else %}<tr><td colspan="{{12 if mode == 'challans' else 13}}" class="empty-state">{% if compact_register and return_filters.values()|select|list %}No challans match the selected filters.{% else %}No challans. Configure a fee plan and generate a test challan.{% endif %}</td></tr>{% endfor %}</tbody>
+{% else %}<tr><td colspan="{{money_start + 6}}" class="empty-state">{% if compact_register and return_filters.values()|select|list %}No challans match the selected filters.{% else %}No challans. Configure a fee plan and generate a test challan.{% endif %}</td></tr>{% endfor %}</tbody>
 {% if mode == 'payments' %}
 <tfoot class="fee-register-footer">
   {% if displayed_totals != school_totals %}
