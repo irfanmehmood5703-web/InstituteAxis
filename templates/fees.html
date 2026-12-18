@@ -76,11 +76,6 @@
 })();
 </script>{% endif %}
 {% set extra_filters %}
-{% if family_context %}
-{{field('bill_month_from','From month',type='month')}}
-{{field('bill_month_to','Through month',type='month')}}
-<p class="muted admission-filter-actions">Choose a single challan month or a month range, such as January through December. Family totals use the challans shown, with all payments applied to them.</p>
-{% endif %}
 {{field('bill_status','Challan Status',[('','Any status'),('Unpaid','Unpaid'),('Partially Paid','Partially Paid'),('Fully Paid','Fully Paid')])}}
 {{fee_students(filter_choices, include_family=not family_context, include_class=not compact_register)}}
 {% endset %}
@@ -91,8 +86,17 @@
   {{field('class_name','Class',[('','All Classes')]+filter_choices.get('class_name',[]))}}
   {{field('bill_month','Challan Month',type='month')}}
   <button type="submit">Search</button>
+  {% set using_range = not request.args.get('bill_month') and (request.args.get('bill_month_from') or request.args.get('bill_month_to')) %}
+  <details class="pay-print-more workspace-more-filters" {% if using_range %}open{% endif %}>
+    <summary>Month range{% if using_range %} (active){% endif %}</summary>
+    <div class="admission-filter-bar" data-plain-filters>
+      {{field('bill_month_from','From Month',type='month',value='' if request.args.get('bill_month') else none)}}
+      {{field('bill_month_to','Through Month',type='month',value='' if request.args.get('bill_month') else none)}}
+      <div class="admission-filter-actions"><button type="submit">Apply month range</button></div>
+    </div>
+  </details>
   <details class="pay-print-more workspace-more-filters">
-    {% set active_filters = request.args.items()|rejectattr(0, 'in', ('q','family_no','class_name','bill_month'))|selectattr(1)|list %}
+    {% set active_filters = request.args.items()|rejectattr(0, 'in', ('q','family_no','class_name','bill_month','bill_month_from','bill_month_to'))|selectattr(1)|list %}
     <summary>More filters{% if active_filters %} (active){% endif %}</summary>
     <div class="admission-filter-bar" data-plain-filters>
       {{extra_filters}}

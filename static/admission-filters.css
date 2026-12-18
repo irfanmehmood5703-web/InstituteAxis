@@ -377,7 +377,7 @@
 
 .pay-print-filters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) repeat(3, auto);
   align-items: end;
   gap: 8px 12px;
   margin-bottom: 10px;

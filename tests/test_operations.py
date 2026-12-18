@@ -131,6 +131,26 @@ class OperationTests(unittest.TestCase):
             self.assertNotIn('More filters (active)', form)
             self.assertEqual(re.findall(r'name="ids" value="(\d+)" data-challan-balance', html), [str(target.id)])
 
+    def test_challan_register_month_range_includes_both_boundaries(self):
+        months = ('2026-12', '2027-01', '2027-02', '2027-03', '2027-04')
+        bills = {month: str(self.bill(month=month).id) for month in months}
+        for mode in ('challans', 'payments'):
+            for start, end, expected in (
+                ('2027-01', '2027-03', months[1:4]),
+                ('', '2027-02', months[:3]),
+                ('2027-03', '', months[3:]),
+            ):
+                with self.subTest(mode=mode, start=start, end=end):
+                    page = self.client.get(f'/workspace/fees/{mode}', query_string={
+                        'bill_month_from': start, 'bill_month_to': end,
+                    })
+                    self.assertEqual(page.status_code, 200)
+                    html = page.get_data(as_text=True)
+                    self.assertIn('Month range (active)', html)
+                    self.assertNotIn('More filters (active)', html)
+                    shown = re.findall(r'name="ids" value="(\d+)" data-challan-balance', html)
+                    self.assertCountEqual(shown, [bills[month] for month in expected])
+
     def test_leaving_and_reenrolling_remove_and_restore_only_current_dues(self):
         from datetime import timedelta
         from school_clock import school_today

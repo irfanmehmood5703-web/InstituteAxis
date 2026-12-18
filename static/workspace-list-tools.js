@@ -34,6 +34,23 @@ for (const form of document.querySelectorAll('.admission-filter-bar:not([data-pl
   if (chips.childElementCount) form.append(chips);
 }
 
+for (const form of document.querySelectorAll('.pay-print-filters')) {
+  const month = form.elements.namedItem('bill_month');
+  const fromMonth = form.elements.namedItem('bill_month_from');
+  const throughMonth = form.elements.namedItem('bill_month_to');
+  month.addEventListener('input', () => {
+    if (month.value) {
+      fromMonth.value = '';
+      throughMonth.value = '';
+    }
+  });
+  for (const boundary of [fromMonth, throughMonth]) {
+    boundary.addEventListener('input', () => {
+      if (boundary.value) month.value = '';
+    });
+  }
+}
+
 const feeForm = document.querySelector('[data-challan-workspace]');
 if (feeForm) {
   const checks = [...feeForm.querySelectorAll('[data-challan-balance]')];
