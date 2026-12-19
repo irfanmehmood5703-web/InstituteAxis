@@ -1,5 +1,6 @@
 """InstituteAxis pre-test workflows. Amounts use integer paisa; no external messages are sent."""
-import calendar, csv, hmac, io, json, re, secrets, hashlib
+import base64, calendar, csv, hmac, io, json, re, secrets, hashlib, zlib
+from cryptography.fernet import Fernet, InvalidToken
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -725,7 +726,23 @@ def configure_operations(app, db, Student, Employee):
         reminder_students=[]
         reminder_message='Dear Parent, your child {student_name} has an outstanding fee of Rs. {remaining_fee} for {fee_month}. Kindly clear the dues. Thank you. {school_name}'
         reminder_previews=[]
+        reminder_print_url=None
         if kind=='auto-reminders':
+            print_token=request.args.get('reminder_print') if request.method=='GET' else None
+            # An encrypted, short-lived token binds the selected IDs and custom message
+            # to this login and school. The printable GET rechecks current outstanding fees.
+            secret=app.secret_key
+            key=secret.encode() if isinstance(secret,str) else secret
+            cipher=Fernet(base64.urlsafe_b64encode(hashlib.sha256(key+b':fee-reminder-print-v1').digest()))
+            scope=(getattr(g,'school_identity',None) or {}).get('scope','')
+            binding=[scope,session.get('record_csrf','')]
+            if print_token:
+                try:
+                    if len(print_token)>6000 or not binding[1]:raise ValueError()
+                    state=json.loads(zlib.decompress(cipher.decrypt(print_token.encode(),ttl=1800)))
+                    if state['binding']!=binding:raise ValueError()
+                except (InvalidToken,ValueError,KeyError,TypeError,zlib.error):
+                    abort(400,description='Reminder print preview expired or invalid. Generate the preview again.')
             # Always compute the audience from the current tenant's live bills; no cached or cross-school recipient list.
             balances=defaultdict(int)
             bill_months={}
@@ -741,13 +758,13 @@ def configure_operations(app, db, Student, Employee):
                 details=details_by_id.get(student.id,{})
                 phone=next((str(details.get(k) or '').strip() for k in ('father_phone','guardian_phone','parent_phone','phone','mobile','contact','father_mobile') if details.get(k)), '')
                 reminder_students.append(dict(id=student.id,name=student.name,student_class=student.class_name or '',father=str(details.get('father_name') or details.get('father') or ''),phone=phone,remaining=balances[student.id],fee_month=bill_months.get(student.id,'')))
-            if request.method=='POST' and request.form.get('action')=='preview_reminders':
+            if print_token or (request.method=='POST' and request.form.get('action')=='preview_reminders'):
                 selected_ids=set()
-                for raw in request.form.getlist('reminder_student_ids'):
-                    if not raw.isdigit():raise ValueError('Invalid student selection.')
+                for raw in (state['ids'] if print_token else request.form.getlist('reminder_student_ids')):
+                    if not str(raw).isdigit():raise ValueError('Invalid student selection.')
                     selected_ids.add(int(raw))
                 if not selected_ids:raise ValueError('Select at least one student with outstanding fees.')
-                reminder_message=request.form.get('reminder_message','').strip()
+                reminder_message=(state['message'] if print_token else request.form.get('reminder_message','')).strip()
                 if not reminder_message or len(reminder_message)>1000:raise ValueError('Enter a reminder message up to 1000 characters.')
                 profile_model=app.extensions.get('institute_setup_models',{}).get('profile')
                 school_profile=(db.session.get(profile_model,1).data or {}) if profile_model and db.session.get(profile_model,1) else {}
@@ -760,6 +777,12 @@ def configure_operations(app, db, Student, Employee):
                         msg=msg.replace('{'+key+'}',str(value))
                     reminder_previews.append(dict(student=student,message=msg))
                 if not reminder_previews:raise ValueError('Selected students no longer have outstanding fees.')
+                if print_token:
+                    return render('fee_defaulter_message_print.html',title='Fee Defaulter Reminders',reminder_previews=reminder_previews)
+                state=dict(binding=binding,ids=[item['student']['id'] for item in reminder_previews],message=reminder_message)
+                token=cipher.encrypt(zlib.compress(json.dumps(state,ensure_ascii=False).encode())).decode()
+                if len(token)<=6000:
+                    reminder_print_url=url_for('ops.register',kind=kind,reminder_print=token)
         archived_rows=Workflow.query.filter_by(kind='queries',status='Voided').order_by(Workflow.id.desc()).all() if kind=='queries' else []
         security_balances={}
         if kind=='security':
@@ -820,7 +843,7 @@ def configure_operations(app, db, Student, Employee):
                 leave_balances[row.id]=dict(allowed=allowed,used=used,remaining=max(0,allowed-used),excess=max(0,used-allowed),unknown=unknown)
             commit()
         parent_link = app.extensions['public_admission_panel']() if kind == 'queries' else None
-        return render('register.html',parent_link=parent_link,leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
+        return render('register.html',parent_link=parent_link,leave_balances=leave_balances,security_balances=security_balances,advance_recovery=advance_recovery,title=TITLES[kind],kind=kind,schema=schema,rows=rows,archived_rows=archived_rows,increment_token=secrets.token_urlsafe(24),reminder_students=reminder_students,reminder_message=reminder_message,reminder_previews=reminder_previews,reminder_print_url=reminder_print_url,sms_devices=(app.extensions['sms_models']['device'].query.filter_by(active=True).all() if kind in ('queries','auto-reminders') and app.extensions.get('sms_models') else []))
 
     @bp.route('/approve-students',methods=['POST'])
     def approve_students():
