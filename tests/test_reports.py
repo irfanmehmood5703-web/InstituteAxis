@@ -23,6 +23,32 @@ class ReportTests(unittest.TestCase):
         self.assertIn('2026-10-02,Cash,1,250,50',oct)
         self.assertNotIn('2026-10-02,Cash,1,250,50',self.get(path+'&from=2026-10&to=2026-10&account=Bank').data.decode())
 
+    def test_student_lookup_filters_fee_report_rows_totals_and_exports(self):
+        other_bill = self.m['bill'](student_id=self.empty.id, month='2026-09',
+                                   due=date(2026, 9, 10), lines=[dict(particular='Tuition', amount=90000)],
+                                   paid=90000)
+        db.session.add(other_bill)
+        db.session.flush()
+        db.session.add(self.m['receipt'](student_id=self.empty.id, bill_id=other_bill.id,
+                       amount=90000, day=date(2026, 10, 2), account='Cash', token='other-pupil'))
+        db.session.commit()
+        for view in ('student-fees', 'daily-fees', 'fee-report', 'fee-sheet'):
+            for lookup in ('  fictional   pupil ', f'#{self.s.id}'):
+                with self.subTest(view=view, lookup=lookup):
+                    page = self.c.get(f'/workspace/reports/fees/{view}',
+                                      query_string={'from': '2026-01', 'to': '2026-12', 'student_name': lookup})
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn(b'1 matching rows', page.data)
+                    self.assertIn(b'Fictional Pupil', page.data)
+                    self.assertNotIn(b'No Challan Pupil', page.data)
+        daily = self.get('fees/daily-fees?from=2026-01-01&to=2026-12-19&student_name=Fictional+Pupil')
+        self.assertIn(b'Total Fee Collected (Rs.)</span><b>250</b>', daily.data)
+        status = self.get('fees/student-fees?from=2026-01&to=2026-12&student_name=Fictional+Pupil')
+        self.assertIn(b'Paid</span><b>250</b>', status.data)
+        csv = self.get('fees/daily-fees?from=2026-01-01&to=2026-12-19&student_name=Fictional+Pupil&export=csv')
+        self.assertIn(b'Total', csv.data)
+        self.assertNotIn(b'No Challan Pupil', csv.data)
+
     def test_detail_fee_report_includes_empty_months_and_separates_receipt_dates(self):
         from re import search
 

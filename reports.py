@@ -11,6 +11,7 @@ from receipt_particulars import saved_allocation
 from record_schema import FORMER_STUDENT_STATUSES, HRM_CATALOG_CATEGORIES, hrm_catalog_values
 
 FEE_REPORTS={'fee-sheet','fee-report','daily-fees','class-fees','student-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder'}
+STUDENT_LOOKUP_REPORTS = {'fee-report', 'daily-fees', 'fee-sheet', 'student-fees'}
 ATTENDANCE_REPORTS={'combined-attendance','daily-attendance','individual-attendance','attendance-summary','absentees','attendance-sheet','staff-attendance-report','staff-attendance-sheet'}
 
 def configure_reports(app,db,Student,Employee):
@@ -45,6 +46,15 @@ def configure_reports(app,db,Student,Employee):
         if request.args.get('status') and person.status!=request.args['status']:return False
         if request.args.get('person_id') and str(person.id)!=request.args['person_id']:return False
         return True
+
+    def student_matches_lookup(student, lookup):
+        if not lookup:
+            return True
+        sid = lookup.removeprefix('#').strip()
+        if sid.isdecimal():
+            return sid.lstrip('0') == str(student.id)
+        return lookup.casefold() in ' '.join((student.name or '').split()).casefold()
+
     def export(headers,rows,name):
         stream=io.StringIO();writer=csv.writer(stream);writer.writerow(headers)
         for row in rows:writer.writerow(["'"+str(x) if str(x).lstrip().startswith(('=','+','-','@')) else str(x) for x in row])
@@ -57,7 +67,8 @@ def configure_reports(app,db,Student,Employee):
         if export_kind=='xlsx':
             try:return report_xlsx(headers,rows,view)
             except ValueError as error:fail(str(error))
-        return render_template('reports.html',title='Staff Attendance Sheet' if view=='staff-attendance-sheet' else TITLES.get(view,view),view=view,headers=headers,rows=rows,totals=totals or {},report_branding=getattr(request,'report_branding_context',{}),options=options,today=school_today().isoformat(),period_type='month' if view in FEE_REPORTS and view!='daily-fees' else 'date',**kw)
+        student_lookup = view in STUDENT_LOOKUP_REPORTS
+        return render_template('reports.html',title='Staff Attendance Sheet' if view=='staff-attendance-sheet' else TITLES.get(view,view),view=view,headers=headers,rows=rows,totals=totals or {},report_branding=getattr(request,'report_branding_context',{}),options=options,today=school_today().isoformat(),period_type='month' if view in FEE_REPORTS and view!='daily-fees' else 'date',student_lookup=student_lookup,**kw)
     def cash(value):return f'{value/100:,.2f}'.rstrip('0').rstrip('.')
 
     def monthly_fee_summary(start, end, billing, included_students):
@@ -82,14 +93,15 @@ def configure_reports(app,db,Student,Employee):
             'totals': [cash(sum(amounts[column] for amounts in months.values())) for column in columns],
         }
 
-    def daily_fee_collection(start,end):
+    def daily_fee_collection(start,end,lookup):
         grouping = request.args.get('group_by', 'student')
         if grouping not in ('student', 'account'):
             fail('Choose a valid collection report view.')
 
         candidates = Student.query.all()
         profiles = app.extensions['record_helpers']['raw_many']('student', candidates)
-        students = {student.id: student for student in candidates if match(student, data=profiles[student.id])}
+        students = {student.id: student for student in candidates
+                    if student_matches_lookup(student, lookup) and match(student, data=profiles[student.id])}
         receipts = db.session.query(Receipt, Bill.month).join(Bill, Bill.id == Receipt.bill_id).filter(
             Receipt.student_id.in_(students), Receipt.voided.is_(False), Receipt.day.between(start, end))
         account = request.args.get('account', '')
@@ -140,12 +152,15 @@ def configure_reports(app,db,Student,Employee):
     def fees(view):
         if view not in FEE_REPORTS:abort(404)
         start,end=bounds()
+        lookup = ' '.join(request.args.get('student_name', '')[:120].split()) if view in STUDENT_LOOKUP_REPORTS else ''
         if view=='daily-fees':
-            return daily_fee_collection(start,end)
+            return daily_fee_collection(start,end,lookup)
         historical_metric = (view == 'fee-sheet' and request.args.get('metric', 'remaining') != 'remaining'
                              and not request.args.get('defaulters'))
         students = {student.id: student for student in Student.query
-                    if (historical_metric or student.status not in FORMER_STUDENT_STATUSES) and match(student)}
+                    if student_matches_lookup(student, lookup)
+                    and (historical_metric or student.status not in FORMER_STUDENT_STATUSES)
+                    and match(student)}
         all_bills=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
         billing=[b for b in all_bills if start.strftime('%Y-%m')<=b.month<=end.strftime('%Y-%m')]
         if view=='fee-sheet':
