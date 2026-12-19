@@ -191,7 +191,9 @@ def configure_reports(app,db,Student,Employee):
         lookup = ' '.join(request.args.get('student_name', '')[:120].split()) if view in STUDENT_LOOKUP_REPORTS else ''
         if view=='daily-fees':
             return daily_fee_collection(start,end,lookup)
-        historical_metric = (view == 'fee-sheet' and request.args.get('metric', 'remaining') != 'remaining'
+        period_basis = request.args.get('period_basis', 'challan' if request.args else 'payment') if view == 'class-fees' else 'challan'
+        if period_basis not in ('challan', 'payment'):fail('Choose a valid fee report period.')
+        historical_metric = (view == 'class-fees' and period_basis == 'payment') or (view == 'fee-sheet' and request.args.get('metric', 'remaining') != 'remaining'
                              and not request.args.get('defaulters'))
         students = {}
         family_numbers = {}
@@ -252,6 +254,65 @@ def configure_reports(app,db,Student,Employee):
             selected=head_name(requested).casefold() if requested else ''
             groups=defaultdict(lambda:[0,0,0,0,False])
             labels={}
+            # Choices come from configured heads and saved challans in this school.
+            choices = {head_name(head['key']).casefold(): head_name(head['key'])
+                       for head in helpers['heads']()}
+            for bill in all_bills:
+                for line in bill.lines:
+                    name = head_name(line.get('particular',''))
+                    if name:choices.setdefault(name.casefold(),name)
+            particular_choices = sorted(choices.values(), key=str.casefold)
+            if requested and selected not in choices:
+                particular_choices.append(request.args.get('particular','')[:120])
+            if period_basis == 'payment':
+                # Payment period includes earlier challans and former pupils unless explicitly filtered.
+                # Never allocate an unidentified mixed-head receipt to any one head.
+                for bill in all_bills:
+                    if request.args.get('defaulters') and bill.remaining<=0:continue
+                    positions=defaultdict(list)
+                    for index,line in enumerate(bill.lines):
+                        name=head_name(line.get('particular',''))
+                        if not name:continue
+                        normalized=name.casefold()
+                        positions[normalized].append(index)
+                        labels.setdefault(normalized,name)
+                    receipts=Receipt.query.filter_by(bill_id=bill.id,voided=False).filter(
+                        Receipt.day.between(start,end)).all()
+                    if not receipts:continue
+                    for receipt in receipts:
+                        allocation=saved_allocation(receipt,bill.lines)
+                        if allocation is None and len(positions)==1 and sum(map(len,positions.values()))==len(bill.lines):
+                            fallback=True
+                        else:
+                            fallback=False
+                        for normalized,indexes in positions.items():
+                            key=(students[bill.student_id].class_name or 'Unassigned',normalized)
+                            if allocation is None and not fallback:
+                                if receipt.amount or receipt.discount:groups[key][4]=True
+                                continue
+                            paid=receipt.amount if fallback else sum(allocation[i][0] for i in indexes)
+                            discount=receipt.discount if fallback else sum(allocation[i][1] for i in indexes)
+                            if paid or discount:
+                                group=groups[key];group[1]+=paid;group[2]+=discount;group[3]+=1
+                matching = {selected} if selected in choices else {head for head in labels if selected in head}
+                entries=[(cls,part,values) for (cls,part),values in sorted(groups.items())
+                         if not selected or part in matching]
+                rows=[[cls,labels[part],count,cash(paid) if not unknown else 'Allocation unavailable',
+                       cash(discount) if not unknown else 'Allocation unavailable']
+                      for cls,part,(_,paid,discount,count,unknown) in entries]
+                incomplete=any(v[4] for _,_,v in entries)
+                total_paid=sum(v[1] for _,_,v in entries)
+                total_discount=sum(v[2] for _,_,v in entries)
+                totals={'Verified Fee Received (Rs.)':cash(total_paid),
+                        'Verified Discount (Rs.)':cash(total_discount)}
+                if incomplete:totals['Collection completeness']='Incomplete — unallocated receipts'
+                total_row=['Verified total (incomplete)' if incomplete else 'Verified total','','',cash(total_paid),cash(total_discount)]
+                return response(view,['Class','Particular','Receipts per Head','Received','Discount'],rows,totals,
+                                total_row=total_row,particular_choices=particular_choices,
+                                selected_particular=choices.get(selected,request.args.get('particular','')),
+                                period_basis=period_basis,
+                                note='Payment Month uses actual receipt dates, including payments against older challans. Verified totals exclude unallocated portions of historic mixed-head receipts; discounts are not money received.')
+
             for bill in billing:
                 if request.args.get('defaulters') and bill.remaining<=0:continue
                 # Group repeated/case-variant particulars on each challan.
@@ -292,14 +353,23 @@ def configure_reports(app,db,Student,Employee):
                     group[4]=group[4] or unknown
             matching_heads = labels.keys()
             if selected:
-                matching_heads = {selected} if selected in labels else {head for head in labels if selected in head}
+                matching_heads = {selected} if selected in choices else {head for head in labels if selected in head}
             rows=[[cls,labels[part],count,cash(billed),
                    cash(paid) if not unknown else 'Allocation unavailable',
                    cash(discount) if not unknown else 'Allocation unavailable',
                    cash(billed-paid-discount) if not unknown else 'Allocation unavailable']
                   for (cls,part),(billed,paid,discount,count,unknown) in sorted(groups.items())
                   if part in matching_heads]
-            return response(view,['Class','Particular','Challans','Payable','Paid','Discount','Remaining'],rows,note='Fee-head totals use verified saved payment allocations. Historic multi-head receipts without allocations remain unavailable until reconciled; no estimated amounts are reported.')
+            entries=[values for (_,part),values in groups.items() if part in matching_heads]
+            unknown=any(v[4] for v in entries)
+            totals={'Payable (Rs.)':cash(sum(v[0] for v in entries)),
+                    'Paid (Rs.)':'Allocation unavailable' if unknown else cash(sum(v[1] for v in entries)),
+                    'Discount (Rs.)':'Allocation unavailable' if unknown else cash(sum(v[2] for v in entries)),
+                    'Remaining (Rs.)':'Allocation unavailable' if unknown else cash(sum(v[0]-v[1]-v[2] for v in entries))}
+            return response(view,['Class','Particular','Challans','Payable','Paid','Discount','Remaining'],rows,totals,
+                            total_row=['Total','',sum(v[3] for v in entries),*totals.values()],
+                            particular_choices=particular_choices,selected_particular=choices.get(selected,request.args.get('particular','')),
+                            period_basis=period_basis,note='Fee-head totals use verified saved payment allocations. Historic multi-head receipts without allocations remain unavailable until reconciled; no estimated amounts are reported.')
         pending_months = request.args.get('pending_months') or '0'
         if not pending_months.isdecimal() or len(pending_months) > 10:
             fail('Pending-month count must be a non-negative integer.')
@@ -449,3 +519,4 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+

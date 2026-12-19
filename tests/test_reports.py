@@ -92,6 +92,30 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn(b'Class Two', exact)
         self.assertIn(b'2 matching rows', self.get(path + '&particular=tuit').data)
 
+    def test_class_particular_payment_month_uses_saved_receipt_allocations(self):
+        self.bill.lines = [dict(particular='Tuition', amount=80000),
+                           dict(particular='Books', amount=20000)]
+        receipt = self.m['receipt'].query.filter_by(token='fixture-receipt').one()
+        receipt.notes = '[SF-LINES][[20000,5000],[5000,0]]'
+        db.session.add(self.m['receipt'](student_id=self.s.id, bill_id=self.bill.id,
+                       amount=9000, day=date(2026, 10, 3), account='Cash', token='voided-head', voided=True))
+        db.session.commit()
+        path = 'fees/class-fees?period_basis=payment&particular=Books'
+        oct_report = self.get(path + '&from=2026-10&to=2026-10&export=csv').data.decode()
+        self.assertIn('Class One,Books,1,50,0', oct_report)
+        self.assertNotIn('Tuition', oct_report)
+        sept_report = self.get(path + '&from=2026-09&to=2026-09&export=csv').data.decode()
+        self.assertNotIn('Class One,Books', sept_report)
+        page = self.get(path + '&from=2026-10&to=2026-10')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'<select id="particular" name="particular">', page.data)
+        self.assertIn(b'Verified Fee Received (Rs.)</span><b>50</b>', page.data)
+        receipt.notes = ''
+        db.session.commit()
+        legacy = self.get(path + '&from=2026-10&to=2026-10&export=csv').data.decode()
+        self.assertIn('Allocation unavailable', legacy)
+        self.assertIn('Verified total (incomplete)', legacy)
+
     def test_defaulters_search_and_monthly_pending_filter(self):
         path = '?from=2026-09&to=2026-09&student_name='
         for view in ('defaulters', 'monthly-defaulters'):
@@ -298,3 +322,4 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
