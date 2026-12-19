@@ -837,3 +837,90 @@ a.dashboard-metric:hover {
     .school-dashboard .widget-value { font-size: clamp(12px, calc(135cqi / var(--value-length, 4)), 36px); }
   }
 }
+
+
+/* Raised welcome banner: restore the school welcome message and give the background
+   a dimensional emerald finish without changing the user's personalised dashboard. */
+.dashboard-welcome-copy { min-width: 0; }
+.dashboard-welcome-details { display: flex; min-width: 0; flex-direction: column; align-items: flex-end; gap: 9px; }
+.dashboard-school-identity { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.dashboard-school-identity strong { min-width: 0; overflow-wrap: anywhere; }
+.dashboard-school-logo { display: grid; flex: 0 0 42px; width: 42px; height: 42px; place-items: center; border-radius: 10px; background: #fff; }
+.dashboard-school-logo img { display: block; max-height: 36px; max-width: 36px; width: auto; height: auto; object-fit: contain; }
+@media screen {
+  .school-dashboard .dashboard-welcome {
+    min-height: 166px;
+    padding: clamp(19px, 2.7vw, 34px);
+    gap: 19px 25px;
+    border: 1px solid #5c9d88;
+    border-bottom: 5px solid #0c332c;
+    border-radius: 19px;
+    background:
+      radial-gradient(ellipse at 20% -20%, #8fe1b534 0%, transparent 51%),
+      radial-gradient(ellipse at 95% 110%, #0a413d 0%, transparent 56%),
+      linear-gradient(117deg, #113a30 0%, #1a6654 62%, #175750 100%);
+    box-shadow: inset 0 2px 0 #e1ffe645, inset 0 -2px 0 #0b2e2966,
+      0 4px 0 #accbc0, 0 10px 22px #1c483c30;
+  }
+  .school-dashboard .dashboard-welcome::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -138% -12% auto auto;
+    width: clamp(360px, 78%, 850px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: repeating-radial-gradient(circle,
+      transparent 0 22px, #f0fff125 23px 24px, #082e2c26 25px 26px, transparent 27px 44px);
+    mask-image: linear-gradient(120deg, transparent 15%, #000 62%);
+  }
+  .school-dashboard .dashboard-welcome::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    width: 52%;
+    height: 155%;
+    top: -88%;
+    right: -11%;
+    transform: rotate(-19deg);
+    border-radius: 42px;
+    background: linear-gradient(140deg, #bbf7d81a, #e4ffe905 50%, #9ae4c218);
+    border: 1px solid #dbffe72a;
+    box-shadow: 0 18px 48px #092d3040, inset 0 1px 0 #ebfff72c;
+    pointer-events: none;
+  }
+  .dashboard-welcome-copy { flex: 1 1 340px; }
+  .dashboard-welcome-eyebrow { color: #d3f7e3; letter-spacing: .12em; margin-bottom: 8px; font-weight: 800; }
+  .dashboard-welcome h1 {
+    font-size: clamp(25px, 3.2vw, 40px);
+    text-shadow: 0 2px 1px #072e29b0, 0 5px 13px #153b3260;
+    line-height: 1.12;
+    letter-spacing: -.038em;
+  }
+  .dashboard-welcome p { color: #e2f8ed; max-width: 590px; line-height: 1.45; margin-top: 9px; }
+  .dashboard-welcome-details { flex: 0 1 auto; max-width: min(100%, 300px); }
+  .dashboard-school-identity {
+    padding: 9px 12px;
+    border: 1px solid #c0e8d342;
+    border-bottom: 3px solid #0e3c31;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #ffffff20, #0a342f7a);
+    box-shadow: inset 0 1px 0 #ffffff40, 0 4px 8px #0b322f38;
+    color: #fff;
+  }
+  .dashboard-school-identity strong { font-size: clamp(14px, 1.4vw, 18px); line-height: 1.25; text-shadow: 0 1px 2px #082e29; }
+  .dashboard-school-logo { box-shadow: 0 2px 4px #092a2970, inset 0 0 0 1px #d8eadc; }
+  .school-dashboard .dashboard-welcome time { align-self: flex-end; background: #0c3833a0; border-bottom: 2px solid #0b302b; }
+  @container (max-width: 700px) {
+    .school-dashboard .dashboard-welcome { min-height: 150px; gap: 14px; }
+    .school-dashboard .dashboard-welcome::before { inset: -64% -48% auto auto; width: 560px; mask-image: linear-gradient(110deg, transparent 20%, #000 80%); }
+    .dashboard-welcome-copy { flex-basis: 100%; }
+    .dashboard-welcome-details { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; max-width: 100%; }
+    .school-dashboard .dashboard-welcome time { align-self: center; }
+    .dashboard-school-identity { max-width: 100%; }
+  }
+}
+@media print {
+  .dashboard-welcome::after { display: none; }
+  .dashboard-school-identity { color: #162b27; }
+}
