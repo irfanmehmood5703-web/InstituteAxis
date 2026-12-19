@@ -146,3 +146,147 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 syste
   .panel form { display: none; }
   body { background: white; }
 }
+
+
+/* Shared raised dashboard identity for the parent and teacher portals.
+   Scope to dashboard/child overview only; other forms and reports are unchanged. */
+@media screen {
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) {
+    --portal-shadow: 0 3px 0 #d1dfd8,0 8px 19px #163d301b;
+    background: radial-gradient(ellipse at 50% 0%,#e3f1e9,transparent 420px),var(--bg);
+  }
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) .parent-header {
+    background: radial-gradient(ellipse at 85% -40%,#84d3ae3d,transparent 68%),linear-gradient(120deg,#102f2b,#1d6654 70%,#143c38);
+    border-bottom: 3px solid #0c362e;
+    box-shadow: 0 3px 0 #c4d9cf,0 6px 15px #153a3324;
+  }
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) .school-mark {
+    box-shadow: inset 0 1px 0 #fff,0 3px 0 #092f29,0 5px 9px #082c2b66;
+  }
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) .header-action {
+    border-bottom: 3px solid #104537;
+    box-shadow: inset 0 1px 0 #ffffff35,0 2px 5px #0d352b42;
+  }
+  :is(.parent-page[data-view="home"] .family-intro,body[data-teacher-view="home"] .teaching-intro) {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 116px;
+    padding: 20px 18px;
+    margin-bottom: 17px;
+    border: 1px solid #74a898;
+    border-bottom: 4px solid #0a342d;
+    border-radius: 17px;
+    background: radial-gradient(ellipse at 10% -20%,#94d8b43d,transparent 58%),linear-gradient(125deg,#133d35,#1e6c58 70%,#174c45);
+    color: white;
+    box-shadow: inset 0 1px 0 #d1ffdf4d,0 4px 0 #b3cec4,0 9px 18px #16443829;
+  }
+  :is(.parent-page[data-view="home"] .family-intro,body[data-teacher-view="home"] .teaching-intro)::before {
+    content:"";
+    position:absolute;
+    z-index:-1;
+    inset:-145% -14% auto auto;
+    width:clamp(320px,65%,660px);
+    aspect-ratio:1;
+    border-radius:50%;
+    background:repeating-radial-gradient(circle,transparent 0 19px,#d9f8eb30 20px 21px,#0a382d35 22px 23px,transparent 24px 38px);
+    mask-image:linear-gradient(120deg,transparent 18%,#000 80%);
+    pointer-events:none;
+  }
+  :is(.parent-page[data-view="home"] .family-intro,body[data-teacher-view="home"] .teaching-intro) h1 {
+    color:#fff; font-weight:800; margin-bottom:7px; text-shadow:0 2px 2px #102c29aa;
+  }
+  :is(.parent-page[data-view="home"] .family-intro,body[data-teacher-view="home"] .teaching-intro) .eyebrow { color:#d9f7e6; font-weight:720; }
+  :is(.parent-page[data-view="home"] .welcome,body[data-teacher-view="home"] .teaching-welcome) { color:#e2f8ed; margin:0; }
+  :is(.parent-page[data-view="home"] .welcome,body[data-teacher-view="home"] .teaching-welcome) strong { color:#fff; }
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) .parent-dock {
+    box-shadow:0 -4px 18px #153c2f1b; border-top:1px solid #d3e2d9;
+  }
+  :is(.parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]),body[data-teacher-view="home"]) .bottom-tabs a[aria-current] .nav-icon {
+    background:linear-gradient(145deg,#edf7ef,#d6ebdf); box-shadow:inset 0 1px 0 #fff,0 2px 0 #b7d4c5;
+  }
+  /* Parent: each child remains an independent card. */
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .panel {
+    border:1px solid #d1e0d7;
+    border-top:3px solid #6c9e90;
+    border-bottom:4px solid #c2d8cd;
+    background:linear-gradient(155deg,#fff 10%,#f5faf7);
+    border-radius:17px;
+    box-shadow:inset 0 1px 0 #fff,var(--portal-shadow);
+  }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-card { container-type:inline-size; }
+  .parent-page[data-view="home"] .children-grid { gap:17px; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-heading { margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid #d9e6df; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-heading .avatar {
+    background:linear-gradient(145deg,#eaf6ee,#cbded4);
+    border:1px solid #c4dacf; box-shadow:inset 0 1px 0 #fff,0 3px 0 #aacbbc,0 4px 6px #244b351a;
+  }
+  .parent-page[data-view="home"] .child-open { box-shadow:inset 0 1px 0 #fff,0 2px 0 #b4d2c4; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metrics { gap:10px; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric {
+    --child-tone:#217e61;
+    --child-depth:#104a3c;
+    container-type:inline-size;
+    min-height:108px;
+    padding:10px 9px;
+    gap:6px;
+    border:1px solid color-mix(in srgb,var(--child-tone),#fff 26%);
+    border-bottom:4px solid var(--child-depth);
+    border-radius:13px;
+    background:radial-gradient(ellipse at 95% -5%,#ffffff2c,transparent 63%),linear-gradient(142deg,var(--child-tone),var(--child-depth));
+    color:#fff;
+    box-shadow:inset 0 1px 0 #ffffff60,0 3px 0 #cbded4,0 6px 12px #183d3924;
+    transition:transform .16s ease,box-shadow .16s ease;
+  }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-attendance.is-absent { --child-tone:#ac4a58; --child-depth:#6c263a; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-fees { --child-tone:#137a80; --child-depth:#064b59; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-results { --child-tone:#315f9a; --child-depth:#1c3d66; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric .metric-icon {
+    width:30px; height:30px;
+    background:#ffffff22; color:#fff;
+    border:1px solid #ffffff40; box-shadow:inset 0 1px 0 #ffffff45,0 2px 2px #0e302d44;
+  }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric > span:nth-child(2) { color:#f0f8f5; font-weight:680; font-size:.75rem; }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric strong {
+    color:#fff; font-size:clamp(.88rem,3.8vw,1.15rem); font-weight:790;
+    line-height:1.17; letter-spacing:-.025em; text-shadow:0 1px 2px #0e302f66;
+  }
+  .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-fees strong {
+    display:block; width:100%; white-space:nowrap; word-break:normal; overflow-wrap:normal;
+  }
+  @supports (width:1cqi) {
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-fees strong {
+      font-size:clamp(11px,calc(165cqi / var(--value-length,4)),23px);
+    }
+  }
+  @supports not (width:1cqi) {
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-fees strong { font-size:clamp(11px,calc(52vw / var(--value-length,4)),19px); }
+  }
+  @container (max-width:400px) {
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-results { grid-column:1/-1; min-height:57px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; }
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-results strong { text-align:right; }
+  }
+  @supports not (container-type:inline-size) {
+    @media (max-width:600px) {
+      .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .metric-results { grid-column:1/-1; min-height:57px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; }
+    }
+  }
+  .parent-page:is([data-view="student"],[data-view="overview"]) .parent-shortcut {
+    background:linear-gradient(145deg,#fff,#edf5f0);
+    border:1px solid #c9dcd2; border-bottom:3px solid #b8d2c6; border-radius:13px;
+    box-shadow:inset 0 1px 0 #fff,0 3px 7px #1d433719;
+  }
+  .parent-page:is([data-view="student"],[data-view="overview"]) :is(.parent-shortcut,.menu-row) .menu-icon {
+    background:linear-gradient(145deg,#f0fbf5,#d7eadf);
+    border:1px solid #c8ded2; box-shadow:0 2px 0 #b7d4c7,inset 0 1px 0 #fff;
+  }
+  @media (hover:hover) and (pointer:fine) {
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric:hover { transform:translateY(-2px); box-shadow:inset 0 1px 0 #ffffff60,0 4px 0 #cbded4,0 9px 16px #183d392e; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric { transition:none; }
+    .parent-page:is([data-view="home"],[data-view="student"],[data-view="overview"]) .child-metric:hover { transform:none; }
+  }
+}
