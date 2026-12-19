@@ -1,8 +1,10 @@
 {% set next_period = teacher_periods|first|default(none) %}
 <section class="teaching-overview" aria-labelledby="teaching-title">
+  <div class="teaching-intro">
   <p class="eyebrow">{{teacher_today.strftime('%A, %d %B')}}</p>
   <h1 id="teaching-title" class="teacher-title">Teaching overview</h1>
   <p class="teaching-welcome">Assalamu alaikum, <strong>{{teacher.name}}</strong></p>
+  </div>
   <div class="teaching-summary">
     <a class="metric teacher-assignment-metric" href="{{url_for('teacher_app.classes')}}">
       <div class="teaching-summary-top"><span class="teaching-icon">{{icon('classes')}}</span>{{icon('arrow')}}</div>
@@ -106,3 +108,4 @@
     {{teacher_shortcut('My attendance & salary',url_for('teacher_app.own_records'),'document')}}
   </div>
 </section>
+
