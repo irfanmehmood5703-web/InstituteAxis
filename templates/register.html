@@ -205,10 +205,13 @@ function printAdmissionInquiry(button){
   var clone=sheet.cloneNode(true);
   clone.querySelectorAll('button').forEach(function(node){node.remove()});
   var doc='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+styles+'<style>@page{size:auto;margin:12mm}html,body{margin:0!important;padding:0!important;height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important}.query-print-sheet{position:static!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;break-after:avoid!important;page-break-after:avoid!important}.inquiry-print-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.inquiry-print-field{break-inside:avoid!important}@media print{.inquiry-popup-controls{display:none!important}}</style></head><body><div class="inquiry-popup-controls" style="padding:12px;text-align:center"><button type="button" onclick="window.print()">Print / Save PDF</button></div>'+clone.outerHTML+'</body></html>';
-  popup.document.open();popup.document.write(doc);popup.document.close();
+  popup.document.open();popup.document.write(doc);
   var script=popup.document.createElement('script');script.src=new URL({{asset_url('print-center.js')|tojson}},location.href).href;
   popup.document.head.appendChild(script);
-  popup.focus();
+  // This is a newly opened inquiry document, initiated by the print click.
+  // Print it once when ready. Refreshing an existing report never triggers print.
+  popup.addEventListener('load',function(){popup.focus();popup.print();},{once:true});
+  popup.document.close();
 }
 /* Student action buttons open one focused panel instead of six stacked sections. */
 (function(){
@@ -231,4 +234,5 @@ function printAdmissionInquiry(button){
 </script>
 {% endif %}
 {% endblock %}
+
 
