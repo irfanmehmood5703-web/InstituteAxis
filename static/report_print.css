@@ -99,26 +99,73 @@
   .detail-fee-print .report-table-output h2 { font-size: 14px !important; }
 }
 
-@page sf-student-fee-status { size: landscape; margin: 10mm }
+@page sf-wide-fee-report { size: landscape; margin: 10mm }
 @media print {
-  body:has(.student-fee-status-print) { page: sf-student-fee-status; }
-  body .report-print-document.student-fee-status-print { page: auto; }
-  .student-fee-status-print .report-table-output .table > table {
+  body:has(.wide-fee-report-print) { page: sf-wide-fee-report; }
+  body:has(.wide-fee-report-print) :is(main, .page-content, .wide-fee-report-print) { page: auto !important; }
+  body:has(.fee-report-print .report-branding-header.has-branding) .school-print-header,
+  .fee-report-print > .page-heading :is(.eyebrow, .muted) {
+    display: none !important;
+  }
+  .fee-report-print > .page-heading,
+  .fee-report-print > .report-branding-header,
+  .fee-report-print > p {
+    margin: 3pt 0 !important;
+  }
+  .fee-report-print .report-branding-header {
+    break-after: avoid;
+  }
+  .fee-report-print .report-branding-header > div,
+  .fee-report-print .report-branding-header :is(h2, h3, p) {
+    margin: 2pt 0 !important;
+    padding: 2pt 0 !important;
+    line-height: 1.2 !important;
+  }
+  .fee-report-print .report-branding-header img {
+    max-height: 11mm !important;
+    width: auto !important;
+    object-fit: contain;
+  }
+  .fee-report-print > .cards { margin: 4pt 0 !important; }
+  .fee-report-print > .cards .card {
+    min-height: 0 !important;
+    padding: 4pt 6pt !important;
+  }
+  .fee-report-print > .cards .card b { font-size: 13pt !important; }
+  .fee-report-print > .cards:empty { display: none !important; }
+  .fee-report-print .report-branding-footer { break-inside: avoid; }
+  .fee-report-print .report-branding-footer p { margin: 3pt 0 !important; }
+  .fee-report-print .report-results-toolbar,
+  .fee-report-print .report-results-toolbar h2 {
+    margin: 3pt 0 !important;
+    font-size: 10pt !important;
+  }
+  .fee-report-print .report-table-output,
+  .fee-report-print .report-table-output .table {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 4pt 0 !important;
+    overflow: visible !important;
+    break-inside: auto !important;
+  }
+  .fee-report-print .report-table-output .table > table {
     width: 100%;
     table-layout: auto;
     font-size: 9px;
   }
-  .student-fee-status-print .report-table-output table :is(th, td) {
+  .fee-report-print .report-table-output .table > table :is(th, td) {
     padding: 3px !important;
-    overflow-wrap: normal !important;
+    overflow-wrap: break-word !important;
   }
-  .student-fee-status-print .report-table-output tbody td:nth-child(n+10) {
-    text-align: right;
+  .wide-fee-report-print .report-table-output tbody td:nth-last-child(-n+3),
+  .fee-sheet-document .report-table-output th:nth-child(n+7):not(:last-child) {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
   /* The quick search only narrows the on-screen table. Print the fetched report. */
-  .student-fee-status-print .report-table-output tbody tr[hidden] {
+  .fee-report-print .report-table-output tbody tr[hidden] {
     display: table-row !important;
   }
 }
