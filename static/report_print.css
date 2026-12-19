@@ -324,3 +324,20 @@
     white-space:nowrap!important;font-variant-numeric:tabular-nums;
   }
 }
+
+
+/* Print Fee Reminder: show a compact selection list, never print unselected students. */
+.fee-reminder-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.fee-reminder-toolbar h2{margin:0 0 4px;font-size:17px}
+.fee-reminder-selection input[type=checkbox]{width:18px!important;height:18px;accent-color:#176b4a;cursor:pointer}
+.fee-reminder-selection td:nth-last-child(-n+2){text-align:right;font-variant-numeric:tabular-nums}
+.fee-reminder-due{font-weight:700;color:#176b4a}
+.fee-reminder-card{border-radius:8px}
+.fee-reminder-card h2{color:#176b4a;border-bottom:1px solid #c5d9ce;padding-bottom:8px}
+.fee-reminder-card .fee-reminder-balance :is(th,td){background:#e4f1e9;color:#174d35;font-weight:800;border-top:2px solid #176b4a}
+.fee-reminder-no-selection-print{display:none}
+@media print{
+  .fee-reminder-document .fee-reminder-card{break-inside:avoid;page-break-inside:avoid;margin:0 0 10mm;padding:6mm;border-radius:0}
+  .fee-reminder-document .fee-reminder-card .fee-reminder-balance :is(th,td){font-weight:800;border-top:2px solid #176b4a!important}
+  .fee-reminder-document .fee-reminder-no-selection-print{display:block}
+}

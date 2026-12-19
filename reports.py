@@ -12,7 +12,7 @@ from receipt_particulars import saved_allocation
 from record_schema import FORMER_STUDENT_STATUSES, HRM_CATALOG_CATEGORIES, hrm_catalog_values
 
 FEE_REPORTS={'fee-sheet','fee-report','daily-fees','class-fees','student-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder'}
-STUDENT_LOOKUP_REPORTS = {'fee-report', 'daily-fees', 'fee-sheet', 'student-fees', 'defaulters', 'monthly-defaulters'}
+STUDENT_LOOKUP_REPORTS = {'fee-report', 'daily-fees', 'fee-sheet', 'student-fees', 'defaulters', 'monthly-defaulters', 'fee-reminder'}
 ATTENDANCE_REPORTS={'combined-attendance','daily-attendance','individual-attendance','attendance-summary','absentees','attendance-sheet','staff-attendance-report','staff-attendance-sheet'}
 
 def configure_reports(app,db,Student,Employee):
@@ -213,9 +213,9 @@ def configure_reports(app,db,Student,Employee):
         students = {}
         family_numbers = {}
         family_guardians = {}
-        candidates = Student.query.all() if view in ('class-fees','defaulters') else Student.query
+        candidates = Student.query.all() if view in ('class-fees','defaulters','fee-reminder') else Student.query
         class_profiles = (app.extensions['record_helpers']['raw_many']('student', candidates)
-                          if view in ('class-fees','defaulters') else None)
+                          if view in ('class-fees','defaulters','fee-reminder') else None)
         for student in candidates:
             if not student_matches_lookup(student, lookup):
                 continue
@@ -441,7 +441,38 @@ def configure_reports(app,db,Student,Employee):
                             total_row=[f'Grand Total ({family_label})','','',*totals.values()],
                             defaulter_totals=dict(footer_start=3,caption=f'{family_label} · {len(summary)} students · {challans} challans'))
         if view=='fee-reminder':
-            return render_template('fee_reminders.html',title='Fee Reminder',students=students,summary=summary,start=start,end=end,details=details)
+            # Only offer students from the current school's filtered, outstanding records.
+            # The selected print preview uses a separate, explicit GET request.
+            keys=('from','to','student_name','campus','class_name','section','academic_session',
+                  'gender','group_name','pending_months','person_id','enrolled','status')
+            filters=[(key,value) for key in keys for value in request.args.getlist(key) if value]
+            for key,value in (('from',start.strftime('%Y-%m')),('to',end.strftime('%Y-%m'))):
+                if not any(k==key for k,_ in filters):filters.append((key,value))
+            report_url=url_for('reports.fees',view=view)
+            selection_url=report_url+'?'+urlencode(filters)
+            print_mode=request.args.get('print_selected')=='1'
+            selected={}
+            if print_mode:
+                raw=request.args.getlist('student_ids')
+                if not raw or len(raw)>100:fail('Select 1 to 100 students per print batch.')
+                if any(not value.isdecimal() or len(value)>18 for value in raw):fail('Invalid student selection.')
+                selected_ids=set(map(int,raw))
+                if not selected_ids<=summary.keys():
+                    fail('Some selected students no longer match this outstanding report. Fetch the current report and select again.')
+                selected={sid:amounts for sid,amounts in summary.items() if sid in selected_ids}
+            filter_fields=(('campus','Campus'),('class_name','Class'),('section','Section'),
+                           ('academic_session','Session'),('gender','Gender'),('group_name','Group / Discipline'))
+            reminder_options={}
+            if not print_mode:
+                for key,label in filter_fields:
+                    observed={str(student.class_name or '') if key=='class_name' else
+                              str(class_profiles[student.id].get(key) or '') for student in candidates}
+                    reminder_options[key]=sorted(({str(value) for value in options(key)}|observed)-{''},key=str.casefold)
+            return render_template('fee_reminders.html',title='Print Fee Reminder',students=students,
+                                   summary=summary,selected=selected,start=start,end=end,
+                                   profiles=class_profiles,filter_fields=filter_fields,options=reminder_options,
+                                   filters=filters,selection_url=selection_url,report_url=report_url,
+                                   print_mode=print_mode)
         headers=['SID','Roll No','Student','Father','Campus','Class','Section','Session','Status','Challans','Payable','Discount','Paid','Remaining','Pending Months']
         if view=='student-fees':headers+=['Fully Paid','Partially Paid','Unpaid','No Challan']
         rows=[]
@@ -577,6 +608,7 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
 

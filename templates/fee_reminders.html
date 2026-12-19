@@ -1,1 +1,73 @@
-{% extends 'base.html' %}{% block content %}<div class="page-heading"><h1>Fee Reminder</h1><button onclick="window.print()">Print reminders / PDF</button></div>{% for sid,g in summary.items() %}{% set s=students[sid] %}<section class="challan"><h2>{{ school_profile.get('name') or (school_identity.name if school_identity else 'School') }} · Fee Reminder</h2><p>Dear {{s.father or 'Parent / Guardian'}},</p><p>The following dues remain outstanding for {{s.name}} (SID {{sid}}, {{s.class_name}}).</p><table><tr><th>Period</th><td>{{start}} to {{end}}</td></tr><tr><th>Payable</th><td>{{g.payable|cash}}</td></tr><tr><th>Discount</th><td>{{g.discount|cash}}</td></tr><tr><th>Paid</th><td>{{g.paid|cash}}</td></tr><tr><th>Remaining</th><td>{{g.remaining|cash}}</td></tr></table><p>Please contact the school office regarding payment.</p></section>{% else %}<div class="form-card">No outstanding fee records in this selection.</div>{% endfor %}{% endblock %}
+{% extends 'base.html' %}
+{% import 'ops_macros.html' as m with context %}
+{% block content %}
+<link rel="stylesheet" href="{{asset_url('report_print.css')}}">
+<div class="fee-reminder-document">
+  <div class="page-heading no-print">
+    <div><h1>Print Fee Reminder</h1><p class="muted">Select outstanding students and print their individual reminders.</p></div>
+    {% if print_mode %}
+      <div class="heading-actions"><a class="button secondary" href="{{selection_url}}">Back to Selection</a><button type="button" onclick="window.print()">Print Selected / PDF</button></div>
+    {% endif %}
+  </div>
+  {% if not print_mode %}
+    <form method="get" action="{{report_url}}" class="form-card no-print report-controls">
+      <div class="fields-grid">
+        <div class="field" data-filter-primary><label for="student_name">Student Name / SID</label><input type="search" id="student_name" name="student_name" maxlength="120" value="{{request.args.get('student_name','')}}" placeholder="Search by name or SID"></div>
+        {{m.input('from','From Month','month',start.strftime('%Y-%m'),true)}}
+        {{m.input('to','To Month','month',end.strftime('%Y-%m'),true)}}
+        {% for key,label in filter_fields %}
+          <div class="field" {% if key in ['campus','class_name'] %}data-filter-primary{% endif %}>
+            <label for="{{key}}">{{label}}</label><select id="{{key}}" name="{{key}}"><option value="">All {{label}}</option>
+            {% for value in options[key] %}<option value="{{value}}" {{'selected' if value in request.args.getlist(key) else ''}}>{{value}}</option>{% endfor %}</select>
+          </div>
+        {% endfor %}
+        <div class="field"><label for="pending_months">Minimum Pending Months</label><input type="number" min="0" step="1" id="pending_months" name="pending_months" value="{{request.args.get('pending_months','0')}}"></div>
+      </div>
+      <div class="heading-actions"><label class="check"><input type="checkbox" name="enrolled" value="1" {{'checked' if request.args.get('enrolled')=='1' else ''}}>Currently enrolled only</label><button type="submit" formmethod="get">Fetch Students</button><a class="button secondary" href="{{report_url}}">Clear Filters</a></div>
+    </form>
+    <form method="get" action="{{report_url}}" class="form-card no-print fee-reminder-selection" id="reminder-selection" data-plain-filters>
+      {% for key,value in filters %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
+      <input type="hidden" name="print_selected" value="1">
+      <div class="fee-reminder-toolbar"><div><h2>{{summary|length}} Matching Students</h2><span class="muted" id="reminder-count" aria-live="polite">Select individual students or Select All (up to 100 per print batch).</span></div><button type="submit" id="reminder-print-button" {{'disabled' if not summary else ''}}>Print Selected / PDF</button></div>
+      <div class="table"><table>
+        <thead><tr><th><label><input type="checkbox" id="reminder-select-all" aria-label="Select all matching students" style="width:auto" {{'disabled' if not summary else ''}}> Select All</label></th><th>SID</th><th>Student / Father</th><th>Campus</th><th>Class</th><th>Section</th><th>Pending Months</th><th>Remaining (Rs.)</th></tr></thead>
+        <tbody>{% for sid,amounts in summary.items() %}{% set student=students[sid] %}{% set profile=profiles[sid] %}
+          <tr><td><input type="checkbox" name="student_ids" value="{{sid}}" aria-label="Select {{student.name}}" style="width:auto"></td><td>{{sid}}</td><td><strong>{{student.name}}</strong><br><small>{{profile.get('father') or student.father or ''}}</small></td><td>{{profile.get('campus','')}}</td><td>{{student.class_name}}</td><td>{{profile.get('section','')}}</td><td>{{amounts.months|length}}</td><td class="fee-reminder-due">{{amounts.remaining|cash}}</td></tr>
+        {% else %}<tr><td colspan="8" class="empty-state">No outstanding students match these filters.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </form>
+    <script>
+    (function(){
+      const form=document.getElementById('reminder-selection');
+      if(!form)return;
+      const boxes=[...form.querySelectorAll('input[name="student_ids"]')];
+      const all=document.getElementById('reminder-select-all');
+      const button=document.getElementById('reminder-print-button');
+      const count=document.getElementById('reminder-count');
+      function sync(){
+        const selected=boxes.filter(box=>box.checked).length;
+        all.checked=boxes.length>0&&selected===boxes.length;
+        all.indeterminate=selected>0&&selected<boxes.length;
+        button.disabled=selected===0||selected>100;
+        count.textContent=selected+' of '+boxes.length+' selected'+(selected>100?' — narrow the filters or choose at most 100.':' · up to 100 per print batch.');
+      }
+      all.addEventListener('change',()=>{boxes.forEach(box=>{box.checked=all.checked;});sync();});
+      boxes.forEach(box=>box.addEventListener('change',sync));sync();
+    })();
+    </script>
+    <div class="fee-reminder-no-selection-print">Choose students and use Print Selected / PDF to print their reminders.</div>
+  {% else %}
+    <p class="no-print">{{selected|length}} selected reminder{{'s' if selected|length!=1 else ''}} · {{start.strftime('%B %Y')}} through {{end.strftime('%B %Y')}}</p>
+    {% for sid,amounts in selected.items() %}{% set student=students[sid] %}{% set profile=profiles[sid] %}
+      <section class="challan fee-reminder-card" data-reminder-student="{{sid}}">
+        <h2>{{ school_profile.get('name') or (school_identity.name if school_identity else 'School') }} · Fee Reminder</h2>
+        <p>Dear {{profile.get('father') or student.father or 'Parent / Guardian'}},</p>
+        <p>The following dues remain outstanding for {{student.name}} (SID {{sid}}, {{student.class_name}}).</p>
+        <table><tr><th>Challan period</th><td>{{start.strftime('%B %Y')}} to {{end.strftime('%B %Y')}}</td></tr><tr><th>Payable</th><td>{{amounts.payable|cash}}</td></tr><tr><th>Discount</th><td>{{amounts.discount|cash}}</td></tr><tr><th>Paid</th><td>{{amounts.paid|cash}}</td></tr><tr class="fee-reminder-balance"><th>Remaining (Rs.)</th><td>{{amounts.remaining|cash}}</td></tr></table>
+        <p>Please contact the school office regarding payment.</p>
+      </section>
+    {% endfor %}
+    <script>window.addEventListener('load',()=>window.print(),{once:true});</script>
+  {% endif %}
+</div>
+{% endblock %}
