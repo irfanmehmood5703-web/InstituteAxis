@@ -96,7 +96,7 @@ def configure_reports(app,db,Student,Employee):
             'totals': [cash(sum(amounts[column] for amounts in months.values())) for column in columns],
         }
 
-    def single_student_receipts(student, receipts, start, end):
+    def single_student_receipts(student, profile, receipts, start, end):
         monthly = {key: Counter() for key in months_in_period(start, end)}
         totals = Counter()
         rows = []
@@ -116,16 +116,19 @@ def configure_reports(app,db,Student,Employee):
             values = dict(receipts=1, received=receipt.amount, discount=receipt.discount)
             monthly[receipt.day.strftime('%Y-%m')].update(values)
             totals.update(values)
-            rows.append([receipt.day.isoformat(), receipt.id, receipt.bill_id, month, receipt.account,
+            rows.append([receipt.day.isoformat(), student.id, student.admission_no, student.name,
+                         receipt.id, receipt.bill_id, profile.get('campus', ''), month, receipt.account,
                          heads, 1, cash(receipt.amount), cash(receipt.discount)])
-        columns = ['Payment Date', 'Receipt No.', 'Challan No.', 'Challan Month', 'Receiving Account',
-                   'Fee Heads', 'Receipts', 'Collected', 'Discount']
-        total_row = ['Total', '', '', '', '', '', totals['receipts'], cash(totals['received']), cash(totals['discount'])]
+        columns = ['Payment Date', 'SID', 'Admission No.', 'Student', 'Receipt No.', 'Challan No.',
+                   'Campus', 'Challan Month', 'Receiving Account', 'Fee Heads', 'Receipts', 'Collected', 'Discount']
+        # Identify the selected student in exported totals even when the period has no receipts.
+        total_row = ['Total', student.id, student.admission_no, student.name, '', '',
+                     profile.get('campus', ''), '', '', '', totals['receipts'], cash(totals['received']), cash(totals['discount'])]
         monthly_rows = [(date.fromisoformat(key + '-01').strftime('%B %Y'), values['receipts'],
                          cash(values['received']), cash(values['discount'])) for key, values in monthly.items()]
         return response('daily-fees', columns, rows,
                         {'Total Fee Collected (Rs.)': total_row[-2], 'Total Discount (Rs.)': total_row[-1]},
-                        total_row=total_row, receipt_student=student, receipt_months=monthly_rows)
+                        total_row=total_row, receipt_student=student, receipt_profile=profile, receipt_months=monthly_rows)
 
     def daily_fee_collection(start,end,lookup):
         grouping = request.args.get('group_by', 'student')
@@ -136,14 +139,18 @@ def configure_reports(app,db,Student,Employee):
         profiles = app.extensions['record_helpers']['raw_many']('student', candidates)
         students = {student.id: student for student in candidates
                     if student_matches_lookup(student, lookup) and match(student, data=profiles[student.id])}
+        # Both the receipt and its linked challan must belong to the same selected student.
+        # This also matches the Owner App's person-specific receipt query.
         receipts = db.session.query(Receipt, Bill.month).join(Bill, Bill.id == Receipt.bill_id).filter(
-            Receipt.student_id.in_(students), Receipt.voided.is_(False), Receipt.day.between(start, end))
+            Receipt.student_id.in_(students), Bill.student_id==Receipt.student_id,
+            Receipt.voided.is_(False), Receipt.day.between(start, end))
         account = request.args.get('account', '')
         if account:
             receipts = receipts.filter(Receipt.account == account)
 
         if grouping == 'student' and len(students) == 1 and (lookup or request.args.get('person_id')):
-            return single_student_receipts(next(iter(students.values())), receipts, start, end)
+            student=next(iter(students.values()))
+            return single_student_receipts(student, profiles[student.id], receipts, start, end)
 
         amounts = defaultdict(Counter)
         accounts = defaultdict(set)
@@ -621,6 +628,7 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
 
