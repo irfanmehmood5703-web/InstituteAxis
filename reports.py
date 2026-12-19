@@ -71,11 +71,13 @@ def configure_reports(app,db,Student,Employee):
         return render_template('reports.html',title='Staff Attendance Sheet' if view=='staff-attendance-sheet' else TITLES.get(view,view),view=view,headers=headers,rows=rows,totals=totals or {},report_branding=getattr(request,'report_branding_context',{}),options=options,today=school_today().isoformat(),period_type='month' if view in FEE_REPORTS and view!='daily-fees' else 'date',student_lookup=student_lookup,**kw)
     def cash(value):return f'{value/100:,.2f}'.rstrip('0').rstrip('.')
 
-    def monthly_fee_summary(start, end, billing, included_students):
+    def months_in_period(start, end):
         first = start.year * 12 + start.month - 1
         last = end.year * 12 + end.month - 1
-        months = {f'{index // 12:04d}-{index % 12 + 1:02d}': Counter()
-                  for index in range(first, last + 1)}
+        return [f'{index // 12:04d}-{index % 12 + 1:02d}' for index in range(first, last + 1)]
+
+    def monthly_fee_summary(start, end, billing, included_students):
+        months = {key: Counter() for key in months_in_period(start, end)}
         columns = ('payable', 'discount', 'paid', 'remaining', 'received')
         for bill in billing:
             if bill.student_id in included_students:
@@ -93,6 +95,37 @@ def configure_reports(app,db,Student,Employee):
             'totals': [cash(sum(amounts[column] for amounts in months.values())) for column in columns],
         }
 
+    def single_student_receipts(student, receipts, start, end):
+        monthly = {key: Counter() for key in months_in_period(start, end)}
+        totals = Counter()
+        rows = []
+        for receipt, month, lines in receipts.add_columns(Bill.lines).order_by(Receipt.day, Receipt.id):
+            allocation = saved_allocation(receipt, lines)
+            if allocation is None and len(lines) == 1:
+                allocation = [(receipt.amount, receipt.discount)]
+            heads = 'Fee head not recorded'
+            if allocation is not None:
+                parts = []
+                for line, (amount, discount) in zip(lines, allocation):
+                    if amount or discount:
+                        label = line.get('particular') or 'Unnamed fee head'
+                        parts.append(f'{label}: Rs. {cash(amount)} received'
+                                     + (f', Rs. {cash(discount)} discount' if discount else ''))
+                heads = ' · '.join(parts) or '—'
+            values = dict(receipts=1, received=receipt.amount, discount=receipt.discount)
+            monthly[receipt.day.strftime('%Y-%m')].update(values)
+            totals.update(values)
+            rows.append([receipt.day.isoformat(), receipt.id, receipt.bill_id, month, receipt.account,
+                         heads, 1, cash(receipt.amount), cash(receipt.discount)])
+        columns = ['Payment Date', 'Receipt No.', 'Challan No.', 'Challan Month', 'Receiving Account',
+                   'Fee Heads', 'Receipts', 'Collected', 'Discount']
+        total_row = ['Total', '', '', '', '', '', totals['receipts'], cash(totals['received']), cash(totals['discount'])]
+        monthly_rows = [(date.fromisoformat(key + '-01').strftime('%B %Y'), values['receipts'],
+                         cash(values['received']), cash(values['discount'])) for key, values in monthly.items()]
+        return response('daily-fees', columns, rows,
+                        {'Total Fee Collected (Rs.)': total_row[-2], 'Total Discount (Rs.)': total_row[-1]},
+                        total_row=total_row, receipt_student=student, receipt_months=monthly_rows)
+
     def daily_fee_collection(start,end,lookup):
         grouping = request.args.get('group_by', 'student')
         if grouping not in ('student', 'account'):
@@ -107,6 +140,9 @@ def configure_reports(app,db,Student,Employee):
         account = request.args.get('account', '')
         if account:
             receipts = receipts.filter(Receipt.account == account)
+
+        if grouping == 'student' and len(students) == 1 and (lookup or request.args.get('person_id')):
+            return single_student_receipts(next(iter(students.values())), receipts, start, end)
 
         amounts = defaultdict(Counter)
         accounts = defaultdict(set)
@@ -275,7 +311,14 @@ def configure_reports(app,db,Student,Employee):
             rows.append(row)
         sort=request.args.get('sort','sid');index={'sid':0,'roll':1,'class':5}.get(sort,0);rows.sort(key=lambda row:str(row[index]).casefold() if index else row[0])
         monthly_summary = monthly_fee_summary(start, end, billing, list(summary)) if view == 'fee-report' else None
+        receipt_report_url = None
+        if view == 'student-fees' and len(summary) == 1 and (lookup or request.args.get('person_id')):
+            today = school_today()
+            receipt_end = min(end, today) if start <= today else end
+            receipt_report_url = url_for('reports.fees', view='daily-fees', student_name=next(iter(summary)),
+                                         **{'from': start.isoformat(), 'to': receipt_end.isoformat()})
         return response(view,headers,rows,totals,monthly_summary=monthly_summary,
+                        receipt_report_url=receipt_report_url,
                         note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
 
     @bp.route('/attendance/<view>')

@@ -49,6 +49,23 @@ class ReportTests(unittest.TestCase):
         self.assertIn(b'Total', csv.data)
         self.assertNotIn(b'No Challan Pupil', csv.data)
 
+    def test_single_student_collection_print_data_has_zero_months_and_saved_fee_heads(self):
+        self.bill.lines = [dict(particular='Tuition', amount=80000), dict(particular='Books', amount=20000)]
+        receipt = self.m['receipt'].query.filter_by(token='fixture-receipt').one()
+        receipt.notes = '[SF-LINES][[20000,5000],[5000,0]]'
+        db.session.add(self.m['receipt'](student_id=self.s.id, bill_id=self.bill.id,
+                       amount=2000, day=date(2026, 12, 19), account='Cash', token='legacy-payment'))
+        db.session.commit()
+        page = self.get('fees/daily-fees?from=2026-01-01&to=2026-12-19&student_name=Fictional+Pupil')
+        self.assertEqual(page.status_code, 200)
+        for detail in (b'January 2026</th><td>0</td><td>0</td>',
+                       b'October 2026</th><td>1</td><td>250</td>',
+                       b'December 2026</th><td>1</td><td>20</td>',
+                       b'Tuition: Rs. 200 received, Rs. 50 discount',
+                       b'Books: Rs. 50 received', b'Fee head not recorded',
+                       b'Total Fee Collected (Rs.)</span><b>270</b>'):
+            self.assertIn(detail, page.data)
+
     def test_detail_fee_report_includes_empty_months_and_separates_receipt_dates(self):
         from re import search
 

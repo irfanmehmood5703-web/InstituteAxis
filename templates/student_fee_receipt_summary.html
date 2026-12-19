@@ -1,0 +1,19 @@
+<section class="form-card detail-fee-monthly" aria-labelledby="student-fee-collection-title">
+  <h2 id="student-fee-collection-title">{{receipt_student.name}} · SID {{receipt_student.id}}</h2>
+  <p>Monthly fee collection by payment date</p>
+  <div class="table">
+    <table>
+      <thead><tr>
+        <th scope="col">Month</th>
+        <th scope="col">Receipts</th>
+        <th scope="col">Amount received (Rs.)</th>
+        <th scope="col">Discount (Rs.)</th>
+      </tr></thead>
+      <tbody>
+      {% for month, count, received, discount in receipt_months %}
+        <tr><th scope="row">{{month}}</th><td>{{count}}</td><td>{{received}}</td><td>{{discount}}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
