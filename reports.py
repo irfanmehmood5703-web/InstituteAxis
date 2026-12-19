@@ -409,9 +409,16 @@ def configure_reports(app,db,Student,Employee):
                 key=(b.month,b.student_id);g=groups[key]
                 for i,value in enumerate([b.total,b.discount,b.paid,b.remaining]):g[i]+=value
             pending_counts = Counter(sid for _, sid in groups)
+            included=[(m,sid,values) for (m,sid),values in sorted(groups.items())
+                      if pending_counts[sid] >= minmonths]
             rows=[[m,sid,students[sid].name,students[sid].class_name,*map(cash,values)]
-                  for (m,sid),values in sorted(groups.items()) if pending_counts[sid] >= minmonths]
-            return response(view,['Month','SID','Student','Class','Payable','Discount','Paid','Remaining'],rows)
+                  for m,sid,values in included]
+            totals={key:cash(sum(values[i] for _,_,values in included))
+                    for i,key in enumerate(('Payable','Discount','Paid','Remaining'))}
+            count=len({sid for _,sid,_ in included})
+            return response(view,['Month','SID','Student','Class','Payable','Discount','Paid','Remaining'],rows,totals,
+                            total_row=[f'Grand Total ({count} students)','','','',*totals.values()],
+                            defaulter_totals=dict(footer_start=4,caption=f'{count} students · {len(included)} pending student-months'))
         summary={sid:dict(payable=0,discount=0,paid=0,remaining=0,months=set(),bills=0,states=Counter()) for sid in students}
         for b in billing:
             g=summary[b.student_id];g['bills']+=1;g['payable']+=b.total;g['paid']+=b.paid;g['discount']+=b.discount;g['remaining']+=b.remaining;g['states'][b.state]+=1
@@ -427,7 +434,12 @@ def configure_reports(app,db,Student,Employee):
                 f['students'].append(students[sid].name)
                 for key in ('payable','discount','paid','remaining'):f[key]+=g[key]
             rows=[[number,f['father'],', '.join(f['students']),*[cash(f[k]) for k in ('payable','discount','paid','remaining')]] for number,f in sorted(families.items())]
-            return response(view,['Family No','Father','Students','Payable','Discount','Paid','Remaining'],rows,totals)
+            count=len(families)
+            family_label=f'{count} '+('family' if count==1 else 'families')
+            challans=sum(item['bills'] for item in summary.values())
+            return response(view,['Family No','Father','Students','Payable','Discount','Paid','Remaining'],rows,totals,
+                            total_row=[f'Grand Total ({family_label})','','',*totals.values()],
+                            defaulter_totals=dict(footer_start=3,caption=f'{family_label} · {len(summary)} students · {challans} challans'))
         if view=='fee-reminder':
             return render_template('fee_reminders.html',title='Fee Reminder',students=students,summary=summary,start=start,end=end,details=details)
         headers=['SID','Roll No','Student','Father','Campus','Class','Section','Session','Status','Challans','Payable','Discount','Paid','Remaining','Pending Months']
@@ -456,7 +468,7 @@ def configure_reports(app,db,Student,Employee):
             total_row=[f'Grand Total ({count} students)',*(['']*8),challans,
                        totals['Payable'],totals['Discount'],totals['Paid'],totals['Remaining'],
                        pending_months_total]
-            defaulter_totals=dict(students=count,challans=challans,pending_months=pending_months_total)
+            defaulter_totals=dict(footer_start=9,caption=f'{count} students · {challans} challans · {pending_months_total} pending student-months')
         sms_context=None
         if (view=='defaulters' and session.get('owner_id') and not session.get('demo')
                 and getattr(g,'staff_principal',None) is None and not request.args.get('export')):
@@ -565,6 +577,7 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
 

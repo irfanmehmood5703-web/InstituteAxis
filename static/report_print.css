@@ -275,7 +275,9 @@
   background:#e3f2e9;color:#174d35;border-top:2px solid #247550;
   font-weight:700;white-space:nowrap;padding:10px 8px;
 }
-.defaulter-report .report-table-output tbody td:nth-last-child(-n+6),
+.defaulter-report--defaulters .report-table-output tbody td:nth-last-child(-n+6),
+.defaulter-report--family-defaulters .report-table-output tbody td:nth-last-child(-n+4),
+.defaulter-report--monthly-defaulters .report-table-output tbody td:nth-last-child(-n+4),
 .defaulter-report .report-table-output .defaulter-total-row td {
   text-align:right;font-variant-numeric:tabular-nums;
 }
@@ -309,5 +311,10 @@
     font-weight:700;white-space:nowrap;padding:4px 3px!important;
   }
   .defaulter-report .report-table-output .defaulter-total-row .defaulter-remaining {background:#176b4a!important;color:#fff!important}
+  .defaulter-report--family-defaulters .report-table-output tbody td:nth-last-child(-n+4),
+  .defaulter-report--monthly-defaulters .report-table-output tbody td:nth-last-child(-n+4){
+    white-space:nowrap!important;font-variant-numeric:tabular-nums;
+  }
   .defaulter-grand-summary{display:none!important}
 }
+
