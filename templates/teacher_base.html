@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="{{asset_url('teacher-app.css')}}">
   <script src="{{asset_url('teacher-app.js')}}" defer></script>
 </head>
-<body{% if view in ['subjects','exams','marks','class_exams','class_marks','create_exam','timetable'] or (view=='classes' and request.args.get('feature')=='exam_list') %} class="teacher-exam-compact"{% endif %}>
+<body data-teacher-view="{{view}}"{% if view in ['subjects','exams','marks','class_exams','class_marks','create_exam','timetable'] or (view=='classes' and request.args.get('feature')=='exam_list') %} class="teacher-exam-compact"{% endif %}>
 {% macro icon(name) %}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     {% if name=='home' %}<path d="m3 10 9-7 9 7v11H3zM9 21v-8h6v8"/>
@@ -77,3 +77,4 @@
 </nav>
 </body>
 </html>
+
