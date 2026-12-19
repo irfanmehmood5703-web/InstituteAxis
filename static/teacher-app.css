@@ -178,3 +178,67 @@
   .teaching-actions, .teaching-expand > summary, .teacher-main .refresh-note { display: none; }
   .teacher-main { padding-bottom: 15px; }
 }
+
+
+/* Teacher Home: the same 3D dashboard appearance, without changing class permissions. */
+@media screen {
+  body[data-teacher-view="home"] .teaching-summary { gap:13px; }
+  body[data-teacher-view="home"] .teaching-summary .metric {
+    --teacher-tone:#315f9a;
+    --teacher-depth:#1c3d66;
+    display:flex; flex-direction:column; gap:6px;
+    min-height:151px;
+    padding:13px 12px;
+    border:1px solid color-mix(in srgb,var(--teacher-tone),#fff 26%);
+    border-bottom:4px solid var(--teacher-depth);
+    border-radius:16px;
+    color:#fff;
+    background:radial-gradient(ellipse at 95% -5%,#ffffff2c,transparent 63%),linear-gradient(142deg,var(--teacher-tone),var(--teacher-depth));
+    box-shadow:inset 0 1px 0 #ffffff60,0 3px 0 #cbded4,0 8px 17px #183d3924;
+    transition:transform .18s ease,box-shadow .18s ease;
+  }
+  body[data-teacher-view="home"] .teaching-summary .teacher-period-metric { --teacher-tone:#217e61; --teacher-depth:#104a3c; }
+  body[data-teacher-view="home"] .teaching-summary .metric > span { color:#fff; font-size:.79rem; font-weight:740; }
+  body[data-teacher-view="home"] .teaching-summary .metric > strong { color:#fff; font-size:clamp(26px,6.7vw,35px); font-weight:800; text-shadow:0 2px 2px #102c2966; white-space:nowrap; }
+  body[data-teacher-view="home"] .teaching-summary .metric > small {
+    color:#f0f8f5; padding-top:7px; margin-top:auto; border-top:1px solid #ffffff36;
+  }
+  body[data-teacher-view="home"] .teaching-summary-top { margin-bottom:0; }
+  body[data-teacher-view="home"] .teaching-summary-top > svg { color:#fff; }
+  body[data-teacher-view="home"] .teaching-summary .teaching-icon {
+    color:#fff; background:#ffffff22; border:1px solid #ffffff40;
+    box-shadow:inset 0 1px 0 #ffffff45,0 2px 2px #0e302d44;
+  }
+  body[data-teacher-view="home"] .teaching-actions,body[data-teacher-view="home"] .teaching-class-grid { gap:12px; }
+  body[data-teacher-view="home"] .teacher-shortcut {
+    background:linear-gradient(145deg,#fff,#edf5f0); border:1px solid #c9dcd2;
+    border-bottom:3px solid #b8d2c6; border-radius:13px;
+    box-shadow:inset 0 1px 0 #fff,0 3px 7px #1d433719;
+  }
+  body[data-teacher-view="home"] :is(.teacher-shortcut,.teaching-class-heading) .teaching-icon {
+    background:linear-gradient(145deg,#f0fbf5,#d7eadf); border:1px solid #c8ded2;
+    box-shadow:0 2px 0 #b7d4c7,inset 0 1px 0 #fff;
+  }
+  body[data-teacher-view="home"] .teacher-shortcut.featured {
+    background:linear-gradient(145deg,#24846b,#155342); border-color:#7eb9a2 #286b56 #0e3c31;
+    box-shadow:inset 0 1px 0 #ffffff45,0 4px 8px #1a493837;
+  }
+  body[data-teacher-view="home"] .teacher-shortcut.featured .teaching-icon {
+    color:#fff; background:#ffffff20; border-color:#ffffff43; box-shadow:inset 0 1px 0 #ffffff50,0 2px 0 #114b3c;
+  }
+  body[data-teacher-view="home"] :is(.panel,.tools-panel) {
+    border:1px solid #d1e0d7; border-top:3px solid #6c9e90; border-bottom:4px solid #c2d8cd;
+    background:linear-gradient(155deg,#fff 10%,#f5faf7); border-radius:17px;
+    box-shadow:inset 0 1px 0 #fff,var(--portal-shadow);
+  }
+  body[data-teacher-view="home"] .teaching-class-heading { padding-bottom:10px; border-bottom:1px solid #dce9e1; }
+  body[data-teacher-view="home"] .teaching-attendance-note { padding:8px; background:#e8f4ed; border:1px solid #d0e4d8; border-radius:9px; box-shadow:inset 0 1px 0 #fff; }
+  body[data-teacher-view="home"] .teaching-class-card .class-actions .button { background:linear-gradient(#fff,#edf6ef); border-bottom:2px solid #bbd4c5; box-shadow:0 2px 0 #e0ece5; }
+  @media (hover:hover) and (pointer:fine) {
+    body[data-teacher-view="home"] .teaching-summary .metric:hover { transform:translateY(-3px); box-shadow:inset 0 1px 0 #ffffff60,0 4px 0 #cbded4,0 12px 22px #183d3930; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    body[data-teacher-view="home"] .teaching-summary .metric { transition:none; }
+    body[data-teacher-view="home"] .teaching-summary .metric:hover { transform:none; }
+  }
+}
