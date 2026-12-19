@@ -147,10 +147,12 @@ class ReportTests(unittest.TestCase):
         path='fees/defaulters?from=2026-09&to=2026-09'
         page=self.get(path)
         self.assertIn(b'Grand Total (2 students)',page.data)
-        self.assertIn(b'<span>Total Payable</span><strong>Rs. 1,900</strong>',page.data)
-        self.assertIn(b'<span>Total Discount</span><strong>Rs. 70</strong>',page.data)
-        self.assertIn(b'<span>Total Paid</span><strong>Rs. 350</strong>',page.data)
-        self.assertIn(b'<span>Total Remaining</span><strong>Rs. 1,480</strong>',page.data)
+        self.assertNotIn(b'defaulter-grand-summary',page.data)
+        self.assertEqual(page.data.count(b'class="report-grand-total-row defaulter-total-row"'),1)
+        self.assertIn(b'<small class="no-print report-total-caption">Total Payable</small><strong>1,900</strong>',page.data)
+        self.assertIn(b'<small class="no-print report-total-caption">Total Discount</small><strong>70</strong>',page.data)
+        self.assertIn(b'<small class="no-print report-total-caption">Total Paid</small><strong>350</strong>',page.data)
+        self.assertIn(b'<small class="no-print report-total-caption">Total Remaining</small><strong>1,480</strong>',page.data)
         rows=list(csv.reader(StringIO(self.get(path+'&export=csv').data.decode('utf-8-sig'))))
         self.assertEqual(len(rows[-1]),len(rows[0]))
         self.assertEqual(rows[-1][9:],['2','1,900','70','350','1,480','2'])
@@ -190,7 +192,9 @@ class ReportTests(unittest.TestCase):
             page=self.get(path)
             self.assertEqual(page.status_code,200)
             self.assertIn(label.encode(),page.data)
-            self.assertIn(b'<span>Total Remaining</span><strong>Rs. 1,920</strong>',page.data)
+            self.assertNotIn(b'defaulter-grand-summary',page.data)
+            self.assertEqual(page.data.count(b'class="report-grand-total-row defaulter-total-row"'),1)
+            self.assertIn(b'<small class="no-print report-total-caption">Total Remaining</small><strong>1,920</strong>',page.data)
             self.assertIn(b'wide-fee-report-print',page.data)
             self.assertIn(f'colspan="{start}" scope="row"'.encode(),page.data)
             rows=get_csv(path);self.assertEqual(len(rows[-1]),len(rows[0]))
@@ -410,6 +414,7 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
 
 
 
