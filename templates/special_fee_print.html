@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{title}}</title><link rel="stylesheet" href="{{asset_url('special-fees.css')}}"></head>
+<title>{{title}}</title><link rel="stylesheet" href="{{asset_url('special-fees.css')}}"><script src="{{asset_url('print-center.js')}}" defer></script></head>
 <body class="special-print-body">
 <nav class="special-print-toolbar"><a href="{{back}}">← Back</a> <button type="button" onclick="window.print()">Print / Save PDF</button><span>{{entries|length * copies}} page{{'s' if entries|length * copies != 1 else ''}}</span></nav>
 {% for row in entries %}
@@ -42,3 +42,4 @@
 {% endfor %}
 </body>
 </html>
+
