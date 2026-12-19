@@ -62,3 +62,12 @@
   .issued-document .certificate-sheet:not(.card):not(.label):has(article>table>tbody>tr:nth-child(7)) :is(td,th){padding:4pt!important}
   .issued-document .certificate-sheet:not(.card):not(.label):has(article>table>tbody>tr:nth-child(7)) p{margin:5pt 0}
 }
+
+
+/* Numbers never wrap within a cell, even when report text uses overflow-wrap. */
+@media print{
+ html body table :is(td,th).ia-numeric-cell.ia-numeric-cell.ia-numeric-cell,
+ html body table :is(td,th).ia-numeric-cell.ia-numeric-cell.ia-numeric-cell :is(strong,b,span){
+   white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;hyphens:none!important
+ }
+}
