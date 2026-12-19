@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{{asset_url('parent-app.css')}}">
   <link rel="stylesheet" href="{{asset_url('password-visibility.css')}}">
   <script src="{{asset_url('parent-app.js')}}" defer></script>
-</head>
+<script src="{{asset_url('print-center.js')}}" defer></script></head>
 <body class="parent-page" data-view="{{pview or ''}}">
 {% macro icon(name) %}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -92,3 +92,4 @@
 {% endif %}
 </body>
 </html>
+

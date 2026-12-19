@@ -30,7 +30,7 @@
 </article>
 {% endmacro %}
 {% set assistant_tool = view=='tool' and request.view_args.get('key')=='assistant' %}
-<!doctype html><html lang="en"><head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102c29"><title>{{tool_title if view=='tool' else 'Owner Dashboard'}} · {{owner_name}}</title><link rel="stylesheet" href="{{asset_url('owner-app.css')}}"><script src="{{asset_url('owner-app.js')}}" defer></script></head><body data-view="{{view}}" data-refreshed="{{owner_now}}"{% if assistant_tool %} class="owner-assistant-view"{% endif %}>
+<!doctype html><html lang="en"><head><meta name="schoolflow-document" content="1"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102c29"><title>{{tool_title if view=='tool' else 'Owner Dashboard'}} · {{owner_name}}</title><link rel="stylesheet" href="{{asset_url('owner-app.css')}}"><script src="{{asset_url('owner-app.js')}}" defer></script><script src="{{asset_url('print-center.js')}}" defer></script></head><body data-view="{{view}}" data-refreshed="{{owner_now}}"{% if assistant_tool %} class="owner-assistant-view"{% endif %}>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v10h-7v-7h-4v7H3Z"/></symbol>
 <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 3 7 3 7H3s3-1 3-7M9 20h6"/></symbol>
@@ -145,3 +145,4 @@
 </nav>
 <dialog id="campus-dialog" class="campus-dialog"><div class="section-heading"><h2>Switch Campus</h2><button type="button" data-close aria-label="Close campus selection">✕</button></div><p class="muted">Choose a campus to view its live figures.</p><form method="post" action="{{owner_link('owner_app.save_preferences')}}">{{csrf(false)}}<input type="hidden" name="action" value="campus"><label class="choice"><input type="radio" name="campus" value="" {{'checked' if not owner_campus}}>All Campuses</label>{% for campus in owner_campuses %}<label class="choice"><input type="radio" name="campus" value="{{campus}}" {{'checked' if campus==owner_campus}}>{{campus}}</label>{% endfor %}<button class="primary">Show campus figures</button></form></dialog>
 </body></html>
+

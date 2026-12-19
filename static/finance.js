@@ -18,4 +18,8 @@ if (groupSelect) {
     }
   });
 }
-if (document.querySelector('[data-finance-print]')) window.addEventListener('load', () => window.print());
+// The requested finance document opens in preview mode. Printing stays a user action.
+if (document.querySelector('[data-finance-print]')) {
+  window.addEventListener('DOMContentLoaded', () => window.InstituteAxisPrint?.preview(), {once:true});
+}
+
