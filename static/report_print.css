@@ -268,3 +268,46 @@
  .staff-attendance-report .report-table-output thead th{font-size:8pt}
  .staff-attendance-report .report-table-output :is(th,td){padding:3pt!important;border:1px solid #c7d9ce;overflow-wrap:anywhere;white-space:normal}
 }
+
+
+/* Fee defaulters: grand totals stay readable even when the wide report scrolls. */
+.defaulter-report .report-table-output .defaulter-total-row :is(th,td) {
+  background:#e3f2e9;color:#174d35;border-top:2px solid #247550;
+  font-weight:700;white-space:nowrap;padding:10px 8px;
+}
+.defaulter-report .report-table-output tbody td:nth-last-child(-n+6),
+.defaulter-report .report-table-output .defaulter-total-row td {
+  text-align:right;font-variant-numeric:tabular-nums;
+}
+.defaulter-report .report-table-output .defaulter-total-row .defaulter-remaining {
+  background:#176b4a;color:#fff;
+}
+.defaulter-grand-summary {
+  margin-top:16px;padding:14px;border:1px solid #9dbfa9;border-radius:10px;
+  background:#f5faf7;color:#173b2c;
+}
+.defaulter-grand-heading {
+  display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:12px;
+}
+.defaulter-grand-heading h3{margin:0;font-size:16px;color:#175b3d}
+.defaulter-grand-heading span{font-size:12px;color:#48685a}
+.defaulter-grand-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.defaulter-grand-card {
+  min-width:0;display:flex;flex-direction:column;gap:6px;padding:12px;
+  border:1px solid #d2e4d9;border-radius:8px;background:#fff;
+}
+.defaulter-grand-card span{font-size:12px;color:#456759}
+.defaulter-grand-card strong{font-size:clamp(14px,1.6vw,19px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.defaulter-grand-card.defaulter-grand-due{background:#176b4a;border-color:#176b4a;color:#fff}
+.defaulter-grand-due span{color:#e5f5eb}
+@media (max-width:800px){.defaulter-grand-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{
+  .defaulter-report .report-table-output tfoot {display:table-row-group!important}
+  .defaulter-report .report-table-output .defaulter-total-row{break-inside:avoid;page-break-inside:avoid}
+  .defaulter-report .report-table-output .defaulter-total-row :is(th,td){
+    background:#e3f2e9!important;color:#174d35!important;border-top:2px solid #247550!important;
+    font-weight:700;white-space:nowrap;padding:4px 3px!important;
+  }
+  .defaulter-report .report-table-output .defaulter-total-row .defaulter-remaining {background:#176b4a!important;color:#fff!important}
+  .defaulter-grand-summary{display:none!important}
+}
