@@ -1,11 +1,11 @@
 """Database-backed pre-test reports. Unknown allocations are never fabricated."""
-import calendar,csv,io
+import calendar,csv,io,secrets
 from urllib.parse import urlencode
 from collections import Counter,defaultdict
 from datetime import date,timedelta
 from school_clock import school_today,attendance_clock
 from decimal import Decimal,InvalidOperation
-from flask import Blueprint,abort,redirect,render_template,request,url_for
+from flask import Blueprint,abort,redirect,render_template,request,url_for,session,g
 from module_catalog import TITLES
 from report_exports import report_xlsx
 from receipt_particulars import saved_allocation
@@ -213,9 +213,9 @@ def configure_reports(app,db,Student,Employee):
         students = {}
         family_numbers = {}
         family_guardians = {}
-        candidates = Student.query.all() if view == 'class-fees' else Student.query
+        candidates = Student.query.all() if view in ('class-fees','defaulters') else Student.query
         class_profiles = (app.extensions['record_helpers']['raw_many']('student', candidates)
-                          if view == 'class-fees' else None)
+                          if view in ('class-fees','defaulters') else None)
         for student in candidates:
             if not student_matches_lookup(student, lookup):
                 continue
@@ -434,7 +434,7 @@ def configure_reports(app,db,Student,Employee):
         if view=='student-fees':headers+=['Fully Paid','Partially Paid','Unpaid','No Challan']
         rows=[]
         for sid,g in summary.items():
-            s=students[sid];d=details(s);row=[sid,d.get('roll_no',''),s.name,s.father or '',d.get('campus',''),s.class_name or '',d.get('section',''),d.get('academic_session',''),s.status,g['bills'],*[cash(g[k]) for k in ('payable','discount','paid','remaining')],len(g['months'])]
+            s=students[sid];d=class_profiles[sid] if class_profiles is not None else details(s);row=[sid,d.get('roll_no',''),s.name,s.father or '',d.get('campus',''),s.class_name or '',d.get('section',''),d.get('academic_session',''),s.status,g['bills'],*[cash(g[k]) for k in ('payable','discount','paid','remaining')],len(g['months'])]
             if view=='student-fees':row+=[g['states']['Fully Paid'],g['states']['Partially Paid'],g['states']['Unpaid'],int(not g['bills'])]
             rows.append(row)
         sort=request.args.get('sort','sid');index={'sid':0,'roll':1,'class':5}.get(sort,0);rows.sort(key=lambda row:str(row[index]).casefold() if index else row[0])
@@ -445,7 +445,12 @@ def configure_reports(app,db,Student,Employee):
             receipt_end = min(end, today) if start <= today else end
             receipt_report_url = url_for('reports.fees', view='daily-fees', student_name=next(iter(summary)),
                                          **{'from': start.isoformat(), 'to': receipt_end.isoformat()})
-        return response(view,headers,rows,totals,monthly_summary=monthly_summary,
+        sms_context=None
+        if (view=='defaulters' and session.get('owner_id') and not session.get('demo')
+                and getattr(g,'staff_principal',None) is None and not request.args.get('export')):
+            devices=app.extensions['sms_models']['device'].query.filter_by(active=True).all()
+            sms_context=dict(token=secrets.token_urlsafe(24),devices=devices)
+        return response(view,headers,rows,totals,monthly_summary=monthly_summary,sms_context=sms_context,
                         receipt_report_url=receipt_report_url,
                         note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
 
@@ -547,5 +552,6 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
