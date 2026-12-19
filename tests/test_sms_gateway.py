@@ -34,6 +34,60 @@ class SmsGatewayTests(unittest.TestCase):
         with self.c.session_transaction() as session:token=session['record_csrf']
         self.assertEqual(self.c.post('/auth/login',data={'_csrf':token,'email':'qa@example.invalid','password':'Fictional-SMS-password-2026'}).status_code,302)
         with self.c.session_transaction() as session:return session['record_csrf']
+    def test_defaulter_due_sms_selected_students_and_verified_breakdown(self):
+        from datetime import date
+        with app.test_request_context('/'):
+            g.institute_engine=app.extensions['identity_helpers']['engine'](self.school_id)
+            rm=app.extensions['record_models'];ops=app.extensions['ops_models']
+            students=[]
+            for index in range(3):
+                pupil=Student(admission_no=f'DUE-{index}',name=f'Fictional Pupil {index}',class_name='One',status='Active')
+                db.session.add(pupil);db.session.flush()
+                family=rm['family'](number=f'DUE-F-{index}',data={'phone':'+12025550123'})
+                db.session.add(family);db.session.flush()
+                db.session.add(rm['student'](student_id=pupil.id,family_id=family.id,data={'campus':'North' if index<2 else 'South'}))
+                bill=ops['bill'](student_id=pupil.id,month='2026-10',due=date(2026,10,10),
+                    lines=[dict(particular='Annual',amount=60000),dict(particular='Tuition',amount=40000)],
+                    paid=25000,discount=5000)
+                db.session.add(bill);db.session.flush()
+                db.session.add(ops['receipt'](student_id=pupil.id,bill_id=bill.id,amount=25000,discount=5000,
+                    day=date(2026,10,12),account='Cash',token=f'due-{index}',notes='[SF-LINES][[20000,5000],[5000,0]]'))
+                students.append(pupil.id)
+            # A prior mixed-head bill with unallocated receipt must not be guessed.
+            legacy=ops['bill'](student_id=students[0],month='2026-09',due=date(2026,9,10),
+                lines=[dict(particular='Annual',amount=20000),dict(particular='Tuition',amount=20000)],paid=10000)
+            db.session.add(legacy);db.session.flush()
+            db.session.add(ops['receipt'](student_id=students[0],bill_id=legacy.id,amount=10000,
+                day=date(2026,9,10),account='Cash',token='due-legacy'))
+            db.session.commit();db.session.remove()
+        csrf=self.login()
+        report=self.c.get('/workspace/reports/fees/defaulters?from=2026-10&to=2026-10')
+        self.assertEqual(report.status_code,200)
+        self.assertIn(b'Send Selected Due SMS',report.data)
+        self.assertIn(b'Select All',report.data)
+        self.assertIn(b'value="'+str(students[0]).encode()+b'" aria-label="Select',report.data)
+        path='/workspace/fee-defaulters-send?from=2026-10&to=2026-10'
+        form={'_csrf':csrf,'sms_token':'d'*43,'student_ids':[str(students[0]),str(students[2])],'confirm':'yes'}
+        self.assertEqual(self.c.post(path,data={**form,'_csrf':'wrong'}).status_code,400)
+        for _ in range(2):
+            response=self.c.post(path,data=form)
+            self.assertEqual(response.status_code,303)
+            self.assertIn('/workspace/reports/fees/defaulters?',response.headers['Location'])
+        with app.test_request_context('/'):
+            g.institute_engine=app.extensions['identity_helpers']['engine'](self.school_id)
+            jobs=self.M['job'].query.filter(self.M['job'].source.like('fee-reminder:%')).all()
+            self.assertEqual(len(jobs),1)
+            job=jobs[0]
+            self.assertEqual(job.state,'queued');self.assertEqual(job.phone,'+12025550123')
+            self.assertIn('Annual: Rs. 350',job.text)
+            self.assertIn('Tuition: Rs. 350',job.text)
+            self.assertIn('Unallocated dues (head details unavailable): Rs. 300',job.text)
+            self.assertTrue(job.text.endswith('Total Outstanding: Rs. 1,000'))
+            self.assertNotIn('Fictional Pupil 1',job.text)
+            db.session.remove()
+        export=self.c.get('/workspace/reports/fees/defaulters?from=2026-10&to=2026-10&export=csv')
+        self.assertNotIn(b'Send Selected Due SMS',export.data)
+
     def test_sms_report_uses_outbox_state_and_filters_without_sending(self):
         self.login()
         path='/workspace/message-log?view=sms-report'
@@ -337,3 +391,4 @@ class SmsGatewayTests(unittest.TestCase):
         self.assertEqual(self.c.post('/workspace/general/sms',data={'action':'add','name':'New','campus':'North','_csrf':token}).status_code,200)
 
 if __name__=='__main__':unittest.main()
+

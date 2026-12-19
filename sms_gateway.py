@@ -1,5 +1,9 @@
 """Attended school-SIM outbox. No HTTP request sends an SMS itself."""
 import hashlib,hmac,re,secrets,time
+from collections import Counter,defaultdict
+from urllib.parse import urlencode
+from receipt_particulars import saved_allocation
+from record_schema import FORMER_STUDENT_STATUSES
 from flask import Blueprint,abort,flash,g,jsonify,redirect,render_template,request,session,url_for
 from sqlalchemy import select
 
@@ -139,6 +143,113 @@ def configure_sms_gateway(app,db,Student):
         db.session.commit()
         flash(str(count)+' fee reminder SMS added directly to the school SMS App. Open the app, refresh and press Send Messages. Delivery is not yet confirmed.','success')
         return redirect(url_for('ops.register',kind='auto-reminders'))
+
+    @bp.route('/workspace/fee-defaulters-send',methods=['POST'])
+    def fee_defaulters_send():
+        """Queue a current, verified dues snapshot through the existing school SIM outbox."""
+        owner();csrf()
+        token=request.form.get('sms_token','')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',token):raise ValueError('Reload the defaulters report before sending.')
+        try:
+            ids=list(dict.fromkeys(int(x) for x in request.form.getlist('student_ids')))
+        except ValueError:raise ValueError('Invalid student selection.')
+        if not ids or len(ids)>1000 or any(sid<=0 for sid in ids):
+            raise ValueError('Select 1 to 1,000 students per batch.')
+        if request.form.get('confirm')!='yes':raise ValueError('Confirm the selected fee due SMS.')
+        Bill=app.extensions['ops_models']['bill'];Receipt=app.extensions['ops_models']['receipt']
+        students={s.id:s for s in Student.query.filter(Student.id.in_(ids)).all()}
+        if len(students)!=len(ids):raise ValueError('A selected student is unavailable in this school.')
+        profiles=app.extensions['record_helpers']['raw_many']('student',list(students.values()))
+        details={x.student_id:(x.data or {}) for x in rm['student'].query.filter(rm['student'].student_id.in_(ids)).all()}
+        devices=defaultdict(list)
+        for device in Device.query.filter_by(active=True).order_by(Device.id):
+            devices[device.campus].append(device)
+        selected_device=request.form.get('device_id','')
+        if selected_device and (not selected_device.isdecimal() or not any(
+            str(d.id)==selected_device for group in devices.values() for d in group)):
+            raise ValueError('Choose an active school SMS device.')
+        choices=app.extensions['fee_setup_helpers']
+        bills=defaultdict(list)
+        for bill in Bill.query.filter(Bill.student_id.in_(ids)).order_by(Bill.id):
+            if bill.remaining>0:bills[bill.student_id].append(bill)
+        receipts=defaultdict(list)
+        for receipt in Receipt.query.join(Bill,Bill.id==Receipt.bill_id).filter(
+                Bill.student_id.in_(ids),Receipt.voided.is_(False)):
+            receipts[receipt.bill_id].append(receipt)
+        sources={job.source for job in Job.query.filter(Job.source.like('fee-reminder:'+token+':%')).all()}
+        queued=0;queued_students=0;duplicates=0;skipped=Counter()
+        for sid in ids:
+            student=students[sid];data=profiles[sid];own=details.get(sid,{})
+            if student.status in FORMER_STUDENT_STATUSES or not bills[sid]:
+                skipped['No current outstanding dues or former student']+=1;continue
+            source='fee-reminder:'+token+':'+str(sid)
+            if source in sources:
+                duplicates+=1;continue
+            campus=str(own.get('campus') or '').strip()
+            eligible=devices.get(campus,[]) if campus else []
+            if selected_device:
+                eligible=[d for d in eligible if str(d.id)==selected_device]
+            if len(eligible)!=1:
+                skipped['No unique active SMS device for campus']+=1;continue
+            device=eligible[0]
+            raw=next((data.get(k) for k in ('father_phone','guardian_phone','parent_phone','phone','father_mobile','mobile','contact') if data.get(k)),None) or student.phone
+            try:recipient=phone(raw)
+            except ValueError:
+                skipped['Missing or invalid guardian mobile']+=1;continue
+            balances=Counter();unallocated=0;total=0
+            for bill in bills[sid]:
+                total+=bill.remaining
+                lines=bill.lines
+                names=[' '.join(str(choices['label'](line.get('particular') or 'Unnamed fee head')).split()) for line in lines]
+                if names and len(set(names))==1:
+                    # A single distinct head owns the entire verified bill balance.
+                    balances[names[0]]+=bill.remaining;continue
+                left=[int(line.get('amount',0)) for line in lines]
+                paid=discount=0;unknown=False
+                for receipt in receipts.get(bill.id,()):
+                    allocation=saved_allocation(receipt,lines)
+                    if allocation is None:
+                        if len(lines)==1:allocation=[(receipt.amount,receipt.discount)]
+                        elif receipt.amount==0 and receipt.discount==0:continue
+                        else:unknown=True;break
+                    paid+=receipt.amount;discount+=receipt.discount
+                    for index,(amount,waived) in enumerate(allocation):left[index]-=amount+waived
+                # Never attribute historic mixed-head payments by guesswork.
+                if (unknown or paid!=bill.paid or discount!=bill.discount
+                    or any(amount<0 for amount in left) or sum(left)!=bill.remaining):
+                    unallocated+=bill.remaining;continue
+                for label,amount in zip(names,left):
+                    if amount>0:balances[label]+=amount
+            def rupees(value):return f'{value/100:,.2f}'.rstrip('0').rstrip('.')
+            parts=[f'Dear Parent, outstanding fee for {student.name} ({student.class_name or "Student"}):']
+            parts.extend(f'{name}: Rs. {rupees(amount)}' for name,amount in sorted(balances.items()))
+            if unallocated:parts.append(f'Unallocated dues (head details unavailable): Rs. {rupees(unallocated)}')
+            parts+=['Kindly clear the outstanding dues.','{school_name}',f'Total Outstanding: Rs. {rupees(total)}']
+            body=resolve_school_template('\n'.join(parts))
+            # Long breakdowns remain complete, in numbered messages of max 1,000 chars.
+            pieces=[]
+            while len(body)>980:
+                end=body.rfind('\n',0,981)
+                if end<=0:end=980
+                pieces.append(body[:end]);body=body[end:].lstrip('\n')
+            pieces.append(body)
+            if len(pieces)>1:pieces=[f'Fee reminder {index+1}/{len(pieces)}\n{text}' for index,text in enumerate(pieces)]
+            for index,text in enumerate(pieces):
+                key=source if index==0 else 'fee-reminder:'+token+':part'+str(index+1)+':'+str(sid)
+                db.session.add(Job(source=key,device_id=device.id,phone=recipient,text=text,generation=device.generation,
+                                   detail='Fee reminder student #'+str(sid)))
+                queued+=1
+            queued_students+=1
+        audit('Queue selected defaulter fee SMS',student_ids=ids,count=queued,students_queued=queued_students,skipped=dict(skipped))
+        db.session.commit()
+        if queued:flash(f'{queued_students} students: {queued} SMS queued. Open School SMS App and tap Send Messages. Delivery is not yet confirmed.','success')
+        if duplicates:flash(f'{duplicates} students already queued in this batch.','info')
+        if skipped:flash('Not queued: '+ '; '.join(f'{count} — {reason}' for reason,count in sorted(skipped.items())), 'warning')
+        allowed=('from','to','campus','class_name','section','academic_session','gender','group_name',
+                 'student_name','person_id','pending_months','sort','enrolled')
+        query=[(key,value) for key in allowed for value in request.args.getlist(key)]
+        target=url_for('reports.fees',view='defaulters')
+        return redirect(target+('?' + urlencode(query) if query else ''),code=303)
 
     def inquiry_device(campus=''):
         did=request.form.get('device_id',type=int)
@@ -543,3 +654,4 @@ def configure_sms_gateway(app,db,Student):
     from sms_batches import configure_sms_batches
     batches=configure_sms_batches(app,db,bp,Device,Job,auth,data)
     app.register_blueprint(bp)
+
