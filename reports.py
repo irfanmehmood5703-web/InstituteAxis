@@ -11,7 +11,7 @@ from receipt_particulars import saved_allocation
 from record_schema import FORMER_STUDENT_STATUSES, HRM_CATALOG_CATEGORIES, hrm_catalog_values
 
 FEE_REPORTS={'fee-sheet','fee-report','daily-fees','class-fees','student-fees','defaulters','family-defaulters','monthly-defaulters','fee-reminder'}
-STUDENT_LOOKUP_REPORTS = {'fee-report', 'daily-fees', 'fee-sheet', 'student-fees'}
+STUDENT_LOOKUP_REPORTS = {'fee-report', 'daily-fees', 'fee-sheet', 'student-fees', 'defaulters', 'monthly-defaulters'}
 ATTENDANCE_REPORTS={'combined-attendance','daily-attendance','individual-attendance','attendance-summary','absentees','attendance-sheet','staff-attendance-report','staff-attendance-sheet'}
 
 def configure_reports(app,db,Student,Employee):
@@ -193,10 +193,32 @@ def configure_reports(app,db,Student,Employee):
             return daily_fee_collection(start,end,lookup)
         historical_metric = (view == 'fee-sheet' and request.args.get('metric', 'remaining') != 'remaining'
                              and not request.args.get('defaulters'))
-        students = {student.id: student for student in Student.query
-                    if student_matches_lookup(student, lookup)
-                    and (historical_metric or student.status not in FORMER_STUDENT_STATUSES)
-                    and match(student)}
+        students = {}
+        family_numbers = {}
+        family_guardians = {}
+        for student in Student.query:
+            if not student_matches_lookup(student, lookup):
+                continue
+            if not historical_metric and student.status in FORMER_STUDENT_STATUSES:
+                continue
+            profile = details(student)
+            if not match(student, data=profile):
+                continue
+            students[student.id] = student
+            if view == 'family-defaulters':
+                family_numbers[student.id] = profile.get('family_no') or f'Individual {student.id}'
+                family_guardians[student.id] = profile.get('father') or student.father or ''
+        if view == 'family-defaulters':
+            family_query = ' '.join(request.args.get('family_q', '')[:120].split()).casefold()
+            if family_query:
+                matching_families = {
+                    family_numbers[sid] for sid, student in students.items()
+                    if family_query in family_numbers[sid].casefold()
+                    or family_query in ' '.join(family_guardians[sid].split()).casefold()
+                    or student_matches_lookup(student, family_query)
+                }
+                students = {sid: student for sid, student in students.items()
+                            if family_numbers[sid] in matching_families}
         all_bills=Bill.query.filter(Bill.student_id.in_(students)).order_by(Bill.month,Bill.id).all()
         billing=[b for b in all_bills if start.strftime('%Y-%m')<=b.month<=end.strftime('%Y-%m')]
         if view=='fee-sheet':
@@ -223,7 +245,7 @@ def configure_reports(app,db,Student,Employee):
             return response(view,['SID','Roll No','Student','Campus','Class','Section',*[date.fromisoformat(m+'-01').strftime('%b %Y') for m in months],'Total '+metric.title()],rows,{k.title():cash(v) for k,v in totals.items()},note='One row per student, grouped by challan month. Choose Payable, Paid, Discount or Remaining. Payments are lifetime totals against those challans; a dash means no challan. Amounts include all fee heads without guessing line allocations.')
         if view=='class-fees':
             helpers=app.extensions['fee_setup_helpers']
-            requested=helpers['resolve'](request.args.get('particular',''))
+            requested=helpers['resolve'](' '.join(request.args.get('particular', '')[:120].split()))
             def head_name(value):
                 # Normalize labels for reporting only; do not modify saved fee heads or bills.
                 return ' '.join(str(helpers['label'](value or '')).split())
@@ -263,39 +285,47 @@ def configure_reports(app,db,Student,Employee):
                 if sum(head_paid.values())!=bill.paid or sum(head_discount.values())!=bill.discount:
                     unknown=True
                 for normalized,amount in bill_heads.items():
-                    if selected and normalized!=selected:continue
                     key=(students[bill.student_id].class_name or 'Unassigned',normalized)
                     group=groups[key]
                     group[0]+=amount;group[1]+=head_paid[normalized]
                     group[2]+=head_discount[normalized];group[3]+=1
                     group[4]=group[4] or unknown
+            matching_heads = labels.keys()
+            if selected:
+                matching_heads = {selected} if selected in labels else {head for head in labels if selected in head}
             rows=[[cls,labels[part],count,cash(billed),
                    cash(paid) if not unknown else 'Allocation unavailable',
                    cash(discount) if not unknown else 'Allocation unavailable',
                    cash(billed-paid-discount) if not unknown else 'Allocation unavailable']
-                  for (cls,part),(billed,paid,discount,count,unknown) in sorted(groups.items())]
+                  for (cls,part),(billed,paid,discount,count,unknown) in sorted(groups.items())
+                  if part in matching_heads]
             return response(view,['Class','Particular','Challans','Payable','Paid','Discount','Remaining'],rows,note='Fee-head totals use verified saved payment allocations. Historic multi-head receipts without allocations remain unavailable until reconciled; no estimated amounts are reported.')
+        pending_months = request.args.get('pending_months') or '0'
+        if not pending_months.isdecimal() or len(pending_months) > 10:
+            fail('Pending-month count must be a non-negative integer.')
+        minmonths = int(pending_months)
         if view=='monthly-defaulters':
             groups=defaultdict(lambda:[0,0,0,0])
             for b in billing:
                 if b.remaining<=0:continue
                 key=(b.month,b.student_id);g=groups[key]
                 for i,value in enumerate([b.total,b.discount,b.paid,b.remaining]):g[i]+=value
-            rows=[[m,sid,students[sid].name,students[sid].class_name,*map(cash,values)] for (m,sid),values in sorted(groups.items())]
+            pending_counts = Counter(sid for _, sid in groups)
+            rows=[[m,sid,students[sid].name,students[sid].class_name,*map(cash,values)]
+                  for (m,sid),values in sorted(groups.items()) if pending_counts[sid] >= minmonths]
             return response(view,['Month','SID','Student','Class','Payable','Discount','Paid','Remaining'],rows)
         summary={sid:dict(payable=0,discount=0,paid=0,remaining=0,months=set(),bills=0,states=Counter()) for sid in students}
         for b in billing:
             g=summary[b.student_id];g['bills']+=1;g['payable']+=b.total;g['paid']+=b.paid;g['discount']+=b.discount;g['remaining']+=b.remaining;g['states'][b.state]+=1
             if b.remaining>0:g['months'].add(b.month)
         if view in ('defaulters','family-defaulters','fee-reminder') or request.args.get('defaulters'):summary={sid:g for sid,g in summary.items() if g['remaining']>0}
-        minmonths=request.args.get('pending_months','0')
-        if not minmonths.isdigit():fail('Pending-month count must be a non-negative integer.')
-        summary={sid:g for sid,g in summary.items() if len(g['months'])>=int(minmonths)}
+        summary={sid:g for sid,g in summary.items() if len(g['months'])>=minmonths}
         totals={key.title():cash(sum(g[key] for g in summary.values())) for key in ('payable','discount','paid','remaining')}
         if view=='family-defaulters':
             families={}
             for sid,g in summary.items():
-                d=details(students[sid]);number=d.get('family_no') or 'Individual '+str(sid);f=families.setdefault(number,dict(father=students[sid].father or '',students=[],payable=0,discount=0,paid=0,remaining=0))
+                number = family_numbers[sid]
+                f=families.setdefault(number,dict(father=family_guardians[sid],students=[],payable=0,discount=0,paid=0,remaining=0))
                 f['students'].append(students[sid].name)
                 for key in ('payable','discount','paid','remaining'):f[key]+=g[key]
             rows=[[number,f['father'],', '.join(f['students']),*[cash(f[k]) for k in ('payable','discount','paid','remaining')]] for number,f in sorted(families.items())]

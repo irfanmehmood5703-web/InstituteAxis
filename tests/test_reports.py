@@ -49,6 +49,58 @@ class ReportTests(unittest.TestCase):
         self.assertIn(b'Total', csv.data)
         self.assertNotIn(b'No Challan Pupil', csv.data)
 
+    def test_family_filter_keeps_matching_household_and_respects_campus(self):
+        family = self.rm['family'](number='F-TEST', data={'father': 'Official Guardian'})
+        stranger = Student(admission_no='R3', name='Unrelated Pupil', class_name='Class Two', status='Active')
+        db.session.add_all([family, stranger])
+        db.session.flush()
+        db.session.add_all([
+            self.rm['student'](student_id=self.s.id, family_id=family.id, data={'campus': 'North'}),
+            self.rm['student'](student_id=self.empty.id, family_id=family.id, data={'campus': 'South'}),
+            self.rm['student'](student_id=stranger.id, data={'campus': 'North'}),
+        ])
+        for pupil in (self.empty, stranger):
+            db.session.add(self.m['bill'](student_id=pupil.id, month='2026-09', due=date(2026, 9, 10),
+                                         lines=[dict(particular='Tuition', amount=30000)]))
+        db.session.commit()
+
+        path = 'fees/family-defaulters?from=2026-09&to=2026-09'
+        for lookup in ('fictional+pupil', 'official+guardian', 'f-test', f'%23{self.s.id}'):
+            with self.subTest(lookup=lookup):
+                page = self.get(f'{path}&family_q={lookup}').data
+                self.assertIn(b'1 matching rows', page)
+                self.assertIn(b'Remaining</span><b>1,000</b>', page)
+                self.assertIn(b'No Challan Pupil', page)
+                self.assertNotIn(b'Unrelated Pupil', page)
+        scoped = self.get(path + '&family_q=f-test&campus=North&export=csv').data.decode()
+        self.assertIn('F-TEST,Official Guardian,Fictional Pupil,"1,000",50,250,700', scoped)
+        self.assertNotIn('No Challan Pupil', scoped)
+        self.assertIn(b'0 matching rows', self.get(path + '&family_q=missing').data)
+
+    def test_class_particular_filter_combines_class_and_fee_head(self):
+        self.bill.lines = [dict(particular='Tuition', amount=60000),
+                           dict(particular='Tuition — First Time Arrears', amount=20000),
+                           dict(particular='Books', amount=20000)]
+        self.empty.class_name = 'Class Two'
+        db.session.add(self.m['bill'](student_id=self.empty.id, month='2026-09', due=date(2026, 9, 10),
+                                     lines=[dict(particular='Tuition', amount=50000)]))
+        db.session.commit()
+        path = 'fees/class-fees?from=2026-09&to=2026-09&class_name=Class+One'
+        exact = self.get(path + '&particular=tuition&export=csv').data
+        self.assertIn(b'Class One,Tuition,1,600,Allocation unavailable', exact)
+        self.assertNotIn(b'Arrears', exact)
+        self.assertNotIn(b'Class Two', exact)
+        self.assertIn(b'2 matching rows', self.get(path + '&particular=tuit').data)
+
+    def test_defaulters_search_and_monthly_pending_filter(self):
+        path = '?from=2026-09&to=2026-09&student_name='
+        for view in ('defaulters', 'monthly-defaulters'):
+            with self.subTest(view=view):
+                self.assertIn(b'1 matching rows', self.get('fees/' + view + path + f'%23{self.s.id}').data)
+                self.assertIn(b'0 matching rows', self.get('fees/' + view + path + 'missing').data)
+                self.assertIn(b'0 matching rows',
+                              self.get('fees/' + view + path + 'fictional&pending_months=2').data)
+
     def test_single_student_collection_print_data_has_zero_months_and_saved_fee_heads(self):
         self.bill.lines = [dict(particular='Tuition', amount=80000), dict(particular='Books', amount=20000)]
         receipt = self.m['receipt'].query.filter_by(token='fixture-receipt').one()

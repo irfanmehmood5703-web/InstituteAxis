@@ -214,6 +214,10 @@ document.addEventListener('DOMContentLoaded', () => {
       visible.add(field);
     }
 
+    for (const field of fields) {
+      if (field.wrapper.hasAttribute('data-filter-primary')) visible.add(field);
+    }
+
     const optional = fields.filter(field => !visible.has(field));
     if (!optional.length) continue;
     form.classList.add('workspace-filter-compact');
