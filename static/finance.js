@@ -18,8 +18,6 @@ if (groupSelect) {
     }
   });
 }
-// The requested finance document opens in preview mode. Printing stays a user action.
-if (document.querySelector('[data-finance-print]')) {
-  window.addEventListener('DOMContentLoaded', () => window.InstituteAxisPrint?.preview(), {once:true});
-}
+// Printing is handled by the shared explicit print controller.
+
 
