@@ -19,10 +19,11 @@
         </tr>
         {% endfor %}
       </tbody>
-      <tfoot><tr>
-        <th scope="row">Total</th>
-        {% for amount in monthly_summary.totals %}<td>{{amount}}</td>{% endfor %}
+      <tfoot><tr class="report-grand-total-row">
+        <th scope="row"><span class="report-total-box report-total-label">Total</span></th>
+        {% for amount in monthly_summary.totals %}<td class="{{'report-total-due' if loop.index==4 else ''}}"><span class="report-total-box"><strong>{{amount}}</strong></span></td>{% endfor %}
       </tr></tfoot>
     </table>
   </div>
 </section>
+

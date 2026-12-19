@@ -420,7 +420,7 @@ class ReportTests(unittest.TestCase):
         response=self.get('fees/student-fees?from=2026-09&to=2026-09&person_id='+str(self.s.id)+'&export=xlsx')
         self.assertEqual(response.status_code,200);self.assertIn('spreadsheetml',response.mimetype);self.assertEqual(response.headers['Cache-Control'],'no-store')
         book=load_workbook(io.BytesIO(response.data),data_only=False);sheet=book['Report'];headers=[c.value for c in sheet[1]];row=[c.value for c in sheet[2]]
-        self.assertEqual(sheet.max_row,2);self.assertEqual(row[headers.index('Student')],self.s.name);self.assertEqual(sheet.cell(2,headers.index('Student')+1).data_type,'s')
+        self.assertEqual(sheet.max_row,3);self.assertEqual(row[headers.index('Student')],self.s.name);self.assertEqual(sheet.cell(2,headers.index('Student')+1).data_type,'s')
         self.assertEqual(row[headers.index('Payable')],1000);self.assertEqual(row[headers.index('Remaining')],700)
         self.assertIn(('person_id',str(self.s.id)),list(book['Filters'].values));self.assertEqual(sheet.freeze_panes,'A2')
     def test_excel_attendance_has_saved_marks_and_unmarked_days(self):
@@ -461,3 +461,28 @@ class ReportTests(unittest.TestCase):
 
 
 
+
+
+    def test_remaining_fee_reports_share_full_width_total_rows(self):
+        import csv, io
+        from openpyxl import load_workbook
+        for view, start, expected in (
+            ('fee-report',9,['1','1,000','50','250','700','1']),
+            ('student-fees',9,['1','1,000','50','250','700','1','0','1','0','1']),
+            ('fee-sheet',6,['700','0','700']),
+        ):
+            path=f'fees/{view}?from=2026-09&to=2026-10'
+            with self.subTest(view=view):
+                page=self.get(path)
+                self.assertEqual(page.status_code,200)
+                self.assertIn(f'<th colspan="{start}" scope="row"><span class="report-total-box report-total-label">Grand Total</span>'.encode(),page.data)
+                self.assertEqual(page.data.count(b'Grand Total</span>'),1)
+                rows=list(csv.reader(io.StringIO(self.get(path+'&export=csv').data.decode('utf-8-sig'))))
+                self.assertEqual(len(rows[-1]),len(rows[0]))
+                self.assertEqual(rows[-1][start:],expected)
+                book=load_workbook(io.BytesIO(self.get(path+'&export=xlsx').data),read_only=True)
+                exported=list(book['Report'].values)[-1][start:]
+                self.assertEqual(exported,tuple(int(value.replace(',','')) for value in expected))
+                book.close()
+        filtered=self.get('fees/fee-sheet?from=2026-09&to=2026-10&metric=paid&defaulters=1&export=csv')
+        self.assertEqual(list(csv.reader(io.StringIO(filtered.data.decode('utf-8-sig'))))[-1][6:],['250','0','250'])

@@ -260,9 +260,14 @@ def configure_reports(app,db,Student,Employee):
             natural=lambda value:(0,int(value)) if str(value).isdigit() else (1,str(value).casefold())
             sort=request.args.get('sort','sid')
             rows.sort(key=(lambda r:(natural(r[1]),r[0])) if sort=='roll' else (lambda r:(str(r[4]).casefold(),natural(r[1]),r[0])) if sort=='class' else (lambda r:r[0]))
+            included={r[0] for r in rows}
             if request.args.get('defaulters')=='1':
-                included={r[0] for r in rows};totals={k:sum(c[k] for (sid,m),c in grid.items() if sid in included) for k in totals}
-            return response(view,['SID','Roll No','Student','Campus','Class','Section',*[date.fromisoformat(m+'-01').strftime('%b %Y') for m in months],'Total '+metric.title()],rows,{k.title():cash(v) for k,v in totals.items()},note='One row per student, grouped by challan month. Choose Payable, Paid, Discount or Remaining. Payments are lifetime totals against those challans; a dash means no challan. Amounts include all fee heads without guessing line allocations.')
+                totals={k:sum(c[k] for (sid,m),c in grid.items() if sid in included) for k in totals}
+            monthly_totals=Counter()
+            for (sid,month),cell in grid.items():
+                if sid in included:monthly_totals[month]+=cell[metric]
+            total_row=['Grand Total',*(['']*5),*[cash(monthly_totals[m]) for m in months],cash(sum(monthly_totals.values()))]
+            return response(view,['SID','Roll No','Student','Campus','Class','Section',*[date.fromisoformat(m+'-01').strftime('%b %Y') for m in months],'Total '+metric.title()],rows,{k.title():cash(v) for k,v in totals.items()},total_row=total_row,total_footer_start=6,note='One row per student, grouped by challan month. Choose Payable, Paid, Discount or Remaining. Payments are lifetime totals against those challans; a dash means no challan. Amounts include all fee heads without guessing line allocations.')
         if view=='class-fees':
             helpers=app.extensions['fee_setup_helpers']
             requested=helpers['resolve'](' '.join(request.args.get('particular', '')[:120].split()))
@@ -490,6 +495,14 @@ def configure_reports(app,db,Student,Employee):
                                          **{'from': start.isoformat(), 'to': receipt_end.isoformat()})
         total_row=None
         defaulter_totals=None
+        if view in ('fee-report','student-fees'):
+            total_row=['Grand Total',*(['']*8),sum(item['bills'] for item in summary.values()),
+                       totals['Payable'],totals['Discount'],totals['Paid'],totals['Remaining'],
+                       sum(len(item['months']) for item in summary.values())]
+            if view=='student-fees':
+                total_row += [sum(item['states'][state] for item in summary.values())
+                              for state in ('Fully Paid','Partially Paid','Unpaid')]
+                total_row += [sum(not item['bills'] for item in summary.values())]
         if view=='defaulters':
             count=len(summary)
             challans=sum(item['bills'] for item in summary.values())
@@ -506,7 +519,7 @@ def configure_reports(app,db,Student,Employee):
             devices=app.extensions['sms_models']['device'].query.filter_by(active=True).all()
             sms_context=dict(token=secrets.token_urlsafe(24),devices=devices)
         return response(view,headers,rows,totals,monthly_summary=monthly_summary,sms_context=sms_context,
-                        total_row=total_row,defaulter_totals=defaulter_totals,
+                        total_row=total_row,defaulter_totals=defaulter_totals,total_footer_start=9,
                         receipt_report_url=receipt_report_url,
                         note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
 
@@ -608,6 +621,7 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
 
