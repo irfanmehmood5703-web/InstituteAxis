@@ -164,6 +164,46 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(total[9:],(2,1900,70,350,1480,2))
         workbook.close()
 
+    def test_family_and_monthly_defaulter_grand_totals_filtered_and_exported(self):
+        import csv
+        from io import StringIO, BytesIO
+        from openpyxl import load_workbook
+        # Two students in one family, one student with two pending months.
+        family=self.rm['family'](number='TOTAL-FAMILY',data={'father':'Fictional Guardian'})
+        db.session.add(family);db.session.flush()
+        for student in (self.s,self.empty):
+            db.session.add(self.rm['student'](student_id=student.id,family_id=family.id,data={'campus':'North'}))
+        db.session.add(self.m['bill'](student_id=self.empty.id,month='2026-09',due=date(2026,9,10),
+            lines=[dict(particular='Tuition',amount=90000)],paid=10000,discount=2000))
+        db.session.add(self.m['bill'](student_id=self.s.id,month='2026-10',due=date(2026,10,10),
+            lines=[dict(particular='Tuition',amount=50000)],paid=5000,discount=1000))
+        # Fully settled bill counts in family totals but not monthly defaulter rows.
+        db.session.add(self.m['bill'](student_id=self.s.id,month='2026-11',due=date(2026,11,10),
+            lines=[dict(particular='Tuition',amount=10000)],paid=10000))
+        db.session.commit()
+        def get_csv(path):
+            return list(csv.reader(StringIO(self.get(path+'&export=csv').data.decode('utf-8-sig'))))
+        for view,expected,label,start in (
+            ('family-defaulters',['2,500','80','500','1,920'],'Grand Total (1 family)',3),
+            ('monthly-defaulters',['2,400','80','400','1,920'],'Grand Total (2 students)',4)):
+            path=f'fees/{view}?from=2026-09&to=2026-11'
+            page=self.get(path)
+            self.assertEqual(page.status_code,200)
+            self.assertIn(label.encode(),page.data)
+            self.assertIn(b'<span>Total Remaining</span><strong>Rs. 1,920</strong>',page.data)
+            self.assertIn(b'wide-fee-report-print',page.data)
+            self.assertIn(f'colspan="{start}" scope="row"'.encode(),page.data)
+            rows=get_csv(path);self.assertEqual(len(rows[-1]),len(rows[0]))
+            self.assertEqual(rows[-1][start:],expected)
+            book=load_workbook(BytesIO(self.get(path+'&export=xlsx').data),read_only=True)
+            self.assertEqual(list(book['Report'].values)[-1][start:],tuple(int(x.replace(',','')) for x in expected))
+            book.close()
+        family_path='fees/family-defaulters?from=2026-09&to=2026-11'
+        self.assertEqual(get_csv(family_path+'&family_q=missing')[-1][3:],['0','0','0','0'])
+        month_path='fees/monthly-defaulters?from=2026-09&to=2026-11'
+        self.assertEqual(get_csv(month_path+'&pending_months=2')[-1][4:],['1,500','60','300','1,140'])
+        self.assertEqual(get_csv(month_path+'&student_name=missing')[-1][4:],['0','0','0','0'])
+
     def test_defaulters_search_and_monthly_pending_filter(self):
         path = '?from=2026-09&to=2026-09&student_name='
         for view in ('defaulters', 'monthly-defaulters'):
@@ -370,6 +410,7 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
 
 
 
