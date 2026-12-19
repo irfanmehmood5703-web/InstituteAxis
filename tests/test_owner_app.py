@@ -214,8 +214,11 @@ class OwnerAppTests(unittest.TestCase):
         source=unescape(re.search(r'class="details-link" href="([^"]+)"',exact)[1])
         receipt_report,ctx=self.page(source)
         self.assertTrue(ctx['rows'])
-        self.assertEqual({row[3] for row in ctx['rows']},{'Noor Fatima'})
-        self.assertEqual({row[6] for row in ctx['rows']},{'North'})
+        self.assertEqual({row[ctx['headers'].index('Student')] for row in ctx['rows']},{'Noor Fatima'})
+        self.assertEqual({row[ctx['headers'].index('Campus')] for row in ctx['rows']},{'North'})
+        self.assertEqual({row[ctx['headers'].index('Admission No.')] for row in ctx['rows']},{'QA-1'})
+        self.assertEqual({row[ctx['headers'].index('SID')] for row in ctx['rows']},{1})
+        self.assertEqual({row[ctx['headers'].index('Collected')] for row in ctx['rows']},{'1,000.25'})
         self.assertNotIn(b'OWNER-B',receipt_report.data)
 
         by_id=ask('Fee record for admission number QA-1 this month')
@@ -1078,3 +1081,4 @@ class OwnerAppTests(unittest.TestCase):
             self.assertEqual(self.ops['audit'].query.filter_by(action='Decide student leave').count(),1)
 
 if __name__=='__main__':unittest.main()
+

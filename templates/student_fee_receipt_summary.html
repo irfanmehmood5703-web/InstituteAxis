@@ -1,5 +1,6 @@
 <section class="form-card detail-fee-monthly" aria-labelledby="student-fee-collection-title">
   <h2 id="student-fee-collection-title">{{receipt_student.name}} · SID {{receipt_student.id}}</h2>
+  <p>Admission No. {{receipt_student.admission_no}} · Campus: {{receipt_profile.get('campus') or '—'}}</p>
   <p>Monthly fee collection by payment date</p>
   <div class="table">
     <table>
@@ -17,3 +18,4 @@
     </table>
   </div>
 </section>
+

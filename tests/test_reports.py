@@ -521,3 +521,39 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.c.get(print_url+'tampered').status_code,400)
         other=app.test_client()
         self.assertEqual(other.get(print_url).status_code,400)
+
+
+    def test_individual_receipt_report_keeps_student_identity_in_exports_and_excludes_wrong_challans(self):
+        import csv, io
+        from openpyxl import load_workbook
+        db.session.add(self.rm['student'](student_id=self.s.id,data={'campus':'North'}))
+        other_bill=self.m['bill'](student_id=self.empty.id,month='2026-10',due=date(2026,10,10),
+                                  lines=[dict(particular='Books',amount=99999)])
+        db.session.add(other_bill);db.session.flush()
+        # A malformed legacy receipt points to another pupil's challan; do not count it.
+        db.session.add(self.m['receipt'](student_id=self.s.id,bill_id=other_bill.id,amount=99999,
+                       day=date(2026,10,2),account='Cash',token='wrong-challan'))
+        db.session.commit()
+        path=f'fees/daily-fees?from=2026-10-01&to=2026-10-31&person_id={self.s.id}&campus=North'
+        page=self.get(path)
+        self.assertEqual(page.status_code,200)
+        self.assertIn(b'Admission No. R1',page.data)
+        self.assertIn(b'Campus: North',page.data)
+        self.assertNotIn(b'999.99',page.data)
+        rows=list(csv.reader(io.StringIO(self.get(path+'&export=csv').data.decode('utf-8-sig'))))
+        headers,receipt,total=rows
+        for key,value in {'SID':str(self.s.id),'Admission No.':'R1','Student':'Fictional Pupil','Campus':'North','Collected':'250'}.items():
+            self.assertEqual(receipt[headers.index(key)],value)
+            self.assertEqual(total[headers.index(key)],value)
+        workbook=load_workbook(io.BytesIO(self.get(path+'&export=xlsx').data),read_only=True)
+        xrows=list(workbook['Report'].values)
+        self.assertEqual(xrows[1][headers.index('SID')],self.s.id)
+        self.assertEqual(xrows[1][headers.index('Collected')],250)
+        self.assertEqual(xrows[1][headers.index('Student')],'Fictional Pupil')
+        workbook.close()
+        # A month with no payments still identifies the student on the exported total.
+        empty_path=path.replace('2026-10-01','2026-11-01').replace('2026-10-31','2026-11-30')
+        rows=list(csv.reader(io.StringIO(self.get(empty_path+'&export=csv').data.decode('utf-8-sig'))))
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[-1][headers.index('Student')],'Fictional Pupil')
+        self.assertEqual(rows[-1][headers.index('Collected')],'0')
