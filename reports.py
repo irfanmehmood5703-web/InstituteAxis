@@ -445,12 +445,25 @@ def configure_reports(app,db,Student,Employee):
             receipt_end = min(end, today) if start <= today else end
             receipt_report_url = url_for('reports.fees', view='daily-fees', student_name=next(iter(summary)),
                                          **{'from': start.isoformat(), 'to': receipt_end.isoformat()})
+        total_row=None
+        defaulter_totals=None
+        if view=='defaulters':
+            count=len(summary)
+            challans=sum(item['bills'] for item in summary.values())
+            pending_months_total=sum(len(item['months']) for item in summary.values())
+            # Grand total is computed from the same filtered student summaries,
+            # not the visible page, client-side selection or SMS queue.
+            total_row=[f'Grand Total ({count} students)',*(['']*8),challans,
+                       totals['Payable'],totals['Discount'],totals['Paid'],totals['Remaining'],
+                       pending_months_total]
+            defaulter_totals=dict(students=count,challans=challans,pending_months=pending_months_total)
         sms_context=None
         if (view=='defaulters' and session.get('owner_id') and not session.get('demo')
                 and getattr(g,'staff_principal',None) is None and not request.args.get('export')):
             devices=app.extensions['sms_models']['device'].query.filter_by(active=True).all()
             sms_context=dict(token=secrets.token_urlsafe(24),devices=devices)
         return response(view,headers,rows,totals,monthly_summary=monthly_summary,sms_context=sms_context,
+                        total_row=total_row,defaulter_totals=defaulter_totals,
                         receipt_report_url=receipt_report_url,
                         note='Amounts are lifetime payments/discounts against challans in the selected bill-month range. Day Wise Paid Challans instead filters by actual receipt date.')
 
@@ -552,6 +565,7 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
 
 
