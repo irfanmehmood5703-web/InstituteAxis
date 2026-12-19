@@ -20,10 +20,18 @@ class PrintCenterTests(unittest.TestCase):
             with self.subTest(template=path.name):
                 host=(TEMPLATES/parent.group(1)).read_text() if parent else source
                 self.assertIn("print-center.js",host)
-    def test_finance_and_inquiry_no_delayed_auto_print(self):
+    def test_direct_print_without_extra_preview_or_refresh_autoprint(self):
         finance=(ROOT/"static"/"finance.js").read_text()
         inquiry=(TEMPLATES/"register.html").read_text()
-        self.assertIn("InstituteAxisPrint?.preview()",finance)
+        self.assertNotIn("InstituteAxisPrint?.preview()",finance)
         self.assertNotIn("window.print()",finance)
-        self.assertNotIn("popup.print()",inquiry)
+        self.assertIn("popup.print()",inquiry)
         self.assertIn("script.src=new URL",inquiry)
+
+
+        controller=(ROOT/"static"/"print-center.js").read_text()
+        self.assertNotIn("ia-print-assistant",controller)
+        self.assertNotIn("screenStyle",controller)
+        self.assertIn("window.print()",controller)
+        self.assertIn("sessionStorage.removeItem(navigationKey)",controller)
+        self.assertIn("white-space:nowrap!important",controller)
