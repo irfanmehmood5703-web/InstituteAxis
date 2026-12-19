@@ -137,6 +137,33 @@ class ReportTests(unittest.TestCase):
         self.assertIn('Allocation unavailable', legacy)
         self.assertIn('Verified total (incomplete)', legacy)
 
+    def test_defaulters_grand_total_matches_filtered_rows_and_exports(self):
+        import csv
+        from io import StringIO, BytesIO
+        from openpyxl import load_workbook
+        db.session.add(self.m['bill'](student_id=self.empty.id,month='2026-09',due=date(2026,9,10),
+            lines=[dict(particular='Tuition',amount=90000)],paid=10000,discount=2000))
+        db.session.commit()
+        path='fees/defaulters?from=2026-09&to=2026-09'
+        page=self.get(path)
+        self.assertIn(b'Grand Total (2 students)',page.data)
+        self.assertIn(b'<span>Total Payable</span><strong>Rs. 1,900</strong>',page.data)
+        self.assertIn(b'<span>Total Discount</span><strong>Rs. 70</strong>',page.data)
+        self.assertIn(b'<span>Total Paid</span><strong>Rs. 350</strong>',page.data)
+        self.assertIn(b'<span>Total Remaining</span><strong>Rs. 1,480</strong>',page.data)
+        rows=list(csv.reader(StringIO(self.get(path+'&export=csv').data.decode('utf-8-sig'))))
+        self.assertEqual(len(rows[-1]),len(rows[0]))
+        self.assertEqual(rows[-1][9:],['2','1,900','70','350','1,480','2'])
+        self.assertEqual(rows[-1][0],'Grand Total (2 students)')
+        filtered=list(csv.reader(StringIO(self.get(path+'&student_name=fictional&export=csv').data.decode('utf-8-sig'))))
+        self.assertEqual(filtered[-1][9:],['1','1,000','50','250','700','1'])
+        empty=list(csv.reader(StringIO(self.get(path+'&student_name=missing&export=csv').data.decode('utf-8-sig'))))
+        self.assertEqual(empty[-1][9:],['0','0','0','0','0','0'])
+        workbook=load_workbook(BytesIO(self.get(path+'&export=xlsx').data),read_only=True)
+        total=list(workbook['Report'].values)[-1]
+        self.assertEqual(total[9:],(2,1900,70,350,1480,2))
+        workbook.close()
+
     def test_defaulters_search_and_monthly_pending_filter(self):
         path = '?from=2026-09&to=2026-09&student_name='
         for view in ('defaulters', 'monthly-defaulters'):
@@ -343,5 +370,6 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
 
 
