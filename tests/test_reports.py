@@ -493,3 +493,31 @@ class ReportTests(unittest.TestCase):
                 book.close()
         filtered=self.get('fees/fee-sheet?from=2026-09&to=2026-10&metric=paid&defaulters=1&export=csv')
         self.assertEqual(list(csv.reader(io.StringIO(filtered.data.decode('utf-8-sig'))))[-1][6:],['250','0','250'])
+
+
+    def test_defaulter_message_print_is_selected_read_only_get(self):
+        import html, re
+        path='/workspace/register/auto-reminders'
+        first=self.c.get(path)
+        self.assertEqual(first.status_code,200)
+        with self.c.session_transaction() as sess:
+            csrf=sess['record_csrf']
+        preview=self.c.post(path,data={'_csrf':csrf,'action':'preview_reminders',
+            'reminder_student_ids':str(self.s.id),'reminder_message':'Custom {student_name}: {remaining_fee}'})
+        self.assertEqual(preview.status_code,200)
+        link=re.search(r'href="([^"]+reminder_print=[^"]+)"',preview.text)
+        self.assertIsNotNone(link)
+        print_url=html.unescape(link.group(1))
+        self.assertNotIn('Custom',print_url)
+        for _ in range(2):
+            page=self.c.get(print_url)
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'Custom Fictional Pupil: 700',page.data)
+            self.assertNotIn(b'No Challan Pupil',page.data)
+            self.assertEqual(page.data.count(b'data-reminder-message='),1)
+            self.assertIn(b'onclick="window.print()"',page.data)
+            self.assertNotIn(b'Generate selected reminders',page.data)
+            self.assertNotIn(b"window.addEventListener('load'",page.data)
+        self.assertEqual(self.c.get(print_url+'tampered').status_code,400)
+        other=app.test_client()
+        self.assertEqual(other.get(print_url).status_code,400)
