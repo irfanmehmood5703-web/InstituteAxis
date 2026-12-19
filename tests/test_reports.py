@@ -314,6 +314,47 @@ class ReportTests(unittest.TestCase):
         text=self.get('fees/fee-reminder?from=2026-09&to=2026-09').data.decode()
         self.assertIn('Fictional Pupil',text);self.assertNotIn('No Challan Pupil',text);self.assertRegex(text,r'(?<![\d,.])700(?![\d,.])')
         self.assertEqual(self.get('fees/defaulters?from=2026-09&to=2026-09&pending_months=2').status_code,200)
+    def test_fee_reminder_filters_and_selective_print(self):
+        from werkzeug.datastructures import MultiDict
+        # A second pupil has outstanding fees; another student's paid bill is not printable.
+        paid=Student(admission_no='PAID-QA',name='Paid Pupil',class_name='Class One',status='Active')
+        db.session.add(paid);db.session.flush()
+        for student,campus,section in ((self.s,'North','A'),(self.empty,'South','B'),(paid,'North','A')):
+            db.session.add(self.rm['student'](student_id=student.id,data={'campus':campus,'section':section}))
+        db.session.add(self.m['bill'](student_id=self.empty.id,month='2026-09',due=date(2026,9,10),
+            lines=[dict(particular='Tuition',amount=50000)]))
+        db.session.add(self.m['bill'](student_id=paid.id,month='2026-09',due=date(2026,9,10),
+            lines=[dict(particular='Tuition',amount=10000)],paid=10000))
+        db.session.commit()
+        path='fees/fee-reminder?from=2026-09&to=2026-09'
+        page=self.get(path)
+        self.assertEqual(page.status_code,200)
+        self.assertIn(b'2 Matching Students',page.data)
+        self.assertIn(b'Select All',page.data)
+        self.assertIn(b'Print Selected / PDF',page.data)
+        self.assertNotIn(b'Paid Pupil',page.data)
+        self.assertNotIn(b'data-reminder-student=',page.data)
+        filtered=self.get(path+'&campus=North&class_name=Class+One&section=A&student_name=fictional')
+        self.assertIn(b'1 Matching Students',filtered.data)
+        self.assertNotIn(b'No Challan Pupil',filtered.data)
+        one=self.get(path+f'&print_selected=1&student_ids={self.s.id}')
+        self.assertEqual(one.status_code,200)
+        self.assertIn(b'1 selected reminder',one.data)
+        self.assertIn(b'Fictional Pupil',one.data)
+        self.assertNotIn(b'No Challan Pupil',one.data)
+        self.assertEqual(one.data.count(b'data-reminder-student='),1)
+        self.assertIn(b'Back to Selection',one.data)
+        two=self.get(path+f'&print_selected=1&student_ids={self.s.id}&student_ids={self.empty.id}')
+        self.assertEqual(two.status_code,200)
+        self.assertEqual(two.data.count(b'data-reminder-student='),2)
+        self.assertEqual(self.get(path+'&print_selected=1').status_code,422)
+        self.assertEqual(self.get(path+f'&print_selected=1&student_ids={paid.id}').status_code,422)
+        self.assertEqual(self.get(path+f'&campus=North&print_selected=1&student_ids={self.empty.id}').status_code,422)
+        self.assertEqual(self.get(path+'&print_selected=1&student_ids=999999').status_code,422)
+        self.assertEqual(self.get(path+'&print_selected=1&student_ids=invalid').status_code,422)
+        mass=MultiDict([('from','2026-09'),('to','2026-09'),('print_selected','1')]+[('student_ids',str(self.s.id))]*101)
+        self.assertEqual(self.c.get('/workspace/reports/fees/fee-reminder',query_string=mass).status_code,422)
+
     def test_staff_attendance_report_staff_filters_color_totals_and_exports(self):
         from io import StringIO
         import csv
@@ -414,6 +455,7 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
 
 
 
