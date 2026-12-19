@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{{asset_url('report_print.css')}}">
 <div class="fee-reminder-document">
   <div class="page-heading no-print">
-    <div><h1>Print Fee Reminder</h1><p class="muted">Select outstanding students and print their individual reminders.</p></div>
+    <div><h1>Print Fee Reminder</h1><p class="muted">Select outstanding students, preview their reminders and print when ready.</p></div>
     {% if print_mode %}
       <div class="heading-actions"><a class="button secondary" href="{{selection_url}}">Back to Selection</a><button type="button" onclick="window.print()">Print Selected / PDF</button></div>
     {% endif %}
@@ -28,7 +28,7 @@
     <form method="get" action="{{report_url}}" class="form-card no-print fee-reminder-selection" id="reminder-selection" data-plain-filters>
       {% for key,value in filters %}<input type="hidden" name="{{key}}" value="{{value}}">{% endfor %}
       <input type="hidden" name="print_selected" value="1">
-      <div class="fee-reminder-toolbar"><div><h2>{{summary|length}} Matching Students</h2><span class="muted" id="reminder-count" aria-live="polite">Select individual students or Select All (up to 100 per print batch).</span></div><button type="submit" id="reminder-print-button" {{'disabled' if not summary else ''}}>Print Selected / PDF</button></div>
+      <div class="fee-reminder-toolbar"><div><h2>{{summary|length}} Matching Students</h2><span class="muted" id="reminder-count" aria-live="polite">Select individual students or Select All (up to 100 per print batch).</span></div><button type="submit" id="reminder-print-button" {{'disabled' if not summary else ''}}>Preview Selected</button></div>
       <div class="table"><table>
         <thead><tr><th><label><input type="checkbox" id="reminder-select-all" aria-label="Select all matching students" style="width:auto" {{'disabled' if not summary else ''}}> Select All</label></th><th>SID</th><th>Student / Father</th><th>Campus</th><th>Class</th><th>Section</th><th>Pending Months</th><th>Remaining (Rs.)</th></tr></thead>
         <tbody>{% for sid,amounts in summary.items() %}{% set student=students[sid] %}{% set profile=profiles[sid] %}
@@ -55,7 +55,7 @@
       boxes.forEach(box=>box.addEventListener('change',sync));sync();
     })();
     </script>
-    <div class="fee-reminder-no-selection-print">Choose students and use Print Selected / PDF to print their reminders.</div>
+    <div class="fee-reminder-no-selection-print">Choose students and use Preview Selected, then Print Selected / PDF.</div>
   {% else %}
     <p class="no-print">{{selected|length}} selected reminder{{'s' if selected|length!=1 else ''}} · {{start.strftime('%B %Y')}} through {{end.strftime('%B %Y')}}</p>
     {% for sid,amounts in selected.items() %}{% set student=students[sid] %}{% set profile=profiles[sid] %}
@@ -67,7 +67,6 @@
         <p>Please contact the school office regarding payment.</p>
       </section>
     {% endfor %}
-    <script>window.addEventListener('load',()=>window.print(),{once:true});</script>
   {% endif %}
 </div>
 {% endblock %}
