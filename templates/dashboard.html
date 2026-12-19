@@ -13,9 +13,22 @@
 <div class="school-dashboard">
 <header class="dashboard-welcome">
   <div class="dashboard-welcome-copy">
-    <h1>School dashboard</h1>
+    <span class="dashboard-welcome-eyebrow">YOUR SCHOOL AT A GLANCE</span>
+    <h1>A clearer view of your school.</h1>
+    <p>Admissions, attendance, exams and your people — connected.</p>
   </div>
-  <time datetime="{{dashboard_date.isoformat()}}"><span>{{dashboard_date.strftime('%A')}}</span>{{dashboard_date.strftime('%d %B %Y').lstrip('0')}}</time>
+  <div class="dashboard-welcome-details">
+    {% if school_identity and not school_identity.demo %}
+    {% set dashboard_school_name = school_profile.get('name') or school_identity.name %}
+    {% if dashboard_school_name %}
+    <div class="dashboard-school-identity">
+      {% if school_has_logo %}<span class="dashboard-school-logo"><img src="{{url_for('institute_setup.logo')}}" alt=""></span>{% endif %}
+      <strong>{{dashboard_school_name}}</strong>
+    </div>
+    {% endif %}
+    {% endif %}
+    <time datetime="{{dashboard_date.isoformat()}}"><span>{{dashboard_date.strftime('%A')}}</span>{{dashboard_date.strftime('%d %B %Y').lstrip('0')}}</time>
+  </div>
 </header>
 {% if school_identity and school_identity.scope and not school_identity.demo and session.get('owner_id') and not session.get('staff_id') and not school_profile.get('current_session') and not school_profile.get('setup_activated_at') %}
 <section class="form-card">
@@ -132,4 +145,5 @@
 </div>
 <script src="{{asset_url('dashboard.js')}}" defer></script>
 {% endblock %}
+
 
