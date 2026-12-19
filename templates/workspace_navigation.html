@@ -6,7 +6,7 @@
     <p class="workspace-sidebar-heading">Management</p>
     {% for module, groups in module_menus.items() %}
     <details class="workspace-module">
-      <summary>{{ {'Fees': 'Fees Section', 'Exam': 'Examination', 'HRM': 'Staff Management'}.get(module, module) }}</summary>
+      <summary>{{ {'Admissions': 'Student Management', 'Fees': 'Fees Section', 'Exam': 'Examination', 'HRM': 'Staff Management'}.get(module, module) }}</summary>
       <div class="workspace-module-links">
         {% for section, items in groups %}
           {% if section %}<p>{{section}}</p>{% endif %}
@@ -74,3 +74,4 @@
     {% endfor %}
   </nav>
 </div>
+

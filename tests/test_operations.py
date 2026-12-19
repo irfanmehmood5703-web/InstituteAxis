@@ -42,15 +42,15 @@ class OperationTests(unittest.TestCase):
                     self.assertEqual(r.status_code,200,key)
         nav=self.client.get('/workspace/dashboard').data.split(b'<nav class="workspace-navigation"',1)[1].split(b'</nav>',1)[0]
         self.assertNotIn(b'<aside',nav)
-        self.assertLess(nav.index(b'>Dashboard</a>'),nav.index(b'<summary>Admissions</summary>'))
+        self.assertLess(nav.index(b'>Dashboard</a>'),nav.index(b'<summary>Student Management</summary>'))
         modules = re.findall(rb'<summary>([^<]+)</summary>(.*?)</details>',nav,re.S)
-        self.assertEqual([label for label,_ in modules][:4],[b'Admissions',b'Fees Section',b'Examination',b'Attendance'])
+        self.assertEqual([label for label,_ in modules][:4],[b'Student Management',b'Fees Section',b'Examination',b'Attendance'])
         sections = dict(modules)
-        self.assertIn(b'>Manage Students</a>',sections[b'Admissions'])
-        self.assertNotIn(b'>Admission Letter</a>',sections[b'Admissions'])
-        self.assertIn(b'>Student Card and Certificates</a>',sections[b'Admissions'])
+        self.assertIn(b'>Manage Students</a>',sections[b'Student Management'])
+        self.assertNotIn(b'>Admission Letter</a>',sections[b'Student Management'])
+        self.assertIn(b'>Student Card and Certificates</a>',sections[b'Student Management'])
         for option in (b'Manage Fee Plans',b'Fee Challans',b'Fee Payments',b'Special Fee Vouchers',b'Payment History',b'Detail Fee Report'):
-            self.assertNotIn(b'>'+option+b'</a>',sections[b'Admissions'])
+            self.assertNotIn(b'>'+option+b'</a>',sections[b'Student Management'])
             self.assertIn(b'>'+option+b'</a>',sections[b'Fees Section'])
         self.assertIn(b'Student Attendance',nav)
         for label in (b'Combine Attendance Report',b'Combine Day Wise Attendance Report',b'Individual Attendance Report',b'Attendance Summary',b'Absentees',b'Attendance Sheet'):
@@ -585,3 +585,4 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(self.m['workflow'].query.filter_by(kind='awards').count(),1)
 
 if __name__=='__main__':unittest.main()
+
