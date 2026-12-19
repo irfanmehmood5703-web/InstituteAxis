@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.reminder-print-message{padding:12px 16px;margin:0 0 12px;border:1px solid #b9d4c3;border-radius:6px;break-inside:avoid}
+.reminder-print-message h2{margin:0 0 6px;font-size:15px;color:#176b4a}
+.reminder-print-message p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{
+ .reminder-print-message{break-inside:avoid;page-break-inside:avoid;box-shadow:none;padding:10px 12px;border-radius:0}
+ .reminder-print-message h2{font-size:11pt}
+ .reminder-print-message p{font-size:10pt}
+}
+</style>
+<div class="page-heading no-print"><div><h1>Fee Defaulter Reminders</h1><p class="muted">{{reminder_previews|length}} selected messages. No SMS will be sent by printing.</p></div><div class="heading-actions"><a class="button secondary" href="{{url_for('ops.register',kind='auto-reminders')}}">Back to Selection</a><button type="button" onclick="window.print()">Print / PDF</button></div></div>
+<section aria-label="Selected reminder messages">
+{% for item in reminder_previews %}
+<article class="reminder-print-message" data-reminder-message="{{item.student.id}}">
+<h2>{{item.student.name}} — {{item.student.phone or 'Phone missing'}}</h2>
+<p>{{item.message}}</p>
+</article>
+{% endfor %}
+</section>
+{% endblock %}
