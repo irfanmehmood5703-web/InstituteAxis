@@ -1,5 +1,6 @@
 """Database-backed pre-test reports. Unknown allocations are never fabricated."""
 import calendar,csv,io
+from urllib.parse import urlencode
 from collections import Counter,defaultdict
 from datetime import date,timedelta
 from school_clock import school_today,attendance_clock
@@ -184,9 +185,23 @@ def configure_reports(app,db,Student,Employee):
                         total_row=total_row,
                         note='Collection is based on payment date. Discounts are shown separately from money received.')
 
-    @bp.route('/fees/<view>')
+    @bp.route('/fees/<view>', methods=['GET','POST'])
     def fees(view):
         if view not in FEE_REPORTS:abort(404)
+        # Compatibility with clients that resubmit the filter form as POST.
+        # This route never changes fee records; the canonical GET rechecks
+        # normal report and export permissions.
+        if request.method == 'POST':
+            if view != 'class-fees':abort(405)
+            allowed = ('from','to','campus','class_name','section','academic_session',
+                       'gender','group_name','person_id','particular','period_basis',
+                       'sort','enrolled','defaulters','export')
+            criteria=[]
+            for key in allowed:
+                values=request.form.getlist(key) if key in request.form else request.args.getlist(key)
+                criteria.extend((key,value) for value in values)
+            target=url_for('reports.fees',view=view)
+            return redirect(target+('?' + urlencode(criteria) if criteria else ''),code=303)
         start,end=bounds()
         lookup = ' '.join(request.args.get('student_name', '')[:120].split()) if view in STUDENT_LOOKUP_REPORTS else ''
         if view=='daily-fees':
@@ -198,12 +213,15 @@ def configure_reports(app,db,Student,Employee):
         students = {}
         family_numbers = {}
         family_guardians = {}
-        for student in Student.query:
+        candidates = Student.query.all() if view == 'class-fees' else Student.query
+        class_profiles = (app.extensions['record_helpers']['raw_many']('student', candidates)
+                          if view == 'class-fees' else None)
+        for student in candidates:
             if not student_matches_lookup(student, lookup):
                 continue
             if not historical_metric and student.status in FORMER_STUDENT_STATUSES:
                 continue
-            profile = details(student)
+            profile = class_profiles[student.id] if class_profiles is not None else details(student)
             if not match(student, data=profile):
                 continue
             students[student.id] = student
@@ -264,10 +282,23 @@ def configure_reports(app,db,Student,Employee):
             particular_choices = sorted(choices.values(), key=str.casefold)
             if requested and selected not in choices:
                 particular_choices.append(request.args.get('particular','')[:120])
+            # Load receipts once for the scoped bill set, rather than one
+            # database round trip per challan (especially costly on remote DBs).
+            receipt_query = Receipt.query.join(Bill, Bill.id == Receipt.bill_id).filter(
+                Bill.student_id.in_(students), Receipt.voided.is_(False))
+            if period_basis == 'payment':
+                receipt_query = receipt_query.filter(Receipt.day.between(start,end))
+            else:
+                receipt_query = receipt_query.filter(Bill.month.between(start.strftime('%Y-%m'),end.strftime('%Y-%m')))
+            receipts_by_bill=defaultdict(list)
+            for receipt in receipt_query.order_by(Receipt.id):
+                receipts_by_bill[receipt.bill_id].append(receipt)
             if period_basis == 'payment':
                 # Payment period includes earlier challans and former pupils unless explicitly filtered.
                 # Never allocate an unidentified mixed-head receipt to any one head.
                 for bill in all_bills:
+                    receipts=receipts_by_bill.get(bill.id)
+                    if not receipts:continue
                     if request.args.get('defaulters') and bill.remaining<=0:continue
                     positions=defaultdict(list)
                     for index,line in enumerate(bill.lines):
@@ -276,9 +307,6 @@ def configure_reports(app,db,Student,Employee):
                         normalized=name.casefold()
                         positions[normalized].append(index)
                         labels.setdefault(normalized,name)
-                    receipts=Receipt.query.filter_by(bill_id=bill.id,voided=False).filter(
-                        Receipt.day.between(start,end)).all()
-                    if not receipts:continue
                     for receipt in receipts:
                         allocation=saved_allocation(receipt,bill.lines)
                         if allocation is None and len(positions)==1 and sum(map(len,positions.values()))==len(bill.lines):
@@ -329,7 +357,7 @@ def configure_reports(app,db,Student,Employee):
                 # to individual heads. Historic mixed-head payments remain unknown.
                 head_paid=defaultdict(int);head_discount=defaultdict(int)
                 unknown=False
-                for receipt in Receipt.query.filter_by(bill_id=bill.id,voided=False).order_by(Receipt.id).all():
+                for receipt in receipts_by_bill.get(bill.id,()):
                     allocations=saved_allocation(receipt,bill.lines)
                     if allocations is not None:
                         for name,indexes in positions.items():
@@ -519,4 +547,5 @@ def configure_reports(app,db,Student,Employee):
         return response('teacher-performance',['Rank','Teacher','Papers','Appeared','Absent','Leave','Passed','Failed','Average','Pass Rate'],rows,note='Average is the mean percentage of saved numeric student-paper marks. A/L excluded; equal rounded averages share a dense rank. Improvement comparisons require a separately selected baseline and are not included here.')
 
     app.register_blueprint(bp)
+
 
