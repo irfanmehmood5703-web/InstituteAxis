@@ -15,7 +15,7 @@
       <a class="brief-card tone-{{tone}}" href="{{owner_link('owner_app.report',key=key)}}">
         <span class="brief-card-top"><span class="badge-icon">{{icon(symbol)}}</span>{{icon('arrow')}}</span>
         <span class="brief-label">{{label}}</span>
-        <strong class="brief-number">{{value}}</strong>
+        <strong class="brief-number" style="--value-length:{{(value|string)|length}}">{{value}}</strong>
         <small>{{note}}</small>
       </a>
     {% endfor %}
@@ -52,13 +52,13 @@
       ('Expenses',financial.expense,financial.expense_line,financial.today_expense,'expense')
     ] %}
       <article>
-        <h3>{{icon(symbol)}} {{label}}</h3><strong>{{money(amount)}}</strong>
+        <h3>{{icon(symbol)}} {{label}}</h3><strong style="--value-length:{{(money(amount)|string)|length}}">{{money(amount)}}</strong>
         <svg viewBox="0 0 260 72" class="sparkline {{symbol}}" role="img" aria-label="Daily posted {{label|lower}}"><polyline points="{{points}}"/></svg>
-        <p><span>Today</span> <b>{{money(today_amount)}}</b></p>
+        <p><span>Today</span> <b style="--value-length:{{(money(today_amount)|string)|length}}">{{money(today_amount)}}</b></p>
       </article>
     {% endfor %}
   </div>
-  <div class="net-card"><div><span>Net result</span><strong>{{money(financial.net)}}</strong></div>
+  <div class="net-card"><div><span>Net result</span><strong style="--value-length:{{(money(financial.net)|string)|length}}">{{money(financial.net)}}</strong></div>
     {% if financial.change is not none %}<small>{{financial.change}}% vs previous month</small>{% endif %}
   </div>
   <a class="details-link" href="{{owner_link('owner_app.report',key='income-expenses')}}">View income &amp; expenses {{icon('arrow')}}</a>
@@ -118,3 +118,4 @@
   {% if invoice %}<p class="small muted">Invoice {{invoice.month}} · Due {{invoice.due}}</p>{% endif %}
   <a class="details-link" href="{{owner_link('owner_app.open_tool',key='subscription')}}">View subscription {{icon('arrow')}}</a>
 </section>
+
