@@ -92,6 +92,27 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn(b'Class Two', exact)
         self.assertIn(b'2 matching rows', self.get(path + '&particular=tuit').data)
 
+    def test_class_fee_post_redirects_to_filtered_get_without_changing_records(self):
+        from urllib.parse import parse_qs, urlsplit
+        from werkzeug.datastructures import MultiDict
+        url='/workspace/reports/fees/class-fees'
+        page=self.c.post(url, data=MultiDict([('from','2026-10'),('to','2026-10'),
+                       ('period_basis','payment'),('particular','Tuition'),
+                       ('class_name','Class One'),('class_name','Class Two'),
+                       ('export','csv'),('_csrf','not-in-url'),('next','https://example.com')]))
+        self.assertEqual(page.status_code,303)
+        target=urlsplit(page.headers['Location'])
+        self.assertEqual(target.path,url)
+        params=parse_qs(target.query)
+        self.assertEqual(params['class_name'],['Class One','Class Two'])
+        self.assertNotIn('_csrf',params)
+        self.assertNotIn('next',params)
+        report=self.c.get(page.headers['Location'])
+        self.assertEqual(report.status_code,200)
+        self.assertIn(b'Class One,Tuition,1,250,50',report.data)
+        self.assertEqual(self.m['receipt'].query.count(),1)
+        self.assertEqual(self.c.post('/workspace/reports/fees/student-fees').status_code,405)
+
     def test_class_particular_payment_month_uses_saved_receipt_allocations(self):
         self.bill.lines = [dict(particular='Tuition', amount=80000),
                            dict(particular='Books', amount=20000)]
@@ -322,4 +343,5 @@ class ReportTests(unittest.TestCase):
         only=self.get('fees/fee-sheet'+suffix+'&defaulters=1');self.assertNotIn(b'No Challan Pupil',only.data)
         for q in ['from=2025-01&to=2026-10','from=2026-09&to=2026-10&metric=bad']:
             self.assertEqual(self.get('fees/fee-sheet?'+q).status_code,422)
+
 
