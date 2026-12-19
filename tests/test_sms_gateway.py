@@ -65,6 +65,9 @@ class SmsGatewayTests(unittest.TestCase):
         self.assertEqual(report.status_code,200)
         self.assertIn(b'Send Selected Due SMS',report.data)
         self.assertIn(b'Select All',report.data)
+        self.assertIn(b'<th colspan="10" scope="row" class="report-total-screen-label no-print">',report.data)
+        self.assertIn(b'<th colspan="9" scope="row" class="report-total-print-label">',report.data)
+        self.assertNotIn(b'<td class="no-print"></td>',report.data)
         self.assertIn(b'value="'+str(students[0]).encode()+b'" aria-label="Select',report.data)
         path='/workspace/fee-defaulters-send?from=2026-10&to=2026-10'
         form={'_csrf':csrf,'sms_token':'d'*43,'student_ids':[str(students[0]),str(students[2])],'confirm':'yes'}
@@ -391,4 +394,5 @@ class SmsGatewayTests(unittest.TestCase):
         self.assertEqual(self.c.post('/workspace/general/sms',data={'action':'add','name':'New','campus':'North','_csrf':token}).status_code,200)
 
 if __name__=='__main__':unittest.main()
+
 
