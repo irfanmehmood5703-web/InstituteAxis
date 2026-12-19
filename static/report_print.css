@@ -280,6 +280,14 @@
   background:#e8f1eb;color:#173b2c;border-top:2px solid #247550;
   font-weight:700;padding:6px 4px;vertical-align:middle;
 }
+/* The optional selection column belongs to the total heading on screen.
+   Printing hides that column, so the print-only heading spans data columns. */
+.report-print-document .report-table-output .report-grand-total-row th {text-align:left}
+.report-print-document .report-table-output .report-total-print-label {display:none!important}
+@media print{
+  .report-print-document .report-table-output .report-total-screen-label{display:none!important}
+  .report-print-document .report-table-output .report-total-print-label{display:table-cell!important}
+}
 .report-print-document .report-grand-total-row td {
   text-align:right;font-variant-numeric:tabular-nums;
 }
@@ -341,3 +349,4 @@
   .fee-reminder-document .fee-reminder-card .fee-reminder-balance :is(th,td){font-weight:800;border-top:2px solid #176b4a!important}
   .fee-reminder-document .fee-reminder-no-selection-print{display:block}
 }
+
